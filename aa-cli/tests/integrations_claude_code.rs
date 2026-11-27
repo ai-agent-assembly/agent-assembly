@@ -1781,6 +1781,31 @@ fn the_cli_owns_copies_of_the_managed_identifiers_that_equal_the_adapters() {
     );
 }
 
+/// The elevation gate authenticates every root-placed document against the CLI's
+/// own copies, so a copy that drifts from the adapter would either refuse a
+/// genuine install or accept a document this build does not write. Compared
+/// byte for byte: the gate's comparison is.
+#[test]
+fn the_cli_owns_copies_of_the_managed_documents_that_equal_the_adapters() {
+    use aa_cli::commands::integrations::{elevation as cli, ProfileArg};
+    use aa_core::integration::ProtectionProfile;
+    use aa_devtool_claude_code::managed_settings::managed_settings_document;
+
+    let adapter = |profile| managed_settings_document(profile).ok();
+    assert_eq!(
+        cli::managed_document_for(ProfileArg::Recommended).map(str::to_owned),
+        adapter(ProtectionProfile::Recommended)
+    );
+    assert_eq!(
+        cli::managed_document_for(ProfileArg::Strict).map(str::to_owned),
+        adapter(ProtectionProfile::Strict)
+    );
+    // The two documents differ, or the allowlist could not tell profiles apart.
+    assert_ne!(cli::MANAGED_DOCUMENT_RECOMMENDED, cli::MANAGED_DOCUMENT_STRICT);
+    assert_eq!(cli::managed_document_for(ProfileArg::ObserveOnly), None);
+    assert_eq!(adapter(ProtectionProfile::ObserveOnly), None);
+}
+
 /// `osascript` has exactly one home: the GUI authority. If another source file
 /// grows a reference, a code path outside the explicit `--admin-auth gui`
 /// choice may have learned to raise the dialog.
