@@ -225,12 +225,25 @@ pub fn involves_managed_file<'a>(paths: impl IntoIterator<Item = &'a str>) -> bo
 
 /// The test seam's stand-in for `sudo`, when — and only when — the managed root
 /// is redirected. Preflight and every elevation use this one condition.
+///
+/// Compiled into debug builds only. In a release binary the seam would be a
+/// way for anything that can set two environment variables in the operator's
+/// shell to replace `sudo`, and so receive the verified document and the
+/// password prompt's place; it exists for the tests, which run debug builds, so
+/// the shipped binary does not contain it at all.
+#[cfg(debug_assertions)]
 fn test_seam() -> Option<String> {
     let redirected = std::env::var_os(MANAGED_ROOT_ENV).is_some_and(|v| !v.is_empty());
     if !redirected {
         return None;
     }
     std::env::var(TEST_HELPER_ENV).ok().filter(|v| !v.is_empty())
+}
+
+/// Release builds have no seam: `sudo` is always the real one.
+#[cfg(not(debug_assertions))]
+fn test_seam() -> Option<String> {
+    None
 }
 
 /// The fixed paths one elevated operation acts on.
