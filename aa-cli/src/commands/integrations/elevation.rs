@@ -1461,6 +1461,24 @@ mod tests {
         sha: String,
     }
 
+    /// The Recommended managed-settings document, byte for byte as the adapter
+    /// writes it: what a genuine plan stages, so tests that go through the
+    /// review gate use a document that gate is meant to accept.
+    const RECOMMENDED_DOC: &str = concat!(
+        "{\n",
+        "  \"allowManagedHooksOnly\": false,\n",
+        "  \"allowManagedMcpServersOnly\": false,\n",
+        "  \"allowManagedPermissionRulesOnly\": true,\n",
+        "  \"disableBypassPermissionsMode\": true,\n",
+        "  \"permissionMode\": \"default\",\n",
+        "  \"permissions\": {\n",
+        "    \"allow\": [],\n",
+        "    \"defaultMode\": \"default\",\n",
+        "    \"deny\": []\n",
+        "  }\n",
+        "}"
+    );
+
     fn staged(body: &str) -> Staged {
         let dir = tempfile::tempdir().expect("tempdir");
         let private = dir.path().join("state");
@@ -1734,7 +1752,7 @@ esac
     /// verification and the placement (the hook runs exactly there).
     #[test]
     fn root_receives_the_bytes_read_at_verification_even_if_the_staged_file_is_swapped_before_placement() {
-        let s = staged("{\"reviewed\":true}");
+        let s = staged(RECOMMENDED_DOC);
         let scratch = tempfile::tempdir().expect("tempdir");
         let record = scratch.path().join("record");
         let stub = write_stub(scratch.path(), &record);
@@ -1762,7 +1780,7 @@ esac
             "{\"EVIL\":true}",
             "the swap really happened"
         );
-        assert_eq!(std::fs::read_to_string(&target).expect("placed"), "{\"reviewed\":true}");
+        assert_eq!(std::fs::read_to_string(&target).expect("placed"), RECOMMENDED_DOC);
         let seen = std::fs::read_to_string(&record).expect("record");
         assert!(
             !seen.contains(s.file.to_str().unwrap()),
