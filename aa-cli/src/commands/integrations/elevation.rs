@@ -130,6 +130,65 @@ pub const MANAGED_SETTINGS_FILE: &str = "managed-settings.json";
 /// The one path an elevation may ever write. A security boundary, not a default.
 pub const MANAGED_SETTINGS_PATH: &str = "/Library/Application Support/ClaudeCode/managed-settings.json";
 
+/// The managed-settings document the `recommended` profile writes, byte for byte.
+///
+/// A copy, not an import, for the same reason as [`MANAGED_SETTINGS_FILE`]. The
+/// bytes are what the adapter's `managed_settings_document` serializes (keys in
+/// serde_json's sorted order, two-space indent, no trailing newline); the
+/// parity test in `tests/integrations_claude_code.rs` fails if they drift.
+pub const MANAGED_DOCUMENT_RECOMMENDED: &str = concat!(
+    "{\n",
+    "  \"allowManagedHooksOnly\": false,\n",
+    "  \"allowManagedMcpServersOnly\": false,\n",
+    "  \"allowManagedPermissionRulesOnly\": true,\n",
+    "  \"disableBypassPermissionsMode\": true,\n",
+    "  \"permissionMode\": \"default\",\n",
+    "  \"permissions\": {\n",
+    "    \"allow\": [],\n",
+    "    \"defaultMode\": \"default\",\n",
+    "    \"deny\": []\n",
+    "  }\n",
+    "}"
+);
+
+/// The managed-settings document the `strict` profile writes, byte for byte.
+/// See [`MANAGED_DOCUMENT_RECOMMENDED`].
+pub const MANAGED_DOCUMENT_STRICT: &str = concat!(
+    "{\n",
+    "  \"allowManagedHooksOnly\": true,\n",
+    "  \"allowManagedMcpServersOnly\": true,\n",
+    "  \"allowManagedPermissionRulesOnly\": true,\n",
+    "  \"disableBypassPermissionsMode\": true,\n",
+    "  \"permissionMode\": \"plan\",\n",
+    "  \"permissions\": {\n",
+    "    \"allow\": [],\n",
+    "    \"defaultMode\": \"plan\",\n",
+    "    \"deny\": []\n",
+    "  }\n",
+    "}"
+);
+
+/// The one managed-settings document this build writes for `profile`, or `None`
+/// for `observe-only`, which has nothing to enforce and so no document.
+///
+/// This is the allowlist the elevation gate authenticates against: the runtime
+/// that supplies the bytes to place is a same-uid peer nothing authenticates, so
+/// the bytes root receives must be ones this binary would itself have written.
+pub const fn managed_document_for(profile: super::ProfileArg) -> Option<&'static str> {
+    match profile {
+        super::ProfileArg::Recommended => Some(MANAGED_DOCUMENT_RECOMMENDED),
+        super::ProfileArg::Strict => Some(MANAGED_DOCUMENT_STRICT),
+        super::ProfileArg::ObserveOnly => None,
+    }
+}
+
+/// The profile whose document `body` is, by exact byte comparison.
+pub fn known_managed_document(body: &str) -> Option<super::ProfileArg> {
+    [super::ProfileArg::Recommended, super::ProfileArg::Strict]
+        .into_iter()
+        .find(|p| managed_document_for(*p) == Some(body))
+}
+
 /// The id of the plan step that writes the managed-settings file, which selects
 /// the digest the operator reviewed.
 pub const STEP_ENDPOINT_MANAGED_SETTINGS: &str = "endpoint-managed-settings";
@@ -1464,20 +1523,7 @@ mod tests {
     /// The Recommended managed-settings document, byte for byte as the adapter
     /// writes it: what a genuine plan stages, so tests that go through the
     /// review gate use a document that gate is meant to accept.
-    const RECOMMENDED_DOC: &str = concat!(
-        "{\n",
-        "  \"allowManagedHooksOnly\": false,\n",
-        "  \"allowManagedMcpServersOnly\": false,\n",
-        "  \"allowManagedPermissionRulesOnly\": true,\n",
-        "  \"disableBypassPermissionsMode\": true,\n",
-        "  \"permissionMode\": \"default\",\n",
-        "  \"permissions\": {\n",
-        "    \"allow\": [],\n",
-        "    \"defaultMode\": \"default\",\n",
-        "    \"deny\": []\n",
-        "  }\n",
-        "}"
-    );
+    const RECOMMENDED_DOC: &str = MANAGED_DOCUMENT_RECOMMENDED;
 
     fn staged(body: &str) -> Staged {
         let dir = tempfile::tempdir().expect("tempdir");
