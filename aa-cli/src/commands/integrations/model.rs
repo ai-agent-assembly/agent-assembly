@@ -427,8 +427,9 @@ impl PlanReport {
     }
 
     /// The digest of the privileged managed-settings document this plan
-    /// proposes, which the operator reviewed — the one a terminal authorization
-    /// is later checked against.
+    /// *states* it proposes. It comes off the wire from the runtime, so it is
+    /// something to compare against the locally derived digest, never a trust
+    /// anchor: `install` checks it against its own copy of the document.
     pub fn privileged_content_sha256(&self) -> Option<String> {
         self.steps
             .iter()

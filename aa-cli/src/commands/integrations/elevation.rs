@@ -16,10 +16,14 @@
 //!
 //! * **No password ever passes through AASM.** `sudo` reads it from the tty.
 //!   There is no `-S`, no `-A`, no shell, and stdout is null.
-//! * **Root never reads a path the user can write.** The staged file is opened
-//!   `O_NOFOLLOW`, must be a small regular file this user owns in a private
-//!   directory, and must hash to the digest the runtime stated — and, for the
-//!   reviewed placement, to the digest the operator reviewed. Those verified
+//! * **Root only ever receives a document this binary writes itself.** The
+//!   staged file is opened `O_NOFOLLOW`, must be a small regular file this user
+//!   owns in a private directory, and must hash to the digest the runtime stated
+//!   (an integrity check on the transfer, not an authentication of the runtime,
+//!   which is a same-user peer nothing authenticates). Its bytes must then equal
+//!   one of the two managed-settings documents this build embeds
+//!   ([`MANAGED_DOCUMENT_RECOMMENDED`], [`MANAGED_DOCUMENT_STRICT`]) — and, for
+//!   an install, the one for the chosen profile. Those verified
 //!   bytes are then held **in memory** and fed to `sudo tee` on stdin into a
 //!   temporary *inside the root-owned managed directory*, which the user cannot
 //!   write; `install` then moves that root-owned temporary into place. No argv
@@ -720,7 +724,8 @@ pub enum Mode {
 pub struct Elevator {
     uid: u32,
     mode: Mode,
-    /// The digest of the document the operator reviewed in the plan.
+    /// The digest of the document the chosen profile resolves to, computed
+    /// locally from this binary's own copy — never read from the runtime's plan.
     reviewed_sha256: Option<String>,
     assume_yes: bool,
     record: Record,
@@ -908,7 +913,7 @@ impl Elevator {
             Ok(body) => body,
             Err(e) => return O::Cancelled(format!("refusing to install an unverified staged file: {e}")),
         };
-        if let Some(refusal) = self.review(purpose, &sha256_hex(&body), &paths.target) {
+        if let Some(refusal) = self.review(purpose, &body, &paths.target) {
             return refusal;
         }
         #[cfg(test)]
@@ -921,25 +926,40 @@ impl Elevator {
         self.place(paths, &body)
     }
 
-    /// The operator's say on the document about to be placed, by purpose.
-    fn review(&self, purpose: wire::ElevationPurpose, digest: &str, target: &str) -> Option<ElevationOutcome> {
+    /// Whether the document about to be placed is one this build may place, and
+    /// the operator's say on it, by purpose.
+    ///
+    /// The document gate runs first and for every purpose: the bytes come from
+    /// the runtime, a same-user peer nothing authenticates to this process, so
+    /// neither the digest the runtime stated nor one it put in the plan proves
+    /// the bytes are Agent Assembly's. Only a document this binary would itself
+    /// have written is ever handed to root, and a refusal here happens before
+    /// any prompt and before any `sudo` argv.
+    fn review(&self, purpose: wire::ElevationPurpose, body: &str, target: &str) -> Option<ElevationOutcome> {
         use ElevationOutcome as O;
+        let digest = sha256_hex(body);
+        let Some(profile) = known_managed_document(body) else {
+            return Some(O::Cancelled(format!(
+                "the staged document (sha256:{digest}) is not a managed-settings document this aasm build \
+                 writes; nothing was placed"
+            )));
+        };
+        let profile = profile.as_wire();
         match purpose {
             wire::ElevationPurpose::PlaceReviewed => match &self.reviewed_sha256 {
-                Some(reviewed) if reviewed.eq_ignore_ascii_case(digest) => None,
+                Some(reviewed) if reviewed.eq_ignore_ascii_case(&digest) => None,
                 Some(reviewed) => Some(O::Cancelled(format!(
                     "the staged document (sha256:{digest}) is not the one you reviewed (sha256:{reviewed}); \
                      nothing was placed"
                 ))),
                 // A repair re-places a document the operator did not just
-                // review: show its digest and ask.
-                // `--yes` already covers it: the digest is the one the runtime
-                // stated, and a repair re-places Agent Assembly's own document.
+                // review. It is one of Agent Assembly's own two (checked
+                // above), so `--yes` covers it; the password is still asked.
                 None if self.mode == Mode::Repair && self.assume_yes => None,
                 None if self.mode == Mode::Repair => {
                     if confirm_on_tty(
                         &format!(
-                            "Agent Assembly needs to re-place the managed-settings document (sha256:{digest}) at {target}. Continue?"
+                            "Agent Assembly needs to re-place the {profile} managed-settings document (sha256:{digest}) at {target}. Continue?"
                         ),
                         self.deadline,
                     ) {
@@ -953,12 +973,13 @@ impl Elevator {
                 )),
             },
             // The digest of the file this install displaced is not on the
-            // wire, so it cannot be compared with a recorded one; the strongest
-            // check available without new IPC is to show this digest and ask.
+            // wire, so it cannot be compared with a recorded one; the check
+            // available without new IPC is that it is one of Agent Assembly's
+            // own documents, plus showing which and asking.
             wire::ElevationPurpose::RestoreBackup => {
                 if confirm_on_tty(
                     &format!(
-                        "Agent Assembly needs to restore the previous managed-settings file (sha256:{digest}) over {target}. Continue?"
+                        "Agent Assembly needs to restore the previous {profile} managed-settings document (sha256:{digest}) over {target}. Continue?"
                     ),
                     self.deadline,
                 ) {
@@ -2142,15 +2163,20 @@ esac
 
     #[test]
     fn repair_with_yes_does_not_ask_but_a_restore_always_does() {
+        // Semantics changed with the document gate: this used to review a
+        // bare digest, which any bytes could carry. Now the body is checked, so
+        // the test reviews real documents.
         let assume = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
-        assert_eq!(
-            assume.review(wire::ElevationPurpose::PlaceReviewed, &"a".repeat(64), "/t"),
-            None,
-            "--yes covers re-placing Agent Assembly's own document"
-        );
+        for doc in [MANAGED_DOCUMENT_RECOMMENDED, MANAGED_DOCUMENT_STRICT] {
+            assert_eq!(
+                assume.review(wire::ElevationPurpose::PlaceReviewed, doc, "/t"),
+                None,
+                "--yes covers re-placing Agent Assembly's own document"
+            );
+        }
         let strict = Elevator::new(Mode::Install, None, new_record());
         assert!(matches!(
-            strict.review(wire::ElevationPurpose::PlaceReviewed, &"a".repeat(64), "/t"),
+            strict.review(wire::ElevationPurpose::PlaceReviewed, RECOMMENDED_DOC, "/t"),
             Some(O::Cancelled(_))
         ));
     }

@@ -33,10 +33,13 @@ use clap::Args;
 
 use crate::output::OutputFormat;
 
+use aa_core::integration::sha256_hex;
+
 use super::elevation::{self, AdminAuthArg, Elevator, Mode};
 use super::model::InstallReport;
 use super::plan::PlanArgs;
 use super::render::{emit, Report};
+use super::session::Failure;
 use super::session::SessionOptions;
 use super::target::Target;
 use super::trusted_upstream::{write_trusted_upstream_config, TrustedUpstreamArgs};
@@ -199,6 +202,30 @@ pub fn run(args: InstallArgs, options: SessionOptions, output: OutputFormat) -> 
             _ => eprint!("{}", plan.render_human()),
         }
 
+        // The runtime's plan states the digest of the privileged document it
+        // will stage, but the runtime is a same-user peer nothing here
+        // authenticates, so that statement is checked against this binary's own
+        // copy of the document for the chosen profile before the operator is
+        // asked anything. The same local digest is what the elevation handler
+        // later holds the staged bytes to.
+        let local_digest = elevation::managed_document_for(args.profile).map(sha256_hex);
+        if let Some(planned) = plan.privileged_content_sha256() {
+            if !local_digest
+                .as_deref()
+                .is_some_and(|l| l.eq_ignore_ascii_case(&planned))
+            {
+                return Err(Failure::new(
+                    Outcome::Incompatible,
+                    format!(
+                        "the plan proposes a managed-settings document (sha256:{planned}) that this aasm build does \
+                         not write for the {} profile; nothing was applied",
+                        args.profile.as_wire()
+                    ),
+                    "run an aasm and an aa-runtime from the same release, then retry",
+                ));
+            }
+        }
+
         // The prompt names what is being authorized. A privileged step that
         // reached the confirmation as an unremarkable "Apply this plan?" would
         // be consent in form and not in substance — the disclosure above is what
@@ -232,7 +259,7 @@ pub fn run(args: InstallArgs, options: SessionOptions, output: OutputFormat) -> 
         let record = elevation::new_record();
         if wants_authorization && matches!(args.admin_auth, AdminAuthArg::Terminal) {
             session.client.set_elevation_handler(
-                Elevator::new(Mode::Install, plan.privileged_content_sha256(), record.clone())
+                Elevator::new(Mode::Install, local_digest, record.clone())
                     .assuming_yes(args.yes)
                     .into_handler(),
             );
