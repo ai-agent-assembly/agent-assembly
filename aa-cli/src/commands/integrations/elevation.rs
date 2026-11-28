@@ -203,26 +203,49 @@ pub fn known_managed_document(body: &str) -> Option<super::ProfileArg> {
 ///
 /// This reads the root-owned file itself, the one record of what is installed
 /// that the runtime cannot forge: its own state files and receipts live in
-/// directories the user (and so the runtime) can write. A file that is missing,
-/// a symlink, not a small regular file, writable by anyone but root (when
-/// `enforce_root_owner`), or not byte-equal to one of this build's documents
-/// is not evidence of a profile.
-fn installed_managed_profile(target: &Path, enforce_root_owner: bool) -> Option<super::ProfileArg> {
+/// directories the user (and so the runtime) can write. `expected_owner` is
+/// `Some(0)` on the real path and `None` only under the test seam, whose files
+/// belong to the test user; tests of the ownership rule pass their own uid.
+/// What counts as evidence is [`managed_file_is_evidence`]; on top of that the
+/// file must be opened without following a symlink and be byte-equal to one of
+/// this build's documents.
+fn installed_managed_profile(target: &Path, expected_owner: Option<u32>) -> Option<super::ProfileArg> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(target)
         .ok()?;
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.len() >= MAX_STAGED_BYTES {
-        return None;
-    }
-    if enforce_root_owner && (meta.uid() != 0 || meta.mode() & 0o022 != 0) {
+    if !managed_file_is_evidence(meta.is_file(), meta.len(), meta.uid(), meta.mode(), expected_owner) {
         return None;
     }
     let mut body = String::new();
     (&file).take(MAX_STAGED_BYTES).read_to_string(&mut body).ok()?;
     known_managed_document(&body)
+}
+
+/// Whether a file with these attributes may be taken as evidence of which
+/// managed document root installed.
+///
+/// Pure over the attributes so each rule can be tested without a root-owned
+/// file: it must be a regular file, small enough to be a settings document and,
+/// when an owner is expected, owned by that uid and not writable by anyone else.
+fn managed_file_is_evidence(is_regular: bool, len: u64, uid: u32, mode: u32, expected_owner: Option<u32>) -> bool {
+    if !is_regular {
+        return false;
+    }
+    if len >= MAX_STAGED_BYTES {
+        return false;
+    }
+    if let Some(owner) = expected_owner {
+        if uid != owner {
+            return false;
+        }
+        if mode & 0o022 != 0 {
+            return false;
+        }
+    }
+    true
 }
 
 /// The id of the plan step that writes the managed-settings file, which selects
@@ -958,7 +981,7 @@ impl Elevator {
             Ok(body) => body,
             Err(e) => return O::Cancelled(format!("refusing to install an unverified staged file: {e}")),
         };
-        if let Some(refusal) = self.review(purpose, &body, &paths.target, paths.sudo == SUDO) {
+        if let Some(refusal) = self.review(purpose, &body, &paths.target, (paths.sudo == SUDO).then_some(0)) {
             return refusal;
         }
         #[cfg(test)]
@@ -986,14 +1009,14 @@ impl Elevator {
     /// digest is derived from this binary's own copy); a repair, which names no
     /// profile, is bound to the profile the root-owned file on disk already is
     /// (see [`installed_managed_profile`]), so it can neither weaken nor
-    /// strengthen what is installed. `enforce_root_owner` is false only under
-    /// the test seam, whose files belong to the test user.
+    /// strengthen what is installed. `expected_owner` is `None` only under the
+    /// test seam, whose files belong to the test user.
     fn review(
         &self,
         purpose: wire::ElevationPurpose,
         body: &str,
         target: &str,
-        enforce_root_owner: bool,
+        expected_owner: Option<u32>,
     ) -> Option<ElevationOutcome> {
         use ElevationOutcome as O;
         let digest = sha256_hex(body);
@@ -1012,7 +1035,7 @@ impl Elevator {
                      nothing was placed"
                 ))),
                 None if self.mode == Mode::Repair => {
-                    match installed_managed_profile(Path::new(target), enforce_root_owner) {
+                    match installed_managed_profile(Path::new(target), expected_owner) {
                         None => {
                             return Some(O::Cancelled(format!(
                                 "cannot tell which profile is installed at {target} (the file is missing, is not \
@@ -2259,7 +2282,7 @@ esac
                     wire::ElevationPurpose::PlaceReviewed,
                     doc,
                     target.to_str().unwrap(),
-                    false
+                    None
                 ),
                 None,
                 "--yes covers re-placing the installed profile's own document"
@@ -2269,7 +2292,7 @@ esac
         let install = Elevator::new(Mode::Install, None, new_record()).assuming_yes(true);
         assert!(
             matches!(
-                install.review(wire::ElevationPurpose::PlaceReviewed, RECOMMENDED_DOC, "/t", false),
+                install.review(wire::ElevationPurpose::PlaceReviewed, RECOMMENDED_DOC, "/t", None),
                 Some(O::Cancelled(why)) if why.contains("no reviewed document digest is on record")
             ),
             "an install is never covered by the repair shortcut"
