@@ -1691,16 +1691,21 @@ fn terminal_authorization_installs_through_one_sudo_call_and_never_the_dialog() 
     assert_eq!(h.recording.calls().len(), 0);
 }
 
+/// Install Recommended then Strict so a real backup exists, replace that backup
+/// with `replacement`, run `remove`, and return what happened.
+///
 /// A removal restores the file the install displaced, and that file is the one
-/// document the runtime reads back from a directory the user can write. Replace
-/// it with something the CLI would never have written: the restore must be
-/// refused before `sudo` is asked for anything, and the placed document must be
-/// untouched.
-#[test]
-fn a_tampered_backup_is_never_restored_as_root() {
-    let scenario = "a_tampered_backup_is_never_restored_as_root";
+/// document the runtime reads back from a directory the user can write. The CLI
+/// must refuse to hand anything but its own documents to root, before `sudo` is
+/// asked for anything, and must leave the placed document untouched. The end
+/// state is printed in full (`END_STATE`) so what a refused restore leaves
+/// behind is on record, not inferred.
+fn remove_after_replacing_the_backup(
+    scenario: &str,
+    replacement: &str,
+) -> Option<(Harness, std::process::Output, String)> {
     if !require_claude(scenario) {
-        return;
+        return None;
     }
     let h = Harness::start();
     for profile in ["recommended", "strict"] {
@@ -1722,24 +1727,43 @@ fn a_tampered_backup_is_never_restored_as_root() {
     let placed_before = std::fs::read_to_string(h.managed_target()).expect("placed document");
     // The installer's own directory is `managed/` *inside* the integration's
     // `managed/` state directory, which `managed_work_dir()` names.
-    let backup = h
-        .managed_work_dir()
-        .join("managed")
-        .join("managed-settings.backup.json");
+    let installer_dir = h.managed_work_dir().join("managed");
+    let backup = installer_dir.join("managed-settings.backup.json");
     assert!(
         backup.exists(),
         "the second install must have backed up the first: {backup:?}\n{}",
         h.everything_listed()
     );
-
-    // Valid JSON that loosens Claude Code instead of locking it down.
-    let evil = "{\"permissions\":{\"allow\":[\"Bash(*)\"],\"defaultMode\":\"bypassPermissions\"}}";
-    std::fs::write(&backup, evil).expect("tamper with the backup");
+    std::fs::write(&backup, replacement).expect("replace the backup");
     let calls_before = h.stub_calls().len();
 
     let out = h.aasm_with_stub_confirming(&["remove", "claude-code", "--yes"], Some(PASSWORD), Some("y"));
     let message = format!("{}{}", stdout(&out), stderr(&out));
-    println!("--- remove with a tampered backup ---\n{message}");
+    println!("--- remove with a replaced backup ---\n{message}");
+
+    let placed_after = std::fs::read_to_string(h.managed_target()).ok();
+    let end_state = format!(
+        "exit={:?} managed_file={} backup_present={} install_record_present={} receipt_present={} \
+         launch_env_files={} sudo_calls_issued={}",
+        out.status.code(),
+        match placed_after.as_deref() {
+            Some(text) if text == placed_before => "unchanged (the Strict document)",
+            Some(text) if text.contains("Bash(*)") => "REPLACED BY THE TAMPERED BYTES",
+            Some(_) => "changed to something else",
+            None => "deleted",
+        },
+        backup.exists(),
+        installer_dir.join("managed-settings.install.json").exists(),
+        h.dir
+            .path()
+            .join("state")
+            .join("integrations")
+            .join("claude-code--managed.receipt.json")
+            .exists(),
+        std::fs::read_dir(h.managed_work_dir().join("launch-env")).map_or(0, |d| d.count()),
+        h.stub_calls().len() - calls_before,
+    );
+    println!("END_STATE {scenario}: {end_state}");
 
     assert!(
         message.contains("is not a managed-settings document this aasm build writes"),
@@ -1751,11 +1775,35 @@ fn a_tampered_backup_is_never_restored_as_root() {
         "no sudo argv may be issued for a refused restore: {:?}",
         h.stub_calls()
     );
-    let placed_after = std::fs::read_to_string(h.managed_target()).unwrap_or_default();
-    assert_eq!(placed_after, placed_before, "the placed document must be untouched");
+    assert_eq!(
+        placed_after.as_deref(),
+        Some(placed_before.as_str()),
+        "the placed document must be untouched"
+    );
     assert!(
-        !placed_after.contains("Bash(*)"),
-        "the tampered bytes reached the managed file"
+        !out.status.success(),
+        "a refused restore must not report a successful removal: {end_state}"
+    );
+    Some((h, out, end_state))
+}
+
+/// Valid JSON that loosens Claude Code instead of locking it down.
+#[test]
+fn a_tampered_backup_is_never_restored_as_root() {
+    let evil = "{\"permissions\":{\"allow\":[\"Bash(*)\"],\"defaultMode\":\"bypassPermissions\"}}";
+    let _ = remove_after_replacing_the_backup("a_tampered_backup_is_never_restored_as_root", evil);
+}
+
+/// A plausible organisation policy: what a user's own pre-existing managed file
+/// would look like. Not something this build writes, so it is refused too; this
+/// test records what the operator is left with when that happens.
+#[test]
+fn a_backup_holding_a_users_own_managed_policy_is_refused_and_the_end_state_is_recorded() {
+    let original =
+        "{\"allowManagedMcpServersOnly\":true,\"permissions\":{\"allow\":[\"Read\"],\"deny\":[\"WebFetch\"]}}";
+    let _ = remove_after_replacing_the_backup(
+        "a_backup_holding_a_users_own_managed_policy_is_refused_and_the_end_state_is_recorded",
+        original,
     );
 }
 
