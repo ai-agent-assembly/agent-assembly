@@ -93,8 +93,8 @@ const SAFE_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// The test seam: a stub that stands in for `sudo`. See the module docs.
 pub const TEST_HELPER_ENV: &str = "AASM_TEST_ELEVATION_HELPER";
 const MANAGED_ROOT_ENV: &str = "AASM_CLAUDE_MANAGED_ROOT";
-/// A staged settings document is a few hundred bytes; anything near this is not
-/// one.
+/// A staged settings document is a few hundred bytes, so a file anywhere near
+/// this size is not one.
 const MAX_STAGED_BYTES: u64 = 64 * 1024;
 const STDERR_CAP: usize = 4096;
 
@@ -130,12 +130,14 @@ impl AdminAuthArg {
 
 /// The managed-settings file name.
 ///
-/// The CLI owns its own copy of the three managed-settings identifiers rather
-/// than importing them from the claude-code adapter: the adapter crate is held
+/// The CLI keeps its own copies of the managed-settings identifiers (this file
+/// name, the path below, the plan step id) and of the two managed documents,
+/// instead of importing them from the claude-code adapter: that crate is held
 /// back from publication, and this module ships in the published CLI. The
-/// target of an elevation is this constant, never a value the runtime sends.
-/// `tests/integrations_claude_code.rs` (stripped together with the adapter)
-/// asserts these equal the adapter's, so the copies cannot drift unnoticed.
+/// target of an elevation is the path constant, never a value the runtime
+/// sends. `tests/integrations_claude_code.rs`, which is stripped together with
+/// the adapter, asserts that every copy equals the adapter's, so none can drift
+/// unnoticed.
 pub const MANAGED_SETTINGS_FILE: &str = "managed-settings.json";
 
 /// The one path an elevation may ever write. A security boundary, not a default.
@@ -1051,9 +1053,10 @@ impl Elevator {
                     match installed_managed_profile(Path::new(target), expected_owner) {
                         None => {
                             return Some(O::Cancelled(format!(
-                                "cannot tell which profile is installed at {target} (the file is missing, is not \
-                                 root-owned, or is not one of this build's documents), so a repair would be a \
-                                 guess; nothing was placed. Re-run `aasm integrations install --profile <profile> \
+                                "cannot tell which profile is installed at {target} (the file is missing, is a \
+                                 symlink, is not a root-owned regular file that nobody else can write, is \
+                                 oversize, or is not byte for byte one of this build's documents), so a repair \
+                                 would be a guess; nothing was placed. Re-run `aasm integrations install --profile <profile> \
                                  --install-managed-settings` to choose one"
                             )))
                         }

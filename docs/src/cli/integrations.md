@@ -280,10 +280,19 @@ for the tool at all, or the AASM-owned state already matches the receipt it has.
 **`repair` cannot fix the administrator-owned managed-settings file.** With
 `--admin-auth terminal`, it rewrites that file only when it is already an exact
 copy of one of the two documents this build writes, byte for byte, and the
-result is identical to what was there. A file that is missing, drifted, edited
-or not root-owned is refused, because the installed profile cannot be told from
-it. Use `aasm integrations install --profile <profile> --install-managed-settings`
-to place the document you want.
+result is identical to what was there. The file must also be a root-owned
+regular file that no one else can write, of reasonable size, and not reached
+through a symlink. A file that is missing, drifted, edited or fails any of those
+checks is refused, because the installed profile cannot be told from it. Use
+`aasm integrations install --profile <profile> --install-managed-settings` to
+place the document you want.
+
+With `--admin-auth gui` none of this applies: the CLI checks only on the
+terminal path. The macOS dialog is raised by the runtime's own adapter, never
+through the CLI's review of the document, so a repair or restore authorized
+that way is not bound to the installed profile by the CLI, and the CLI does not
+check its document against this build's two. Prefer the default `terminal`
+path.
 
 ## `aasm integrations remove <TOOL>`
 

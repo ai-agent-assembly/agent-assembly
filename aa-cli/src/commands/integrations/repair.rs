@@ -27,7 +27,8 @@
 //! when the file on disk is intact: an exact copy of one of the two documents
 //! this build writes. A successful repair of an intact file therefore changes
 //! nothing about it. A managed-settings file that is missing, drifted, edited
-//! or not root-owned is **refused**, and `repair` cannot fix it: the profile
+//! or not a root-owned, non-writable regular file of reasonable size is
+//! **refused**, and `repair` cannot fix it: the profile
 //! cannot be told from a file that is not one of those documents, and
 //! guessing would let the runtime choose it. Re-run `aasm integrations install
 //! --profile <profile> --install-managed-settings` to place the document you
@@ -139,8 +140,8 @@ pub struct RepairArgs {
     #[arg(short = 'y', long)]
     pub yes: bool,
 
-    /// How administrator authorization is obtained when the repair has to
-    /// rewrite the managed-settings file: `terminal` (default; `sudo` in this
+    /// How administrator authorization is obtained when the repair rewrites the
+    /// (intact) managed-settings file: `terminal` (default; `sudo` in this
     /// terminal) or `gui` (the macOS dialog).
     #[arg(long, value_enum, default_value_t = AdminAuthArg::Terminal)]
     pub admin_auth: AdminAuthArg,
