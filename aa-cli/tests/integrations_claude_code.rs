@@ -1242,8 +1242,10 @@ fn interleaved_callers_each_get_their_own_project_and_no_stale_one() {
 
 /// What the operator "types" into the pty. Asserted absent from everything the
 /// product can write or print.
+#[cfg(debug_assertions)]
 const PASSWORD: &str = "hunter2-aaasm6491";
 
+#[cfg(debug_assertions)]
 impl Harness {
     fn managed_target(&self) -> std::path::PathBuf {
         self.dir.path().join("ClaudeCode").join("managed-settings.json")
@@ -1556,6 +1558,7 @@ exit 1
 
 /// The exact argument lists the CLI hands `sudo` for one install, against the
 /// redirected target the stub is allowed to act on.
+#[cfg(debug_assertions)]
 #[test]
 fn terminal_authorization_installs_through_one_sudo_call_and_never_the_dialog() {
     let scenario = "terminal_authorization_installs_through_one_sudo_call_and_never_the_dialog";
@@ -1700,6 +1703,7 @@ fn terminal_authorization_installs_through_one_sudo_call_and_never_the_dialog() 
 /// asked for anything, and must leave the placed document untouched. The end
 /// state is printed in full (`END_STATE`) so what a refused restore leaves
 /// behind is on record, not inferred.
+#[cfg(debug_assertions)]
 fn remove_after_replacing_the_backup(
     scenario: &str,
     replacement: &str,
@@ -1788,6 +1792,7 @@ fn remove_after_replacing_the_backup(
 }
 
 /// Valid JSON that loosens Claude Code instead of locking it down.
+#[cfg(debug_assertions)]
 #[test]
 fn a_tampered_backup_is_never_restored_as_root() {
     let evil = "{\"permissions\":{\"allow\":[\"Bash(*)\"],\"defaultMode\":\"bypassPermissions\"}}";
@@ -1797,6 +1802,7 @@ fn a_tampered_backup_is_never_restored_as_root() {
 /// A plausible organisation policy: what a user's own pre-existing managed file
 /// would look like. Not something this build writes, so it is refused too; this
 /// test records what the operator is left with when that happens.
+#[cfg(debug_assertions)]
 #[test]
 fn a_backup_holding_a_users_own_managed_policy_is_refused_and_the_end_state_is_recorded() {
     let original =
@@ -1809,6 +1815,7 @@ fn a_backup_holding_a_users_own_managed_policy_is_refused_and_the_end_state_is_r
 
 /// No controlling terminal: exit 9 promptly, neither the stub nor the GUI
 /// authority is reached, and nothing is left behind.
+#[cfg(debug_assertions)]
 #[test]
 fn without_a_terminal_the_install_exits_promptly_and_changes_nothing() {
     let scenario = "without_a_terminal_the_install_exits_promptly_and_changes_nothing";
@@ -1835,6 +1842,7 @@ fn without_a_terminal_the_install_exits_promptly_and_changes_nothing() {
 
 /// A refused password: exit 9, "Permission Required", and the install is
 /// rolled back — no target, no staged file, no backup, no receipt.
+#[cfg(debug_assertions)]
 #[test]
 fn a_refused_password_is_permission_required_and_leaves_no_remnants() {
     let scenario = "a_refused_password_is_permission_required_and_leaves_no_remnants";
@@ -1866,6 +1874,7 @@ fn a_refused_password_is_permission_required_and_leaves_no_remnants() {
 
 /// `--admin-auth gui` is the only way to the dialog path: the recording
 /// authority is reached, and the stub never is.
+#[cfg(debug_assertions)]
 #[test]
 fn gui_authorization_is_reached_only_when_asked_for_by_name() {
     let scenario = "gui_authorization_is_reached_only_when_asked_for_by_name";
@@ -2003,6 +2012,7 @@ fn osascript_appears_only_in_the_gui_authority() {
 /// With no terminal, `remove` and `repair` exit 9 before anything is sent that
 /// could change the host, and `remove` has already shown how it would have
 /// asked.
+#[cfg(debug_assertions)]
 #[test]
 fn remove_and_repair_without_a_terminal_exit_before_any_mutation() {
     let scenario = "remove_and_repair_without_a_terminal_exit_before_any_mutation";
@@ -2045,6 +2055,7 @@ fn remove_and_repair_without_a_terminal_exit_before_any_mutation() {
 
 /// The removal preview names how authorization will be obtained *before* the
 /// confirmation, and declining to confirm changes nothing.
+#[cfg(debug_assertions)]
 #[test]
 fn the_removal_preview_names_the_method_before_it_asks_for_confirmation() {
     let scenario = "the_removal_preview_names_the_method_before_it_asks_for_confirmation";
