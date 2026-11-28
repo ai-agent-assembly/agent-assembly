@@ -226,6 +226,14 @@ fn installed_managed_profile(target: &Path, expected_owner: Option<u32>) -> Opti
     known_managed_document(&body)
 }
 
+/// The uid that must own the managed-settings file when it is read as evidence
+/// of the installed profile: root when `sudo` is the real one, nobody in
+/// particular under the test seam, whose stand-in for `sudo` and whose files
+/// belong to the test user.
+fn owner_for(sudo: &str) -> Option<u32> {
+    (sudo == SUDO).then_some(0)
+}
+
 /// Whether a file with these attributes may be taken as evidence of which
 /// managed document root installed.
 ///
@@ -985,7 +993,7 @@ impl Elevator {
             Ok(body) => body,
             Err(e) => return O::Cancelled(format!("refusing to install an unverified staged file: {e}")),
         };
-        if let Some(refusal) = self.review(purpose, &body, &paths.target, (paths.sudo == SUDO).then_some(0)) {
+        if let Some(refusal) = self.review(purpose, &body, &paths.target, owner_for(&paths.sudo)) {
             return refusal;
         }
         #[cfg(test)]
