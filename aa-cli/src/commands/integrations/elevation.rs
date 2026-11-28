@@ -2520,4 +2520,149 @@ esac
             drive_install_verified(elevator, wire::ElevationPurpose::RestoreBackup, EVIL_DOC);
         assert_refused_as_foreign(&outcome, &seen, &target);
     }
+
+    // ── what a repair may take as evidence of the installed profile ────────
+
+    fn own_uid() -> u32 {
+        // SAFETY: `getuid` cannot fail.
+        unsafe { libc::getuid() }
+    }
+
+    /// Put `body` at a fresh target with `mode`; the directory is returned to
+    /// keep it alive.
+    fn installed_file(body: &str, mode: u32) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let target = dir.path().join("managed-settings.json");
+        std::fs::write(&target, body).expect("write");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode)).expect("chmod");
+        (dir, target)
+    }
+
+    #[test]
+    fn each_evidence_rule_refuses_on_its_own() {
+        let ok = |regular, len, uid, mode, owner| managed_file_is_evidence(regular, len, uid, mode, owner);
+        assert!(ok(true, 100, 0, 0o644, Some(0)), "the baseline is accepted");
+        assert!(!ok(false, 100, 0, 0o644, Some(0)), "not a regular file");
+        assert!(!ok(true, MAX_STAGED_BYTES, 0, 0o644, Some(0)), "too large");
+        assert!(ok(true, MAX_STAGED_BYTES - 1, 0, 0o644, Some(0)), "just under the cap");
+        assert!(!ok(true, 100, 501, 0o644, Some(0)), "not owned by the expected uid");
+        for mode in [0o664, 0o646, 0o666, 0o620, 0o602] {
+            assert!(
+                !ok(true, 100, 0, mode, Some(0)),
+                "mode {mode:o} is writable by someone else"
+            );
+        }
+        assert!(
+            ok(true, 100, 0, 0o755, Some(0)),
+            "readable and executable by others is fine"
+        );
+        // With no owner expected (the test seam) uid and mode are not judged,
+        // but a non-regular or oversize file still is not evidence.
+        assert!(ok(true, 100, 501, 0o666, None));
+        assert!(!ok(false, 100, 501, 0o666, None));
+        assert!(!ok(true, MAX_STAGED_BYTES, 501, 0o666, None));
+    }
+
+    #[test]
+    fn the_installed_profile_is_read_from_a_trustworthy_file() {
+        for (doc, profile) in [
+            (MANAGED_DOCUMENT_RECOMMENDED, super::super::ProfileArg::Recommended),
+            (MANAGED_DOCUMENT_STRICT, super::super::ProfileArg::Strict),
+        ] {
+            let (_dir, target) = installed_file(doc, 0o644);
+            assert_eq!(installed_managed_profile(&target, Some(own_uid())), Some(profile));
+            assert_eq!(installed_managed_profile(&target, None), Some(profile));
+        }
+    }
+
+    #[test]
+    fn a_file_another_account_owns_is_not_evidence_of_the_installed_profile() {
+        let (_dir, target) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        assert_eq!(
+            installed_managed_profile(&target, Some(own_uid().wrapping_add(1))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_group_or_world_writable_file_is_not_evidence_of_the_installed_profile() {
+        for mode in [0o664, 0o666] {
+            let (_dir, target) = installed_file(MANAGED_DOCUMENT_STRICT, mode);
+            assert_eq!(
+                installed_managed_profile(&target, Some(own_uid())),
+                None,
+                "mode {mode:o}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_symlink_at_the_target_is_not_evidence_of_the_installed_profile() {
+        let (dir, real) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        // Not followed, whichever owner is expected.
+        assert_eq!(installed_managed_profile(&link, None), None);
+        assert_eq!(installed_managed_profile(&link, Some(own_uid())), None);
+        assert_eq!(
+            installed_managed_profile(&real, None),
+            Some(super::super::ProfileArg::Strict)
+        );
+    }
+
+    #[test]
+    fn an_oversize_or_non_regular_target_is_not_evidence_of_the_installed_profile() {
+        // A real document followed by padding past the cap would otherwise be
+        // read as far as the cap and matched.
+        let padded = format!("{MANAGED_DOCUMENT_STRICT}{}", " ".repeat(MAX_STAGED_BYTES as usize));
+        let (_dir, target) = installed_file(&padded, 0o644);
+        assert_eq!(installed_managed_profile(&target, None), None);
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(installed_managed_profile(dir.path(), None), None, "a directory");
+    }
+
+    #[test]
+    fn a_real_document_with_anything_added_is_not_evidence_of_the_installed_profile() {
+        for variant in [
+            format!("{MANAGED_DOCUMENT_STRICT}\n"),
+            format!(" {MANAGED_DOCUMENT_STRICT}"),
+            MANAGED_DOCUMENT_STRICT.replace('\n', "\r\n"),
+            MANAGED_DOCUMENT_STRICT.replace("\"plan\"", "\"default\""),
+        ] {
+            let (_dir, target) = installed_file(&variant, 0o644);
+            assert_eq!(installed_managed_profile(&target, None), None, "{variant:?}");
+        }
+    }
+
+    #[test]
+    fn repair_with_yes_refuses_over_a_target_that_is_not_trustworthy_evidence() {
+        let assume = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
+        let cannot_tell = |outcome: Option<ElevationOutcome>| matches!(&outcome, Some(O::Cancelled(why)) if why.contains("cannot tell which profile is installed"));
+        let review = |target: &Path, owner| {
+            assume.review(
+                wire::ElevationPurpose::PlaceReviewed,
+                MANAGED_DOCUMENT_STRICT,
+                target.to_str().unwrap(),
+                owner,
+            )
+        };
+
+        let (dir, target) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        assert_eq!(
+            review(&target, Some(own_uid())),
+            None,
+            "the trustworthy case is accepted"
+        );
+        assert!(
+            cannot_tell(review(&target, Some(own_uid().wrapping_add(1)))),
+            "another owner"
+        );
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o666)).expect("chmod");
+        assert!(cannot_tell(review(&target, Some(own_uid()))), "world-writable");
+
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+        assert!(cannot_tell(review(&link, None)), "symlink");
+    }
 }
