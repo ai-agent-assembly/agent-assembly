@@ -16,14 +16,18 @@
 //!
 //! * **No password ever passes through AASM.** `sudo` reads it from the tty.
 //!   There is no `-S`, no `-A`, no shell, and stdout is null.
-//! * **Root only ever receives a document this binary writes itself.** The
+//! * **On this terminal path, root only ever receives a document this binary
+//!   writes itself.** (The macOS dialog path, `--admin-auth gui`, does not go
+//!   through this module and is not covered by that statement.) The
 //!   staged file is opened `O_NOFOLLOW`, must be a small regular file this user
 //!   owns in a private directory, and must hash to the digest the runtime stated
 //!   (an integrity check on the transfer, not an authentication of the runtime,
 //!   which is a same-user peer nothing authenticates). Its bytes must then equal
 //!   one of the two managed-settings documents this build embeds
-//!   ([`MANAGED_DOCUMENT_RECOMMENDED`], [`MANAGED_DOCUMENT_STRICT`]) — and, for
-//!   an install, the one for the chosen profile. Those verified
+//!   ([`MANAGED_DOCUMENT_RECOMMENDED`], [`MANAGED_DOCUMENT_STRICT`]) — for an
+//!   install, the one for the chosen profile; for a repair, the one the
+//!   root-owned file on disk already is, and a repair that cannot tell refuses.
+//!   Restoring a backup accepts either document. Those verified
 //!   bytes are then held **in memory** and fed to `sudo tee` on stdin into a
 //!   temporary *inside the root-owned managed directory*, which the user cannot
 //!   write; `install` then moves that root-owned temporary into place. No argv
@@ -31,9 +35,10 @@
 //!   verification changes nothing root sees.
 //! * **The target is this binary's own constant.** The path the runtime sent is
 //!   informational. The one exception is a test seam
-//!   (`AASM_TEST_ELEVATION_HELPER`), honoured only when
-//!   `AASM_CLAUDE_MANAGED_ROOT` is also set and the runtime-sent target is
-//!   exactly that redirected root's file — never for the canonical path.
+//!   (`AASM_TEST_ELEVATION_HELPER`), compiled into debug builds only — a
+//!   release binary always runs the real `sudo` — and honoured even there only
+//!   when `AASM_CLAUDE_MANAGED_ROOT` is also set and the runtime-sent target is
+//!   exactly that redirected root's file, never for the canonical path.
 //! * **Each verb gets only its own operations.** An install may place the
 //!   reviewed document, and may restore or delete only to roll back a placement
 //!   that already completed in the same run. A removal may delete (after a y/N
@@ -191,6 +196,33 @@ pub fn known_managed_document(body: &str) -> Option<super::ProfileArg> {
     [super::ProfileArg::Recommended, super::ProfileArg::Strict]
         .into_iter()
         .find(|p| managed_document_for(*p) == Some(body))
+}
+
+/// The profile the managed-settings file at `target` currently is, or `None`
+/// when that cannot be established.
+///
+/// This reads the root-owned file itself, the one record of what is installed
+/// that the runtime cannot forge: its own state files and receipts live in
+/// directories the user (and so the runtime) can write. A file that is missing,
+/// a symlink, not a small regular file, writable by anyone but root (when
+/// `enforce_root_owner`), or not byte-equal to one of this build's documents
+/// is not evidence of a profile.
+fn installed_managed_profile(target: &Path, enforce_root_owner: bool) -> Option<super::ProfileArg> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(target)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() >= MAX_STAGED_BYTES {
+        return None;
+    }
+    if enforce_root_owner && (meta.uid() != 0 || meta.mode() & 0o022 != 0) {
+        return None;
+    }
+    let mut body = String::new();
+    (&file).take(MAX_STAGED_BYTES).read_to_string(&mut body).ok()?;
+    known_managed_document(&body)
 }
 
 /// The id of the plan step that writes the managed-settings file, which selects
@@ -926,7 +958,7 @@ impl Elevator {
             Ok(body) => body,
             Err(e) => return O::Cancelled(format!("refusing to install an unverified staged file: {e}")),
         };
-        if let Some(refusal) = self.review(purpose, &body, &paths.target) {
+        if let Some(refusal) = self.review(purpose, &body, &paths.target, paths.sudo == SUDO) {
             return refusal;
         }
         #[cfg(test)]
@@ -948,16 +980,30 @@ impl Elevator {
     /// the bytes are Agent Assembly's. Only a document this binary would itself
     /// have written is ever handed to root, and a refusal here happens before
     /// any prompt and before any `sudo` argv.
-    fn review(&self, purpose: wire::ElevationPurpose, body: &str, target: &str) -> Option<ElevationOutcome> {
+    ///
+    /// What the allowlist alone does *not* decide is which of the two documents.
+    /// An install is bound to the profile the operator chose (its reviewed
+    /// digest is derived from this binary's own copy); a repair, which names no
+    /// profile, is bound to the profile the root-owned file on disk already is
+    /// (see [`installed_managed_profile`]), so it can neither weaken nor
+    /// strengthen what is installed. `enforce_root_owner` is false only under
+    /// the test seam, whose files belong to the test user.
+    fn review(
+        &self,
+        purpose: wire::ElevationPurpose,
+        body: &str,
+        target: &str,
+        enforce_root_owner: bool,
+    ) -> Option<ElevationOutcome> {
         use ElevationOutcome as O;
         let digest = sha256_hex(body);
-        let Some(profile) = known_managed_document(body) else {
+        let Some(staged_profile) = known_managed_document(body) else {
             return Some(O::Cancelled(format!(
                 "the staged document (sha256:{digest}) is not a managed-settings document this aasm build \
                  writes; nothing was placed"
             )));
         };
-        let profile = profile.as_wire();
+        let profile = staged_profile.as_wire();
         match purpose {
             wire::ElevationPurpose::PlaceReviewed => match &self.reviewed_sha256 {
                 Some(reviewed) if reviewed.eq_ignore_ascii_case(&digest) => None,
@@ -965,11 +1011,33 @@ impl Elevator {
                     "the staged document (sha256:{digest}) is not the one you reviewed (sha256:{reviewed}); \
                      nothing was placed"
                 ))),
-                // A repair re-places a document the operator did not just
-                // review. It is one of Agent Assembly's own two (checked
-                // above), so `--yes` covers it; the password is still asked.
-                None if self.mode == Mode::Repair && self.assume_yes => None,
                 None if self.mode == Mode::Repair => {
+                    match installed_managed_profile(Path::new(target), enforce_root_owner) {
+                        None => {
+                            return Some(O::Cancelled(format!(
+                                "cannot tell which profile is installed at {target} (the file is missing, is not \
+                                 root-owned, or is not one of this build's documents), so a repair would be a \
+                                 guess; nothing was placed. Re-run `aasm integrations install --profile <profile> \
+                                 --install-managed-settings` to choose one"
+                            )))
+                        }
+                        Some(installed) if installed != staged_profile => {
+                            return Some(O::Cancelled(format!(
+                                "the installed managed settings are the {} profile but the runtime staged the \
+                                 {profile} document; a repair never changes the profile, so nothing was placed. \
+                                 Use `aasm integrations install --profile <profile> --install-managed-settings` \
+                                 to change it",
+                                installed.as_wire()
+                            )))
+                        }
+                        Some(_) => {}
+                    }
+                    // `--yes` covers it: the document is the installed profile's
+                    // own, so a repair restores rather than changes it. The
+                    // password is still asked.
+                    if self.assume_yes {
+                        return None;
+                    }
                     if confirm_on_tty(
                         &format!(
                             "Agent Assembly needs to re-place the {profile} managed-settings document (sha256:{digest}) at {target}. Continue?"
@@ -2175,23 +2243,37 @@ esac
     }
 
     #[test]
-    fn repair_with_yes_does_not_ask_but_a_restore_always_does() {
-        // Semantics changed with the document gate: this used to review a
-        // bare digest, which any bytes could carry. Now the body is checked, so
-        // the test reviews real documents.
+    fn repair_with_yes_does_not_ask_when_the_document_is_the_installed_profiles() {
+        // Semantics changed with the document gate: this used to review a bare
+        // digest, which any bytes could carry, and asserted nothing about what
+        // a repair may replace. The body is now checked and a repair is bound
+        // to the profile already on disk, so each profile is reviewed against
+        // a target that holds it.
         let assume = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
         for doc in [MANAGED_DOCUMENT_RECOMMENDED, MANAGED_DOCUMENT_STRICT] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let target = dir.path().join("managed-settings.json");
+            std::fs::write(&target, doc).expect("installed");
             assert_eq!(
-                assume.review(wire::ElevationPurpose::PlaceReviewed, doc, "/t"),
+                assume.review(
+                    wire::ElevationPurpose::PlaceReviewed,
+                    doc,
+                    target.to_str().unwrap(),
+                    false
+                ),
                 None,
-                "--yes covers re-placing Agent Assembly's own document"
+                "--yes covers re-placing the installed profile's own document"
             );
         }
-        let strict = Elevator::new(Mode::Install, None, new_record());
-        assert!(matches!(
-            strict.review(wire::ElevationPurpose::PlaceReviewed, RECOMMENDED_DOC, "/t"),
-            Some(O::Cancelled(_))
-        ));
+        // An install with no reviewed digest on record places nothing, `--yes` or not.
+        let install = Elevator::new(Mode::Install, None, new_record()).assuming_yes(true);
+        assert!(
+            matches!(
+                install.review(wire::ElevationPurpose::PlaceReviewed, RECOMMENDED_DOC, "/t", false),
+                Some(O::Cancelled(why)) if why.contains("no reviewed document digest is on record")
+            ),
+            "an install is never covered by the repair shortcut"
+        );
     }
 
     #[test]
