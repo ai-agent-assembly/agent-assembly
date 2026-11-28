@@ -277,6 +277,14 @@ what tells a restored integration from one that never needed restoring.
 `nothing_to_repair` additionally says *which* no-op it was: no receipt accounts
 for the tool at all, or the AASM-owned state already matches the receipt it has.
 
+**`repair` cannot fix the administrator-owned managed-settings file.** With
+`--admin-auth terminal`, it rewrites that file only when it is already an exact
+copy of one of the two documents this build writes, byte for byte, and the
+result is identical to what was there. A file that is missing, drifted, edited
+or not root-owned is refused, because the installed profile cannot be told from
+it. Use `aasm integrations install --profile <profile> --install-managed-settings`
+to place the document you want.
+
 ## `aasm integrations remove <TOOL>`
 
 | Flag | Default | Description |

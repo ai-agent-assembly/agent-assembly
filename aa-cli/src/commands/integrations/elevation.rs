@@ -26,7 +26,9 @@
 //!   one of the two managed-settings documents this build embeds
 //!   ([`MANAGED_DOCUMENT_RECOMMENDED`], [`MANAGED_DOCUMENT_STRICT`]) — for an
 //!   install, the one for the chosen profile; for a repair, the one the
-//!   root-owned file on disk already is, and a repair that cannot tell refuses.
+//!   root-owned file on disk already is — so a repair of an intact file is a
+//!   byte-identical rewrite, and one over a missing, drifted, edited or
+//!   untrustworthy file refuses.
 //!   Restoring a backup accepts either document. Those verified
 //!   bytes are then held **in memory** and fed to `sudo tee` on stdin into a
 //!   temporary *inside the root-owned managed directory*, which the user cannot
@@ -784,7 +786,9 @@ pub enum Mode {
     Install,
     /// `remove`: delete or restore.
     Remove,
-    /// `repair`: re-place after asking; roll back only a completed placement.
+    /// `repair`: rewrite the installed document byte for byte after asking, and
+    /// only when the root-owned file on disk is already one of this build's
+    /// documents; roll back only a completed placement.
     Repair,
 }
 
@@ -1008,8 +1012,9 @@ impl Elevator {
     /// An install is bound to the profile the operator chose (its reviewed
     /// digest is derived from this binary's own copy); a repair, which names no
     /// profile, is bound to the profile the root-owned file on disk already is
-    /// (see [`installed_managed_profile`]), so it can neither weaken nor
-    /// strengthen what is installed. `expected_owner` is `None` only under the
+    /// (see [`installed_managed_profile`]): it rewrites an intact file byte for
+    /// byte, so it can neither weaken nor strengthen what is installed, and it
+    /// refuses when the file is missing, drifted, edited or untrustworthy. `expected_owner` is `None` only under the
     /// test seam, whose files belong to the test user.
     fn review(
         &self,
@@ -1055,15 +1060,19 @@ impl Elevator {
                         }
                         Some(_) => {}
                     }
-                    // `--yes` covers it: the document is the installed profile's
-                    // own, so a repair restores rather than changes it. The
-                    // password is still asked.
+                    // Reaching here means the file on disk is intact and is the
+                    // staged profile's own document, so what is about to be
+                    // placed is byte-identical to what is already there: it
+                    // can neither weaken nor strengthen anything, which is why
+                    // `--yes` covers it. A missing, drifted or edited file was
+                    // refused above; repair cannot fix one. The password is
+                    // still asked.
                     if self.assume_yes {
                         return None;
                     }
                     if confirm_on_tty(
                         &format!(
-                            "Agent Assembly needs to re-place the {profile} managed-settings document (sha256:{digest}) at {target}. Continue?"
+                            "Agent Assembly needs to rewrite the {profile} managed-settings document (sha256:{digest}) at {target}, unchanged. Continue?"
                         ),
                         self.deadline,
                     ) {
