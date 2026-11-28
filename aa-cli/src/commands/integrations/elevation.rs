@@ -2270,15 +2270,30 @@ esac
     /// digest, through the recording stub. Returns the outcome, what the stub
     /// was asked to run (empty when no `sudo` argv was issued) and the target.
     fn drive_install_verified(
+        elevator: Elevator,
+        purpose: wire::ElevationPurpose,
+        body: &str,
+    ) -> (ElevationOutcome, String, PathBuf, tempfile::TempDir) {
+        drive_install_verified_over(elevator, purpose, body, None)
+    }
+
+    /// As [`drive_install_verified`], with `installed` already at the target:
+    /// what a repair is bound to.
+    fn drive_install_verified_over(
         mut elevator: Elevator,
         purpose: wire::ElevationPurpose,
         body: &str,
+        installed: Option<&str>,
     ) -> (ElevationOutcome, String, PathBuf, tempfile::TempDir) {
         let s = staged(body);
         let scratch = tempfile::tempdir().expect("tempdir");
         let record = scratch.path().join("record");
         let stub = write_stub(scratch.path(), &record);
         let target = scratch.path().join("ClaudeCode").join("managed-settings.json");
+        if let Some(installed) = installed {
+            std::fs::create_dir_all(target.parent().unwrap()).expect("managed dir");
+            std::fs::write(&target, installed).expect("installed document");
+        }
         let paths = Paths::new(stub.to_str().unwrap(), target.to_str().unwrap());
         let mut request = request_for(target.to_str().unwrap(), wire::ElevationKind::InstallFile, purpose);
         request.staged_path = s.file.display().to_string();
@@ -2340,13 +2355,56 @@ esac
     }
 
     #[test]
-    fn repair_with_yes_places_each_document_this_build_writes() {
+    fn repair_with_yes_re_places_the_installed_profiles_document() {
         for doc in [MANAGED_DOCUMENT_RECOMMENDED, MANAGED_DOCUMENT_STRICT] {
             let elevator = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
             let (outcome, seen, target, _scratch) =
-                drive_install_verified(elevator, wire::ElevationPurpose::PlaceReviewed, doc);
+                drive_install_verified_over(elevator, wire::ElevationPurpose::PlaceReviewed, doc, Some(doc));
             assert_eq!(outcome, O::Completed, "{seen}");
             assert_eq!(std::fs::read_to_string(&target).expect("placed"), doc);
+        }
+    }
+
+    #[test]
+    fn repair_with_yes_never_changes_the_installed_profile() {
+        // A runtime that stages the weaker (or any other) of the two documents
+        // would otherwise turn `repair --yes` into a silent downgrade.
+        for (installed, staged) in [
+            (MANAGED_DOCUMENT_STRICT, MANAGED_DOCUMENT_RECOMMENDED),
+            (MANAGED_DOCUMENT_RECOMMENDED, MANAGED_DOCUMENT_STRICT),
+        ] {
+            let elevator = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
+            let (outcome, seen, target, _scratch) =
+                drive_install_verified_over(elevator, wire::ElevationPurpose::PlaceReviewed, staged, Some(installed));
+            assert!(
+                matches!(&outcome, O::Cancelled(why) if why.contains("a repair never changes the profile")),
+                "{outcome:?}"
+            );
+            assert!(seen.is_empty(), "no sudo argv may be issued: {seen}");
+            assert_eq!(
+                std::fs::read_to_string(&target).unwrap(),
+                installed,
+                "the installed file is untouched"
+            );
+        }
+    }
+
+    #[test]
+    fn repair_with_yes_refuses_when_the_installed_profile_cannot_be_determined() {
+        for installed in [None, Some(EVIL_DOC), Some("")] {
+            let elevator = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
+            let (outcome, seen, target, _scratch) = drive_install_verified_over(
+                elevator,
+                wire::ElevationPurpose::PlaceReviewed,
+                MANAGED_DOCUMENT_RECOMMENDED,
+                installed,
+            );
+            assert!(
+                matches!(&outcome, O::Cancelled(why) if why.contains("cannot tell which profile is installed")),
+                "installed {installed:?}: {outcome:?}"
+            );
+            assert!(seen.is_empty(), "no sudo argv may be issued: {seen}");
+            assert_eq!(std::fs::read_to_string(&target).ok().as_deref(), installed);
         }
     }
 
