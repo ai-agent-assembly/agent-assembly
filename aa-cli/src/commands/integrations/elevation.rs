@@ -2682,4 +2682,16 @@ esac
         std::os::unix::fs::symlink(&target, &link).expect("symlink");
         assert!(cannot_tell(review(&link, None)), "symlink");
     }
+
+    #[test]
+    fn only_the_real_sudo_makes_root_the_expected_owner() {
+        // The ownership rule is only as good as the choice of when it applies:
+        // the real sudo must demand a root-owned file, and anything else (the
+        // test seam's stub, an empty string, a look-alike path) must not.
+        assert_eq!(owner_for(SUDO), Some(0));
+        assert_eq!(owner_for("/tmp/sudo-stub.sh"), None);
+        assert_eq!(owner_for(""), None);
+        assert_eq!(owner_for("/usr/bin/sudo/"), None);
+        assert_eq!(owner_for("/usr/local/bin/sudo"), None);
+    }
 }
