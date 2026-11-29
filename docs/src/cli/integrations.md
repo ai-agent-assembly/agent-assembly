@@ -325,6 +325,33 @@ Removing an integration that is already gone is a **success** and exits `0`, so
 a teardown loop does not have to special-case its second run. What tells the two
 runs apart is the outcome below.
 
+### When the previous managed-settings file cannot be restored
+
+Where the install displaced a managed-settings file, `remove` restores it from a
+backup kept in a directory your user (and so the runtime) can write. With
+`--admin-auth terminal`, only the two documents this build writes are ever handed
+to root, so a backup that is anything else is **not restored**. The removal does
+not stop there and does not say "nothing was changed":
+
+- The installed document is **removed** (not restored) only when it is, byte for
+  byte, one of this build's two documents, in a regular file owned by root that no
+  one else can write, of reasonable size, not reached through a symlink. This uses
+  the same delete a removal already uses, asks once more, and never places the
+  unrestorable bytes.
+- A document that was modified, or is not trustworthy, is **preserved**, and the
+  report says so.
+- The command exits `1` with outcome `failed`: the removal did **not** complete.
+  The report states what happened to the managed-settings document, that the
+  previous file was **not restored** and where it is kept, and for every other
+  removal step whether it is gone or still present. The integration receipt is
+  still present, so `aasm integrations status` shows what remains. Move the
+  previous file out of the backup location (copy it back by hand if you want it)
+  and re-run `remove` to finish.
+
+No new exit code was minted for a partly completed removal; it exits `1` like
+other lifecycle failures that leave the host changed. A distinct code would
+change the exit-code contract and is a separate decision.
+
 ## Outcome: did the world change?
 
 The exit code answers *did the command succeed?*. It does **not** answer *did
