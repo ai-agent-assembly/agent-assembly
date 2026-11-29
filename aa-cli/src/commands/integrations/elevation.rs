@@ -2697,4 +2697,75 @@ esac
         assert_eq!(owner_for("/usr/bin/sudo/"), None);
         assert_eq!(owner_for("/usr/local/bin/sudo"), None);
     }
+
+    // ── a refused restore must not leave a half-removed host unexplained ───
+
+    #[test]
+    fn a_refused_restore_preserves_an_installed_document_that_was_modified() {
+        let modified = format!("{MANAGED_DOCUMENT_STRICT} ");
+        let elevator = Elevator::new(Mode::Remove, None, new_record());
+        let (outcome, seen, target, _scratch) = drive_install_verified_over(
+            elevator,
+            wire::ElevationPurpose::RestoreBackup,
+            EVIL_DOC,
+            Some(&modified),
+        );
+        assert!(
+            matches!(&outcome, O::Cancelled(why) if why.contains("preserved")),
+            "{outcome:?}"
+        );
+        assert!(seen.is_empty(), "no sudo argv may be issued: {seen}");
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            modified,
+            "the file is untouched"
+        );
+    }
+
+    #[test]
+    fn a_refused_restore_preserves_an_installed_file_that_is_not_trustworthy_evidence() {
+        let scratch = tempfile::tempdir().expect("tempdir");
+        let record = scratch.path().join("record");
+        let stub = write_stub(scratch.path(), &record);
+        let dir = scratch.path().join("ClaudeCode");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let target = dir.join("managed-settings.json");
+        let real = scratch.path().join("real.json");
+        std::fs::write(&real, MANAGED_DOCUMENT_STRICT).expect("real document");
+        let oversize = format!("{MANAGED_DOCUMENT_STRICT}{}", " ".repeat(MAX_STAGED_BYTES as usize));
+
+        for shape in ["symlink", "oversize", "directory"] {
+            let _ = std::fs::remove_file(&target);
+            let _ = std::fs::remove_dir_all(&target);
+            match shape {
+                "symlink" => std::os::unix::fs::symlink(&real, &target).expect("symlink"),
+                "oversize" => std::fs::write(&target, &oversize).expect("oversize"),
+                _ => std::fs::create_dir(&target).expect("directory"),
+            }
+            let staged_file = staged(EVIL_DOC);
+            let paths = Paths::new(stub.to_str().unwrap(), target.to_str().unwrap());
+            let mut request = request_for(
+                target.to_str().unwrap(),
+                wire::ElevationKind::InstallFile,
+                wire::ElevationPurpose::RestoreBackup,
+            );
+            request.staged_path = staged_file.file.display().to_string();
+            request.staged_sha256 = staged_file.sha.clone();
+            let mut elevator = Elevator::new(Mode::Remove, None, new_record());
+            let outcome = elevator.install_verified(&request, wire::ElevationPurpose::RestoreBackup, &paths);
+            assert!(
+                matches!(&outcome, O::Cancelled(why) if why.contains("preserved")),
+                "{shape}: {outcome:?}"
+            );
+            assert!(
+                std::fs::read_to_string(&record).unwrap_or_default().is_empty(),
+                "{shape}: no sudo argv may be issued"
+            );
+            assert!(
+                std::fs::symlink_metadata(&target).is_ok(),
+                "{shape}: the target is untouched"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), MANAGED_DOCUMENT_STRICT);
+    }
 }
