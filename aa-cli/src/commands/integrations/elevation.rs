@@ -804,6 +804,8 @@ pub enum ManagedFileFate {
     /// Deleted: it was byte for byte one of this build's documents, in a
     /// trustworthy root-owned regular file, and the operator agreed.
     Removed,
+    /// There was no managed-settings file to remove.
+    NotPresent,
     /// Left in place, for the reason given.
     Preserved(String),
     /// Removal was attempted and did not succeed.
@@ -1069,13 +1071,20 @@ impl Elevator {
             |dir| dir.join("managed-settings.backup.json").display().to_string(),
         );
         let fate = match installed_managed_profile(Path::new(&paths.target), owner_for(&paths.sudo)) {
+            None if matches!(
+                std::fs::symlink_metadata(&paths.target),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound
+            ) =>
+            {
+                ManagedFileFate::NotPresent
+            }
             None => ManagedFileFate::Preserved(
-                "the file is missing, or is not byte for byte one of the documents this build writes, or is not a \
-                 root-owned regular file that nobody else can write"
+                "it is not, byte for byte, one of the documents this build writes, or it is not a root-owned \
+                 regular file that nobody else can write (a symlink and an oversize file are not)"
                     .to_string(),
             ),
             Some(profile) => {
-                let agreed = confirm_on_tty(
+                let answer = ask_on_tty(
                     &format!(
                         "{why}, so it cannot be restored. Remove the installed {} managed-settings document at {} \
                          instead? The previous file stays at {backup}. Continue?",
@@ -1084,8 +1093,8 @@ impl Elevator {
                     ),
                     self.deadline,
                 );
-                if !agreed {
-                    ManagedFileFate::Preserved("you declined to remove it".to_string())
+                if let Some(reason) = declined_reason(answer) {
+                    ManagedFileFate::Preserved(reason.to_string())
                 } else if self.out_of_time().is_some() {
                     ManagedFileFate::Preserved("the time allowed for this request ran out".to_string())
                 } else {
@@ -1103,6 +1112,7 @@ impl Elevator {
         };
         let said = match &fate {
             ManagedFileFate::Removed => "the installed document was removed instead".to_string(),
+            ManagedFileFate::NotPresent => "there was no installed managed-settings document to remove".to_string(),
             ManagedFileFate::Preserved(reason) => format!("the installed document was preserved ({reason})"),
             ManagedFileFate::RemovalFailed(d) => format!("the installed document could not be removed ({d})"),
         };
@@ -1469,20 +1479,54 @@ pub fn read_answer_with_deadline(fd: libc::c_int, deadline: Option<Instant>) -> 
 /// Ask a yes/no question on the controlling terminal, with a deadline. ^C is not
 /// ignored here, so it cancels the question.
 fn confirm_on_tty(question: &str, deadline: Option<Instant>) -> bool {
+    matches!(ask_on_tty(question, deadline), TtyAnswer::Yes)
+}
+
+/// What asking a yes/no question on the controlling terminal came to. A "no"
+/// is not the same state as having nobody to ask or nobody answering, and the
+/// words used afterwards must say which it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TtyAnswer {
+    /// The operator answered `y` or `yes`.
+    Yes,
+    /// The operator answered anything else, including an empty line.
+    No,
+    /// There is no controlling terminal to ask on.
+    NoTerminal,
+    /// No answer arrived before the deadline, or the terminal closed first.
+    TimedOut,
+}
+
+/// The answer a typed line is, or [`TtyAnswer::TimedOut`] when there was none.
+fn classify_answer(line: Option<&str>) -> TtyAnswer {
+    match line.map(|a| a.trim().to_ascii_lowercase()).as_deref() {
+        Some("y" | "yes") => TtyAnswer::Yes,
+        Some(_) => TtyAnswer::No,
+        None => TtyAnswer::TimedOut,
+    }
+}
+
+/// Why nothing was done after `answer`, in words that match it; `None` for a yes.
+fn declined_reason(answer: TtyAnswer) -> Option<&'static str> {
+    match answer {
+        TtyAnswer::Yes => None,
+        TtyAnswer::No => Some("you answered no"),
+        TtyAnswer::NoTerminal => Some("there is no terminal to ask on, and nothing is removed without asking"),
+        TtyAnswer::TimedOut => Some("no answer was given in time, or the terminal closed first"),
+    }
+}
+
+fn ask_on_tty(question: &str, deadline: Option<Instant>) -> TtyAnswer {
     use std::os::fd::AsRawFd;
     let Ok(tty) = OpenOptions::new().read(true).write(true).open("/dev/tty") else {
-        return false;
+        return TtyAnswer::NoTerminal;
     };
     let Ok(mut out) = tty.try_clone() else {
-        return false;
+        return TtyAnswer::NoTerminal;
     };
     let _ = write!(out, "{question} [y/N] ");
     let _ = out.flush();
-    let answer = read_answer_with_deadline(tty.as_raw_fd(), deadline);
-    matches!(
-        answer.as_deref().map(|a| a.trim().to_ascii_lowercase()).as_deref(),
-        Some("y" | "yes")
-    )
+    classify_answer(read_answer_with_deadline(tty.as_raw_fd(), deadline).as_deref())
 }
 
 /// Check that an existing managed directory is one root owns and nobody else can
@@ -1593,6 +1637,7 @@ pub fn leftovers(planned: &[(String, Vec<String>)]) -> Vec<(String, Option<bool>
 pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Option<bool>)]) -> Failure {
     let managed = match &refusal.managed_file {
         ManagedFileFate::Removed => "REMOVED instead (it was, byte for byte, a document this build writes)".to_string(),
+        ManagedFileFate::NotPresent => "NOT PRESENT (there was no installed document to remove)".to_string(),
         ManagedFileFate::Preserved(reason) => format!("PRESERVED, not removed ({reason})"),
         ManagedFileFate::RemovalFailed(detail) => format!("NOT removed: {detail}"),
     };
@@ -1608,20 +1653,25 @@ pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Opti
     }
     for (summary, present) in others {
         let state = match present {
-            Some(false) => "removed (nothing is left at its path)",
+            Some(false) => "not present (nothing is at its path)",
             Some(true) => "still present",
             None => "not checked (it names no file)",
         };
         detail.push_str(&format!("\n  - {summary}: {state}"));
     }
+    let dir = Path::new(&refusal.backup)
+        .parent()
+        .map_or_else(|| "its directory".to_string(), |d| d.display().to_string());
     Failure::new(
         Outcome::InternalError,
         detail,
         format!(
-            "the previous file is at {}: to get it back, copy it to {MANAGED_SETTINGS_PATH} as an administrator and \
-             then move it out of that directory. The integration receipt is still present, so \
-             `aasm integrations status claude-code` shows what remains; once the previous file is dealt with, \
-             re-run `aasm integrations remove claude-code` to finish",
+            "re-running `aasm integrations remove claude-code` meets the same refusal until the previous file is \
+             moved out of {dir}; once it is, a re-run finishes the removal and, if a managed-settings file is \
+             still installed, asks before deleting it. The previous file is at {}. It is yours to inspect: the CLI \
+             did not restore it and found it is not a document this build writes, so review it before deciding \
+             what, if anything, to do with it. The integration receipt is still present, so \
+             `aasm integrations status claude-code` shows what remains",
             refusal.backup
         ),
     )
