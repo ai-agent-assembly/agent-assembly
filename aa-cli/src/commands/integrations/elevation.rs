@@ -779,6 +779,35 @@ pub struct State {
     /// Whether any elevated operation completed, i.e. the managed file may
     /// differ from what it was when the command started.
     pub changed: bool,
+    /// Set when a restore of the previous managed-settings file was refused
+    /// because it is not one of this build's documents, and what was done about
+    /// the installed file instead. Present means the removal did not complete.
+    pub restore_refused: Option<RestoreRefusal>,
+}
+
+/// A restore the CLI would not hand to root, and what became of the installed
+/// managed-settings document as a result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreRefusal {
+    /// Why the previous file was not restored.
+    pub why: String,
+    /// What became of the installed managed-settings document.
+    pub managed_file: ManagedFileFate,
+    /// Where the previous file, which was not restored, is kept.
+    pub backup: String,
+}
+
+/// What a removal did with the installed managed-settings document when its
+/// restore was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManagedFileFate {
+    /// Deleted: it was byte for byte one of this build's documents, in a
+    /// trustworthy root-owned regular file, and the operator agreed.
+    Removed,
+    /// Left in place, for the reason given.
+    Preserved(String),
+    /// Removal was attempted and did not succeed.
+    RemovalFailed(String),
 }
 
 /// The shared handle to [`State`].
@@ -995,6 +1024,12 @@ impl Elevator {
             Ok(body) => body,
             Err(e) => return O::Cancelled(format!("refusing to install an unverified staged file: {e}")),
         };
+        if purpose == wire::ElevationPurpose::RestoreBackup
+            && self.mode == Mode::Remove
+            && known_managed_document(&body).is_none()
+        {
+            return self.remove_instead_of_restoring(request, paths, &body);
+        }
         if let Some(refusal) = self.review(purpose, &body, &paths.target, owner_for(&paths.sudo)) {
             return refusal;
         }
@@ -1006,6 +1041,77 @@ impl Elevator {
             return late;
         }
         self.place(paths, &body)
+    }
+
+    /// A removal's restore was refused because the previous file is not one of
+    /// this build's documents (it sits where the user, and so the runtime, can
+    /// write). Nothing is restored, and nothing that is not this build's own is
+    /// ever placed. What can still be done safely is to remove the installed
+    /// Agent Assembly document, through the same delete the removal already
+    /// uses, and only when that file is byte for byte one of this build's
+    /// documents in a trustworthy root-owned regular file; anything else is
+    /// preserved. Either way the outcome is recorded so the command can say what
+    /// happened instead of "nothing was changed", and the runtime is told the
+    /// restore did not happen.
+    fn remove_instead_of_restoring(
+        &mut self,
+        request: &wire::ElevationRequest,
+        paths: &Paths,
+        body: &str,
+    ) -> ElevationOutcome {
+        use ElevationOutcome as O;
+        let why = format!(
+            "the previous managed-settings file (sha256:{}) is not a document this aasm build writes",
+            sha256_hex(body)
+        );
+        let backup = Path::new(&request.staged_path).parent().map_or_else(
+            || "the Agent Assembly state directory (managed-settings.backup.json)".to_string(),
+            |dir| dir.join("managed-settings.backup.json").display().to_string(),
+        );
+        let fate = match installed_managed_profile(Path::new(&paths.target), owner_for(&paths.sudo)) {
+            None => ManagedFileFate::Preserved(
+                "the file is missing, or is not byte for byte one of the documents this build writes, or is not a \
+                 root-owned regular file that nobody else can write"
+                    .to_string(),
+            ),
+            Some(profile) => {
+                let agreed = confirm_on_tty(
+                    &format!(
+                        "{why}, so it cannot be restored. Remove the installed {} managed-settings document at {} \
+                         instead? The previous file stays at {backup}. Continue?",
+                        profile.as_wire(),
+                        paths.target
+                    ),
+                    self.deadline,
+                );
+                if !agreed {
+                    ManagedFileFate::Preserved("you declined to remove it".to_string())
+                } else if self.out_of_time().is_some() {
+                    ManagedFileFate::Preserved("the time allowed for this request ran out".to_string())
+                } else {
+                    match self.delete(paths) {
+                        O::Completed => {
+                            self.placed_this_op = true;
+                            ManagedFileFate::Removed
+                        }
+                        O::Denied(d) | O::Cancelled(d) | O::Unavailable(d) | O::NonInteractive(d) => {
+                            ManagedFileFate::RemovalFailed(d)
+                        }
+                    }
+                }
+            }
+        };
+        let said = match &fate {
+            ManagedFileFate::Removed => "the installed document was removed instead".to_string(),
+            ManagedFileFate::Preserved(reason) => format!("the installed document was preserved ({reason})"),
+            ManagedFileFate::RemovalFailed(d) => format!("the installed document could not be removed ({d})"),
+        };
+        self.record.lock().expect("elevation record").restore_refused = Some(RestoreRefusal {
+            why: why.clone(),
+            managed_file: fate,
+            backup,
+        });
+        O::Cancelled(format!("{why}; nothing was restored; {said}"))
     }
 
     /// Whether the document about to be placed is one this build may place, and
@@ -1460,6 +1566,67 @@ pub fn failure_after(base: Failure, record: &Record) -> Failure {
     }
 }
 
+/// The restore refusal this run recorded, if any.
+pub fn restore_refusal(record: &Record) -> Option<RestoreRefusal> {
+    record.lock().expect("elevation record").restore_refused.clone()
+}
+
+/// For each planned removal step that does not touch the managed-settings file,
+/// whether anything is still at the path it names: `Some(true)` still present,
+/// `Some(false)` gone, `None` when the step names no file to look at.
+pub fn leftovers(planned: &[(String, Vec<String>)]) -> Vec<(String, Option<bool>)> {
+    planned
+        .iter()
+        .filter(|(_, paths)| !involves_managed_file(paths.iter().map(String::as_str)))
+        .map(|(summary, paths)| {
+            let present = (!paths.is_empty()).then(|| paths.iter().any(|p| std::fs::symlink_metadata(p).is_ok()));
+            (summary.clone(), present)
+        })
+        .collect()
+}
+
+/// The failure for a removal whose restore was refused: not a success, not
+/// "nothing was changed", and not a permission problem, so it names what was
+/// removed and what was left. Exit status 1 (outcome `failed`): the exit-code
+/// contract has no code for a partly completed removal and this does not mint
+/// one.
+pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Option<bool>)]) -> Failure {
+    let managed = match &refusal.managed_file {
+        ManagedFileFate::Removed => "REMOVED instead (it was, byte for byte, a document this build writes)".to_string(),
+        ManagedFileFate::Preserved(reason) => format!("PRESERVED, not removed ({reason})"),
+        ManagedFileFate::RemovalFailed(detail) => format!("NOT removed: {detail}"),
+    };
+    let mut detail = format!(
+        "the removal did NOT complete: the previous managed-settings file could not be restored ({}).\n\
+         managed-settings document: {managed}\n\
+         previous managed-settings file: NOT restored, kept at {}\n\
+         other removal steps:",
+        refusal.why, refusal.backup
+    );
+    if others.is_empty() {
+        detail.push_str(" none");
+    }
+    for (summary, present) in others {
+        let state = match present {
+            Some(false) => "removed (nothing is left at its path)",
+            Some(true) => "still present",
+            None => "not checked (it names no file)",
+        };
+        detail.push_str(&format!("\n  - {summary}: {state}"));
+    }
+    Failure::new(
+        Outcome::InternalError,
+        detail,
+        format!(
+            "the previous file is at {}: to get it back, copy it to {MANAGED_SETTINGS_PATH} as an administrator and \
+             then move it out of that directory. The integration receipt is still present, so \
+             `aasm integrations status claude-code` shows what remains; once the previous file is dealt with, \
+             re-run `aasm integrations remove claude-code` to finish",
+            refusal.backup
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1826,7 +1993,11 @@ mod tests {
         let base = || Failure::new(Outcome::InternalError, "the runtime's own words", "look");
         let with = |last: Option<O>, changed: bool| {
             let record = new_record();
-            *record.lock().unwrap() = State { last, changed };
+            *record.lock().unwrap() = State {
+                last,
+                changed,
+                ..State::default()
+            };
             failure_after(base(), &record)
         };
         assert_eq!(with(None, false).outcome, Outcome::InternalError);
@@ -1859,6 +2030,7 @@ mod tests {
         *record.lock().unwrap() = State {
             last: Some(O::Denied("sudo did not authenticate you".into())),
             changed: true,
+            ..State::default()
         };
         let failure = failure_after(Failure::new(Outcome::InternalError, "x", "y"), &record);
         assert!(!failure.detail.contains("nothing was changed"), "{failure}");
@@ -2239,6 +2411,7 @@ esac
         *record.lock().unwrap() = State {
             last: Some(O::Completed),
             changed: true,
+            ..State::default()
         };
         let transport = Failure::new(Outcome::InternalError, "DI-API transport error: broken pipe", "re-run");
         let failure = failure_after(transport, &record);
