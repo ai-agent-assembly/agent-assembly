@@ -1718,6 +1718,17 @@ fn remove_after_replacing(
     backup_body: &str,
     alter_installed: impl FnOnce(&Harness),
 ) -> Option<RemovalRun> {
+    remove_after_replacing_answering(scenario, backup_body, alter_installed, "y")
+}
+
+/// As [`remove_after_replacing`], with `answer` typed for the question.
+#[cfg(debug_assertions)]
+fn remove_after_replacing_answering(
+    scenario: &str,
+    backup_body: &str,
+    alter_installed: impl FnOnce(&Harness),
+    answer: &str,
+) -> Option<RemovalRun> {
     if !require_claude(scenario) {
         return None;
     }
@@ -1753,7 +1764,7 @@ fn remove_after_replacing(
     alter_installed(&h);
     let calls_before = h.stub_calls().len();
 
-    let out = h.aasm_with_stub_confirming(&["remove", "claude-code", "--yes"], Some(PASSWORD), Some("y"));
+    let out = h.aasm_with_stub_confirming(&["remove", "claude-code", "--yes"], Some(PASSWORD), Some(answer));
     let message = format!("{}{}", stdout(&out), stderr(&out));
     println!("--- remove ({scenario}) ---\n{message}");
     Some(RemovalRun {
@@ -1912,6 +1923,41 @@ fn a_refused_restore_preserves_an_untrustworthy_managed_target() {
             "{shape}: no sudo argv may be issued"
         );
     }
+}
+
+/// The operator is asked before the installed document is removed instead of
+/// restored, and "no" leaves it alone and says exactly that.
+#[cfg(debug_assertions)]
+#[test]
+fn answering_no_to_the_removal_instead_preserves_the_document_and_says_so() {
+    let scenario = "answering_no_to_the_removal_instead_preserves_the_document_and_says_so";
+    let Some(run) = remove_after_replacing_answering(scenario, TAMPERED_BACKUP, |_| {}, "n") else {
+        return;
+    };
+    let RemovalRun {
+        h,
+        out,
+        message,
+        calls_before,
+        placed_before,
+        ..
+    } = run;
+    assert!(!out.status.success(), "{message}");
+    assert!(
+        message.contains("PRESERVED, not removed (you answered no)"),
+        "{message}"
+    );
+    assert!(!message.contains("declined"), "{message}");
+    assert_eq!(
+        std::fs::read_to_string(h.managed_target()).as_deref().ok(),
+        Some(placed_before.as_str())
+    );
+    assert_eq!(
+        h.stub_calls().len(),
+        calls_before,
+        "no sudo argv after a no: {:?}",
+        h.stub_calls()
+    );
 }
 
 /// A backup that is one of the CLI's own documents is still restored, exactly

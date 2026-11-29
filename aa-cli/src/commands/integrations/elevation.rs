@@ -2994,4 +2994,155 @@ esac
         }
         assert_eq!(std::fs::read_to_string(&real).unwrap(), MANAGED_DOCUMENT_STRICT);
     }
+
+    // ── the words after a refused restore must match the state exactly ─────
+
+    #[test]
+    fn a_typed_line_is_classified_as_yes_no_or_no_answer() {
+        for yes in ["y", "Y", "yes", "YES", " y\n", "yes\r\n"] {
+            assert_eq!(classify_answer(Some(yes)), TtyAnswer::Yes, "{yes:?}");
+        }
+        for no in ["n", "N", "no", "", "\n", "yes please", "yy", "sure"] {
+            assert_eq!(classify_answer(Some(no)), TtyAnswer::No, "{no:?}");
+        }
+        assert_eq!(classify_answer(None), TtyAnswer::TimedOut);
+    }
+
+    #[test]
+    fn each_reason_for_not_removing_says_what_actually_happened() {
+        assert_eq!(declined_reason(TtyAnswer::Yes), None);
+        let no = declined_reason(TtyAnswer::No).expect("no");
+        let none = declined_reason(TtyAnswer::NoTerminal).expect("no terminal");
+        let late = declined_reason(TtyAnswer::TimedOut).expect("timed out");
+        assert!(no.contains("answered no"), "{no}");
+        assert!(none.contains("no terminal"), "{none}");
+        assert!(late.contains("in time"), "{late}");
+        assert!(
+            ![no, none, late].iter().any(|r| r.contains("declined")),
+            "nobody was asked and declined"
+        );
+        assert!(
+            no != none && none != late && no != late,
+            "three states, three sentences"
+        );
+    }
+
+    #[test]
+    fn a_refused_restore_with_no_installed_document_says_not_present_not_preserved() {
+        let record = new_record();
+        let elevator = Elevator::new(Mode::Remove, None, record.clone());
+        let (outcome, seen, target, _scratch) =
+            drive_install_verified_over(elevator, wire::ElevationPurpose::RestoreBackup, EVIL_DOC, None);
+        assert!(
+            matches!(&outcome, O::Cancelled(why)
+                if why.contains("no installed managed-settings document") && !why.contains("preserved")),
+            "{outcome:?}"
+        );
+        assert_eq!(
+            restore_refusal(&record).expect("recorded").managed_file,
+            ManagedFileFate::NotPresent
+        );
+        assert!(seen.is_empty(), "no sudo argv may be issued: {seen}");
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn the_partial_removal_report_says_exactly_what_each_fate_was() {
+        let backup = "/state/integrations/claude-code/managed/managed/managed-settings.backup.json";
+        let others = [
+            ("the hosts file".to_string(), Some(false)),
+            ("the launch environment".to_string(), Some(true)),
+            ("the proxy setting".to_string(), None),
+        ];
+        let report = |fate: ManagedFileFate| {
+            partial_removal_failure(
+                &RestoreRefusal {
+                    why: "the previous file is not ours".to_string(),
+                    managed_file: fate,
+                    backup: backup.to_string(),
+                },
+                &others,
+            )
+        };
+        for (fate, expected) in [
+            (ManagedFileFate::Removed, "managed-settings document: REMOVED instead"),
+            (ManagedFileFate::NotPresent, "managed-settings document: NOT PRESENT"),
+            (
+                ManagedFileFate::Preserved("you answered no".to_string()),
+                "managed-settings document: PRESERVED, not removed (you answered no)",
+            ),
+            (
+                ManagedFileFate::RemovalFailed("sudo said no".to_string()),
+                "managed-settings document: NOT removed: sudo said no",
+            ),
+        ] {
+            let failure = report(fate.clone());
+            assert_eq!(failure.outcome, Outcome::InternalError, "{fate:?}");
+            assert!(
+                failure.detail.contains("the removal did NOT complete"),
+                "{}",
+                failure.detail
+            );
+            assert!(failure.detail.contains(expected), "{fate:?}: {}", failure.detail);
+            assert!(
+                failure.detail.contains(&format!("NOT restored, kept at {backup}")),
+                "{}",
+                failure.detail
+            );
+            assert!(
+                failure
+                    .detail
+                    .contains("the hosts file: not present (nothing is at its path)"),
+                "{}",
+                failure.detail
+            );
+            assert!(
+                failure.detail.contains("the launch environment: still present"),
+                "{}",
+                failure.detail
+            );
+            assert!(
+                failure
+                    .detail
+                    .contains("the proxy setting: not checked (it names no file)"),
+                "{}",
+                failure.detail
+            );
+            assert!(!failure.detail.contains("nothing was changed"), "{}", failure.detail);
+        }
+    }
+
+    #[test]
+    fn the_suggestion_after_a_partial_removal_never_tells_the_operator_to_install_the_refused_file() {
+        let failure = partial_removal_failure(
+            &RestoreRefusal {
+                why: "the previous file is not ours".to_string(),
+                managed_file: ManagedFileFate::Preserved("you answered no".to_string()),
+                backup: "/state/managed/managed/managed-settings.backup.json".to_string(),
+            },
+            &[],
+        );
+        let advice = &failure.remediation;
+        assert!(
+            advice.starts_with("re-running `aasm integrations remove claude-code` meets the same refusal"),
+            "the rerun fact comes first: {advice}"
+        );
+        assert!(
+            advice.contains("/state/managed/managed"),
+            "it names the directory: {advice}"
+        );
+        assert!(
+            advice.contains("review it"),
+            "it says to inspect the file first: {advice}"
+        );
+        assert!(
+            advice.contains("yours to inspect") && advice.contains("did not restore"),
+            "{advice}"
+        );
+        assert!(
+            !advice.contains(MANAGED_SETTINGS_PATH) && !advice.contains("copy it") && !advice.contains("administrator"),
+            "it must not suggest placing the refused file in the managed path: {advice}"
+        );
+        assert!(!advice.contains("--admin-auth"), "{advice}");
+    }
 }
