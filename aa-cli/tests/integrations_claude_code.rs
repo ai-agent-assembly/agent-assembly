@@ -1242,8 +1242,10 @@ fn interleaved_callers_each_get_their_own_project_and_no_stale_one() {
 
 /// What the operator "types" into the pty. Asserted absent from everything the
 /// product can write or print.
+#[cfg(debug_assertions)]
 const PASSWORD: &str = "hunter2-aaasm6491";
 
+#[cfg(debug_assertions)]
 impl Harness {
     fn managed_target(&self) -> std::path::PathBuf {
         self.dir.path().join("ClaudeCode").join("managed-settings.json")
@@ -1355,6 +1357,19 @@ exit 1
     /// `None` gives it no controlling terminal at all (`setsid`, nothing
     /// attached), which is what a cron job or a detached session looks like.
     fn aasm_with_stub(&self, args: &[&str], tty: Option<&str>) -> std::process::Output {
+        self.aasm_with_stub_confirming(args, tty, None)
+    }
+
+    /// As [`Self::aasm_with_stub`], and with `confirm` typed into the terminal
+    /// at once: the answer to a y/N question the CLI asks *before* it reaches
+    /// `sudo` (a restore always asks). The pty is canonical, so the line waits
+    /// in the queue and the password typed later is not read as the answer.
+    fn aasm_with_stub_confirming(
+        &self,
+        args: &[&str],
+        tty: Option<&str>,
+        confirm: Option<&str>,
+    ) -> std::process::Output {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
         use std::os::unix::process::CommandExt;
         use std::process::Stdio;
@@ -1429,9 +1444,14 @@ exit 1
             Some((master, child)) => {
                 let record = self.stub_record();
                 let answer = format!("{}\n", tty.expect("tty answers"));
+                let confirm = confirm.map(|c| format!("{c}\n"));
                 let typist = std::thread::spawn(move || {
                     use std::io::Write;
                     let mut master = std::fs::File::from(master);
+                    if let Some(confirm) = confirm {
+                        let _ = master.write_all(confirm.as_bytes());
+                        let _ = master.flush();
+                    }
                     // Type only once `sudo -v` is waiting, so the line is not
                     // consumed by something earlier. Bounded: no answer is
                     // typed if the stub is never reached.
@@ -1499,6 +1519,27 @@ exit 1
         out
     }
 
+    /// Every file under the harness directory, for a failure message.
+    fn everything_listed(&self) -> String {
+        fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else {
+                    out.push(path.display().to_string());
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(self.dir.path(), &mut files);
+        files.sort();
+        files.join("\n")
+    }
+
     fn assert_no_remnants(&self) {
         assert!(!self.managed_target().exists(), "the managed file must not exist");
         let leftovers: Vec<_> = std::fs::read_dir(self.managed_work_dir())
@@ -1517,6 +1558,7 @@ exit 1
 
 /// The exact argument lists the CLI hands `sudo` for one install, against the
 /// redirected target the stub is allowed to act on.
+#[cfg(debug_assertions)]
 #[test]
 fn terminal_authorization_installs_through_one_sudo_call_and_never_the_dialog() {
     let scenario = "terminal_authorization_installs_through_one_sudo_call_and_never_the_dialog";
@@ -1652,8 +1694,338 @@ fn terminal_authorization_installs_through_one_sudo_call_and_never_the_dialog() 
     assert_eq!(h.recording.calls().len(), 0);
 }
 
+/// What a `remove` left behind after the backup was replaced.
+#[cfg(debug_assertions)]
+struct RemovalRun {
+    h: Harness,
+    out: std::process::Output,
+    message: String,
+    calls_before: usize,
+    placed_before: String,
+    backup: std::path::PathBuf,
+}
+
+/// Install Recommended then Strict so a real backup exists, replace that backup
+/// with `backup_body`, let `alter_installed` change what is installed, run
+/// `remove` (typing `y` for the question a restore or a removal-instead always
+/// asks, and the password for sudo) and return what happened.
+///
+/// The backup lives in a directory the user can write, so it is the one input
+/// to a restore the CLI cannot trust: only its own two documents may reach root.
+#[cfg(debug_assertions)]
+fn remove_after_replacing(
+    scenario: &str,
+    backup_body: &str,
+    alter_installed: impl FnOnce(&Harness),
+) -> Option<RemovalRun> {
+    remove_after_replacing_answering(scenario, backup_body, alter_installed, "y")
+}
+
+/// As [`remove_after_replacing`], with `answer` typed for the question.
+#[cfg(debug_assertions)]
+fn remove_after_replacing_answering(
+    scenario: &str,
+    backup_body: &str,
+    alter_installed: impl FnOnce(&Harness),
+    answer: &str,
+) -> Option<RemovalRun> {
+    if !require_claude(scenario) {
+        return None;
+    }
+    let h = Harness::start();
+    for profile in ["recommended", "strict"] {
+        let out = h.aasm_with_stub(
+            &[
+                "install",
+                "claude-code",
+                "--install-managed-settings",
+                "--profile",
+                profile,
+                "--yes",
+            ],
+            Some(PASSWORD),
+        );
+        let message = format!("{}{}", stdout(&out), stderr(&out));
+        assert!(out.status.success(), "install --profile {profile}: {message}");
+    }
+    let placed_before = std::fs::read_to_string(h.managed_target()).expect("placed document");
+    // The installer's own directory is `managed/` *inside* the integration's
+    // `managed/` state directory, which `managed_work_dir()` names.
+    let backup = h
+        .managed_work_dir()
+        .join("managed")
+        .join("managed-settings.backup.json");
+    assert!(
+        backup.exists(),
+        "the second install must have backed up the first: {backup:?}\n{}",
+        h.everything_listed()
+    );
+    std::fs::write(&backup, backup_body).expect("replace the backup");
+    alter_installed(&h);
+    let calls_before = h.stub_calls().len();
+
+    let out = h.aasm_with_stub_confirming(&["remove", "claude-code", "--yes"], Some(PASSWORD), Some(answer));
+    let message = format!("{}{}", stdout(&out), stderr(&out));
+    println!("--- remove ({scenario}) ---\n{message}");
+    Some(RemovalRun {
+        h,
+        out,
+        message,
+        calls_before,
+        placed_before,
+        backup,
+    })
+}
+
+/// Valid JSON that loosens Claude Code instead of locking it down.
+#[cfg(debug_assertions)]
+const TAMPERED_BACKUP: &str = "{\"permissions\":{\"allow\":[\"Bash(*)\"],\"defaultMode\":\"bypassPermissions\"}}";
+
+/// A plausible organisation policy: what a user's own pre-existing managed file
+/// would look like. Not something this build writes, so it is never placed.
+#[cfg(debug_assertions)]
+const USERS_OWN_POLICY: &str =
+    "{\"allowManagedMcpServersOnly\":true,\"permissions\":{\"allow\":[\"Read\"],\"deny\":[\"WebFetch\"]}}";
+
+/// The restore is refused, so the intact Agent Assembly document is removed
+/// instead: only that, only because it is byte for byte one of the CLI's own
+/// documents, through the existing delete, and the report says removal, not
+/// restoration, and where the unrestored file is.
+#[cfg(debug_assertions)]
+#[test]
+fn a_refused_restore_removes_the_intact_agent_assembly_document_and_says_so() {
+    for (scenario, backup_body) in [
+        (
+            "a_refused_restore_removes_the_intact_agent_assembly_document_and_says_so/tampered",
+            TAMPERED_BACKUP,
+        ),
+        (
+            "a_refused_restore_removes_the_intact_agent_assembly_document_and_says_so/users_own_policy",
+            USERS_OWN_POLICY,
+        ),
+    ] {
+        let Some(run) = remove_after_replacing(scenario, backup_body, |_| {}) else {
+            return;
+        };
+        let RemovalRun {
+            h,
+            message,
+            calls_before,
+            backup,
+            ..
+        } = run;
+        assert!(
+            !h.managed_target().exists(),
+            "the intact Agent Assembly document must be gone"
+        );
+        assert!(message.contains("the removal did NOT complete"), "{message}");
+        assert!(
+            message.contains("managed-settings document: REMOVED instead"),
+            "{message}"
+        );
+        assert!(message.contains("NOT restored, kept at"), "{message}");
+        assert!(
+            message.contains(&backup.display().to_string()),
+            "the backup location is named: {message}"
+        );
+        assert!(message.contains("other removal steps"), "{message}");
+        assert!(
+            !message.contains("nothing was changed"),
+            "something was changed: {message}"
+        );
+        assert!(
+            !message.contains("--admin-auth gui"),
+            "the dialog is not a remedy: {message}"
+        );
+        let calls = h.stub_calls();
+        let issued: Vec<&Vec<String>> = calls[calls_before..].iter().collect();
+        assert!(
+            issued.iter().any(|c| c.iter().any(|a| a == "/bin/rm")),
+            "the removal goes through the existing delete: {issued:?}"
+        );
+        assert!(
+            !issued.iter().any(|c| c.iter().any(|a| a == "/usr/bin/tee")),
+            "no byte of the replaced backup may be placed as root: {issued:?}"
+        );
+        assert!(backup.exists(), "the unrestored backup is left where it was");
+    }
+}
+
+/// An installed document that is not byte for byte one of the CLI's own is not
+/// removed on the strength of a guess: it is preserved and the report says so.
+#[cfg(debug_assertions)]
+#[test]
+fn a_refused_restore_preserves_a_modified_managed_document_and_reports_it() {
+    let scenario = "a_refused_restore_preserves_a_modified_managed_document_and_reports_it";
+    let Some(run) = remove_after_replacing(scenario, TAMPERED_BACKUP, |h| {
+        let target = h.managed_target();
+        let modified = format!("{} ", std::fs::read_to_string(&target).expect("placed"));
+        std::fs::write(&target, modified).expect("modify the installed document");
+    }) else {
+        return;
+    };
+    let RemovalRun {
+        h,
+        message,
+        calls_before,
+        backup,
+        ..
+    } = run;
+    assert!(h.managed_target().exists(), "a modified document must be preserved");
+    assert!(message.contains("PRESERVED, not removed"), "{message}");
+    assert!(message.contains("the removal did NOT complete"), "{message}");
+    assert!(message.contains(&backup.display().to_string()), "{message}");
+    assert!(!message.contains("nothing was changed"), "{message}");
+    assert_eq!(
+        h.stub_calls().len(),
+        calls_before,
+        "no sudo argv may be issued for a document that is not verified: {:?}",
+        h.stub_calls()
+    );
+}
+
+/// Same for a target that cannot be evidence of anything: a symlink, or a file
+/// too large to be a settings document.
+#[cfg(debug_assertions)]
+#[test]
+fn a_refused_restore_preserves_an_untrustworthy_managed_target() {
+    for shape in ["symlink", "oversize"] {
+        let scenario = format!("a_refused_restore_preserves_an_untrustworthy_managed_target/{shape}");
+        let Some(run) = remove_after_replacing(&scenario, TAMPERED_BACKUP, |h| {
+            let target = h.managed_target();
+            let placed = std::fs::read_to_string(&target).expect("placed");
+            match shape {
+                "symlink" => {
+                    let real = h.dir.path().join("real-managed-settings.json");
+                    std::fs::write(&real, &placed).expect("real file");
+                    std::fs::remove_file(&target).expect("remove the target");
+                    std::os::unix::fs::symlink(&real, &target).expect("symlink");
+                }
+                _ => std::fs::write(&target, format!("{placed}{}", " ".repeat(70 * 1024))).expect("oversize"),
+            }
+        }) else {
+            return;
+        };
+        let RemovalRun {
+            h,
+            message,
+            calls_before,
+            ..
+        } = run;
+        assert!(
+            std::fs::symlink_metadata(h.managed_target()).is_ok(),
+            "{shape}: preserved"
+        );
+        assert!(message.contains("PRESERVED, not removed"), "{shape}: {message}");
+        assert_eq!(
+            h.stub_calls().len(),
+            calls_before,
+            "{shape}: no sudo argv may be issued"
+        );
+    }
+}
+
+/// The operator is asked before the installed document is removed instead of
+/// restored, and "no" leaves it alone and says exactly that.
+#[cfg(debug_assertions)]
+#[test]
+fn answering_no_to_the_removal_instead_preserves_the_document_and_says_so() {
+    let scenario = "answering_no_to_the_removal_instead_preserves_the_document_and_says_so";
+    let Some(run) = remove_after_replacing_answering(scenario, TAMPERED_BACKUP, |_| {}, "n") else {
+        return;
+    };
+    let RemovalRun {
+        h,
+        out,
+        message,
+        calls_before,
+        placed_before,
+        ..
+    } = run;
+    assert!(!out.status.success(), "{message}");
+    assert!(
+        message.contains("PRESERVED, not removed (you answered no)"),
+        "{message}"
+    );
+    assert!(!message.contains("declined"), "{message}");
+    assert_eq!(
+        std::fs::read_to_string(h.managed_target()).as_deref().ok(),
+        Some(placed_before.as_str())
+    );
+    assert_eq!(
+        h.stub_calls().len(),
+        calls_before,
+        "no sudo argv after a no: {:?}",
+        h.stub_calls()
+    );
+}
+
+/// A backup that is one of the CLI's own documents is still restored, exactly
+/// as before.
+#[cfg(debug_assertions)]
+#[test]
+fn a_legitimate_backup_is_still_restored() {
+    use aa_cli::commands::integrations::elevation as cli;
+    let scenario = "a_legitimate_backup_is_still_restored";
+    let Some(run) = remove_after_replacing(scenario, cli::MANAGED_DOCUMENT_RECOMMENDED, |_| {}) else {
+        return;
+    };
+    let RemovalRun {
+        h,
+        out,
+        message,
+        calls_before,
+        placed_before,
+        ..
+    } = run;
+    assert!(out.status.success(), "{message}");
+    assert_ne!(
+        placed_before,
+        cli::MANAGED_DOCUMENT_RECOMMENDED,
+        "the test starts from Strict"
+    );
+    assert_eq!(
+        std::fs::read_to_string(h.managed_target()).expect("restored"),
+        cli::MANAGED_DOCUMENT_RECOMMENDED
+    );
+    assert!(!message.contains("did NOT complete"), "{message}");
+    let calls = h.stub_calls();
+    assert!(
+        calls[calls_before..]
+            .iter()
+            .any(|c| c.iter().any(|a| a == "/usr/bin/tee")),
+        "the restore places the backup's bytes: {:?}",
+        &calls[calls_before..]
+    );
+}
+
+/// A removal that did not complete is a failure with its own words and exit
+/// status, not a success and not "nothing was changed".
+#[cfg(debug_assertions)]
+#[test]
+fn a_removal_that_replaced_a_refused_restore_is_a_reported_partial_failure() {
+    let scenario = "a_removal_that_replaced_a_refused_restore_is_a_reported_partial_failure";
+    let Some(run) = remove_after_replacing(scenario, TAMPERED_BACKUP, |_| {}) else {
+        return;
+    };
+    let RemovalRun { out, message, .. } = run;
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "partial success is not exit 0, 8 or 9: {message}"
+    );
+    assert!(message.contains("outcome: failed"), "{message}");
+    assert!(message.contains("exit 1"), "{message}");
+    assert!(message.contains("the removal did NOT complete"), "{message}");
+    assert!(
+        !message.contains("Permission Required"),
+        "it was not a permission problem: {message}"
+    );
+}
+
 /// No controlling terminal: exit 9 promptly, neither the stub nor the GUI
 /// authority is reached, and nothing is left behind.
+#[cfg(debug_assertions)]
 #[test]
 fn without_a_terminal_the_install_exits_promptly_and_changes_nothing() {
     let scenario = "without_a_terminal_the_install_exits_promptly_and_changes_nothing";
@@ -1680,6 +2052,7 @@ fn without_a_terminal_the_install_exits_promptly_and_changes_nothing() {
 
 /// A refused password: exit 9, "Permission Required", and the install is
 /// rolled back — no target, no staged file, no backup, no receipt.
+#[cfg(debug_assertions)]
 #[test]
 fn a_refused_password_is_permission_required_and_leaves_no_remnants() {
     let scenario = "a_refused_password_is_permission_required_and_leaves_no_remnants";
@@ -1711,6 +2084,7 @@ fn a_refused_password_is_permission_required_and_leaves_no_remnants() {
 
 /// `--admin-auth gui` is the only way to the dialog path: the recording
 /// authority is reached, and the stub never is.
+#[cfg(debug_assertions)]
 #[test]
 fn gui_authorization_is_reached_only_when_asked_for_by_name() {
     let scenario = "gui_authorization_is_reached_only_when_asked_for_by_name";
@@ -1781,6 +2155,31 @@ fn the_cli_owns_copies_of_the_managed_identifiers_that_equal_the_adapters() {
     );
 }
 
+/// The elevation gate authenticates every root-placed document against the CLI's
+/// own copies, so a copy that drifts from the adapter would either refuse a
+/// genuine install or accept a document this build does not write. Compared
+/// byte for byte: the gate's comparison is.
+#[test]
+fn the_cli_owns_copies_of_the_managed_documents_that_equal_the_adapters() {
+    use aa_cli::commands::integrations::{elevation as cli, ProfileArg};
+    use aa_core::integration::ProtectionProfile;
+    use aa_devtool_claude_code::managed_settings::managed_settings_document;
+
+    let adapter = |profile| managed_settings_document(profile).ok();
+    assert_eq!(
+        cli::managed_document_for(ProfileArg::Recommended).map(str::to_owned),
+        adapter(ProtectionProfile::Recommended)
+    );
+    assert_eq!(
+        cli::managed_document_for(ProfileArg::Strict).map(str::to_owned),
+        adapter(ProtectionProfile::Strict)
+    );
+    // The two documents differ, or the allowlist could not tell profiles apart.
+    assert_ne!(cli::MANAGED_DOCUMENT_RECOMMENDED, cli::MANAGED_DOCUMENT_STRICT);
+    assert_eq!(cli::managed_document_for(ProfileArg::ObserveOnly), None);
+    assert_eq!(adapter(ProtectionProfile::ObserveOnly), None);
+}
+
 /// `osascript` has exactly one home: the GUI authority. If another source file
 /// grows a reference, a code path outside the explicit `--admin-auth gui`
 /// choice may have learned to raise the dialog.
@@ -1823,6 +2222,7 @@ fn osascript_appears_only_in_the_gui_authority() {
 /// With no terminal, `remove` and `repair` exit 9 before anything is sent that
 /// could change the host, and `remove` has already shown how it would have
 /// asked.
+#[cfg(debug_assertions)]
 #[test]
 fn remove_and_repair_without_a_terminal_exit_before_any_mutation() {
     let scenario = "remove_and_repair_without_a_terminal_exit_before_any_mutation";
@@ -1865,6 +2265,7 @@ fn remove_and_repair_without_a_terminal_exit_before_any_mutation() {
 
 /// The removal preview names how authorization will be obtained *before* the
 /// confirmation, and declining to confirm changes nothing.
+#[cfg(debug_assertions)]
 #[test]
 fn the_removal_preview_names_the_method_before_it_asks_for_confirmation() {
     let scenario = "the_removal_preview_names_the_method_before_it_asks_for_confirmation";

@@ -20,6 +20,20 @@
 //! did not change your edits" is information; silence reads as "there was
 //! nothing else".
 //!
+//! # The managed-settings file is not repaired
+//!
+//! Where the integration owns the administrator-owned managed-settings file,
+//! `repair` can only rewrite it **byte for byte as it already is**, and only
+//! when the file on disk is intact: an exact copy of one of the two documents
+//! this build writes. A successful repair of an intact file therefore changes
+//! nothing about it. A managed-settings file that is missing, drifted, edited
+//! or not a root-owned, non-writable regular file of reasonable size is
+//! **refused**, and `repair` cannot fix it: the profile
+//! cannot be told from a file that is not one of those documents, and
+//! guessing would let the runtime choose it. Re-run `aasm integrations install
+//! --profile <profile> --install-managed-settings` to place the document you
+//! want.
+//!
 //! # Preview first
 //!
 //! `--dry-run` shows what drifted and stops. Without it the drift is shown and
@@ -93,6 +107,13 @@ OUTCOME:
     A --dry-run that found drift reports no outcome at all: it previewed work
     rather than doing it, and it did not establish that anything already held.
 
+MANAGED SETTINGS:
+    `repair` cannot fix a missing, drifted or edited administrator-owned
+    managed-settings file. It rewrites the file only when it is already an
+    exact copy of one of Agent Assembly's two documents, byte for byte, and
+    refuses otherwise. To change or re-establish it, run
+    `aasm integrations install --profile <profile> --install-managed-settings`.
+
 CONSENT:
     --yes/-y skips Agent Assembly's own confirmation prompt only. It never
     bypasses operating-system administrator authorization or another
@@ -119,8 +140,8 @@ pub struct RepairArgs {
     #[arg(short = 'y', long)]
     pub yes: bool,
 
-    /// How administrator authorization is obtained when the repair has to
-    /// rewrite the managed-settings file: `terminal` (default; `sudo` in this
+    /// How administrator authorization is obtained when the repair rewrites the
+    /// (intact) managed-settings file: `terminal` (default; `sudo` in this
     /// terminal) or `gui` (the macOS dialog).
     #[arg(long, value_enum, default_value_t = AdminAuthArg::Terminal)]
     pub admin_auth: AdminAuthArg,

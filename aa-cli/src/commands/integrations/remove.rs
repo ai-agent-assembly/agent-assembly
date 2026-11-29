@@ -261,12 +261,30 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
                     .into_handler(),
             );
         }
+        // What each planned step names, so that a removal cut short can say which
+        // of them are gone and which are still there.
+        let planned: Vec<(String, Vec<String>)> = preview
+            .steps
+            .iter()
+            .map(|s| (s.summary.clone(), s.artifact_paths.clone()))
+            .collect();
         let target = target.with_authorization_method(method);
         let removed = session
             .client
             .remove(&args.tool, &preview.plan_id, target.as_request())
             .await
-            .map_err(|e| elevation::failure_after(verb_failure(e), &record))?;
+            .map_err(|e| match elevation::restore_refusal(&record) {
+                Some(refusal) => elevation::partial_removal_failure(&refusal, &elevation::leftovers(&planned)),
+                None => elevation::failure_after(verb_failure(e), &record),
+            })?;
+        // A runtime that reports success after the restore was refused has not
+        // restored anything either.
+        if let Some(refusal) = elevation::restore_refusal(&record) {
+            return Err(elevation::partial_removal_failure(
+                &refusal,
+                &elevation::leftovers(&planned),
+            ));
+        }
         emit(&RemoveReport::from_view(runtime, &removed, false, args.yes), output);
         Ok(Outcome::Success)
     })

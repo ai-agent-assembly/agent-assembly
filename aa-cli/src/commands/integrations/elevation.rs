@@ -16,10 +16,20 @@
 //!
 //! * **No password ever passes through AASM.** `sudo` reads it from the tty.
 //!   There is no `-S`, no `-A`, no shell, and stdout is null.
-//! * **Root never reads a path the user can write.** The staged file is opened
-//!   `O_NOFOLLOW`, must be a small regular file this user owns in a private
-//!   directory, and must hash to the digest the runtime stated — and, for the
-//!   reviewed placement, to the digest the operator reviewed. Those verified
+//! * **On this terminal path, root only ever receives a document this binary
+//!   writes itself.** (The macOS dialog path, `--admin-auth gui`, does not go
+//!   through this module and is not covered by that statement.) The
+//!   staged file is opened `O_NOFOLLOW`, must be a small regular file this user
+//!   owns in a private directory, and must hash to the digest the runtime stated
+//!   (an integrity check on the transfer, not an authentication of the runtime,
+//!   which is a same-user peer nothing authenticates). Its bytes must then equal
+//!   one of the two managed-settings documents this build embeds
+//!   ([`MANAGED_DOCUMENT_RECOMMENDED`], [`MANAGED_DOCUMENT_STRICT`]) — for an
+//!   install, the one for the chosen profile; for a repair, the one the
+//!   root-owned file on disk already is — so a repair of an intact file is a
+//!   byte-identical rewrite, and one over a missing, drifted, edited or
+//!   untrustworthy file refuses.
+//!   Restoring a backup accepts either document. Those verified
 //!   bytes are then held **in memory** and fed to `sudo tee` on stdin into a
 //!   temporary *inside the root-owned managed directory*, which the user cannot
 //!   write; `install` then moves that root-owned temporary into place. No argv
@@ -27,9 +37,10 @@
 //!   verification changes nothing root sees.
 //! * **The target is this binary's own constant.** The path the runtime sent is
 //!   informational. The one exception is a test seam
-//!   (`AASM_TEST_ELEVATION_HELPER`), honoured only when
-//!   `AASM_CLAUDE_MANAGED_ROOT` is also set and the runtime-sent target is
-//!   exactly that redirected root's file — never for the canonical path.
+//!   (`AASM_TEST_ELEVATION_HELPER`), compiled into debug builds only — a
+//!   release binary always runs the real `sudo` — and honoured even there only
+//!   when `AASM_CLAUDE_MANAGED_ROOT` is also set and the runtime-sent target is
+//!   exactly that redirected root's file, never for the canonical path.
 //! * **Each verb gets only its own operations.** An install may place the
 //!   reviewed document, and may restore or delete only to roll back a placement
 //!   that already completed in the same run. A removal may delete (after a y/N
@@ -82,8 +93,8 @@ const SAFE_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// The test seam: a stub that stands in for `sudo`. See the module docs.
 pub const TEST_HELPER_ENV: &str = "AASM_TEST_ELEVATION_HELPER";
 const MANAGED_ROOT_ENV: &str = "AASM_CLAUDE_MANAGED_ROOT";
-/// A staged settings document is a few hundred bytes; anything near this is not
-/// one.
+/// A staged settings document is a few hundred bytes, so a file anywhere near
+/// this size is not one.
 const MAX_STAGED_BYTES: u64 = 64 * 1024;
 const STDERR_CAP: usize = 4096;
 
@@ -119,16 +130,135 @@ impl AdminAuthArg {
 
 /// The managed-settings file name.
 ///
-/// The CLI owns its own copy of the three managed-settings identifiers rather
-/// than importing them from the claude-code adapter: the adapter crate is held
+/// The CLI keeps its own copies of the managed-settings identifiers (this file
+/// name, the path below, the plan step id) and of the two managed documents,
+/// instead of importing them from the claude-code adapter: that crate is held
 /// back from publication, and this module ships in the published CLI. The
-/// target of an elevation is this constant, never a value the runtime sends.
-/// `tests/integrations_claude_code.rs` (stripped together with the adapter)
-/// asserts these equal the adapter's, so the copies cannot drift unnoticed.
+/// target of an elevation is the path constant, never a value the runtime
+/// sends. `tests/integrations_claude_code.rs`, which is stripped together with
+/// the adapter, asserts that every copy equals the adapter's, so none can drift
+/// unnoticed.
 pub const MANAGED_SETTINGS_FILE: &str = "managed-settings.json";
 
 /// The one path an elevation may ever write. A security boundary, not a default.
 pub const MANAGED_SETTINGS_PATH: &str = "/Library/Application Support/ClaudeCode/managed-settings.json";
+
+/// The managed-settings document the `recommended` profile writes, byte for byte.
+///
+/// A copy, not an import, for the same reason as [`MANAGED_SETTINGS_FILE`]. The
+/// bytes are what the adapter's `managed_settings_document` serializes (keys in
+/// serde_json's sorted order, two-space indent, no trailing newline); the
+/// parity test in `tests/integrations_claude_code.rs` fails if they drift.
+pub const MANAGED_DOCUMENT_RECOMMENDED: &str = concat!(
+    "{\n",
+    "  \"allowManagedHooksOnly\": false,\n",
+    "  \"allowManagedMcpServersOnly\": false,\n",
+    "  \"allowManagedPermissionRulesOnly\": true,\n",
+    "  \"disableBypassPermissionsMode\": true,\n",
+    "  \"permissionMode\": \"default\",\n",
+    "  \"permissions\": {\n",
+    "    \"allow\": [],\n",
+    "    \"defaultMode\": \"default\",\n",
+    "    \"deny\": []\n",
+    "  }\n",
+    "}"
+);
+
+/// The managed-settings document the `strict` profile writes, byte for byte.
+/// See [`MANAGED_DOCUMENT_RECOMMENDED`].
+pub const MANAGED_DOCUMENT_STRICT: &str = concat!(
+    "{\n",
+    "  \"allowManagedHooksOnly\": true,\n",
+    "  \"allowManagedMcpServersOnly\": true,\n",
+    "  \"allowManagedPermissionRulesOnly\": true,\n",
+    "  \"disableBypassPermissionsMode\": true,\n",
+    "  \"permissionMode\": \"plan\",\n",
+    "  \"permissions\": {\n",
+    "    \"allow\": [],\n",
+    "    \"defaultMode\": \"plan\",\n",
+    "    \"deny\": []\n",
+    "  }\n",
+    "}"
+);
+
+/// The one managed-settings document this build writes for `profile`, or `None`
+/// for `observe-only`, which has nothing to enforce and so no document.
+///
+/// This is the allowlist the elevation gate authenticates against: the runtime
+/// that supplies the bytes to place is a same-uid peer nothing authenticates, so
+/// the bytes root receives must be ones this binary would itself have written.
+pub const fn managed_document_for(profile: super::ProfileArg) -> Option<&'static str> {
+    match profile {
+        super::ProfileArg::Recommended => Some(MANAGED_DOCUMENT_RECOMMENDED),
+        super::ProfileArg::Strict => Some(MANAGED_DOCUMENT_STRICT),
+        super::ProfileArg::ObserveOnly => None,
+    }
+}
+
+/// The profile whose document `body` is, by exact byte comparison.
+pub fn known_managed_document(body: &str) -> Option<super::ProfileArg> {
+    [super::ProfileArg::Recommended, super::ProfileArg::Strict]
+        .into_iter()
+        .find(|p| managed_document_for(*p) == Some(body))
+}
+
+/// The profile the managed-settings file at `target` currently is, or `None`
+/// when that cannot be established.
+///
+/// This reads the root-owned file itself, the one record of what is installed
+/// that the runtime cannot forge: its own state files and receipts live in
+/// directories the user (and so the runtime) can write. `expected_owner` is
+/// `Some(0)` on the real path and `None` only under the test seam, whose files
+/// belong to the test user; tests of the ownership rule pass their own uid.
+/// What counts as evidence is [`managed_file_is_evidence`]; on top of that the
+/// file must be opened without following a symlink and be byte-equal to one of
+/// this build's documents.
+fn installed_managed_profile(target: &Path, expected_owner: Option<u32>) -> Option<super::ProfileArg> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(target)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !managed_file_is_evidence(meta.is_file(), meta.len(), meta.uid(), meta.mode(), expected_owner) {
+        return None;
+    }
+    let mut body = String::new();
+    (&file).take(MAX_STAGED_BYTES).read_to_string(&mut body).ok()?;
+    known_managed_document(&body)
+}
+
+/// The uid that must own the managed-settings file when it is read as evidence
+/// of the installed profile: root when `sudo` is the real one, nobody in
+/// particular under the test seam, whose stand-in for `sudo` and whose files
+/// belong to the test user.
+fn owner_for(sudo: &str) -> Option<u32> {
+    (sudo == SUDO).then_some(0)
+}
+
+/// Whether a file with these attributes may be taken as evidence of which
+/// managed document root installed.
+///
+/// Pure over the attributes so each rule can be tested without a root-owned
+/// file: it must be a regular file, small enough to be a settings document and,
+/// when an owner is expected, owned by that uid and not writable by anyone else.
+fn managed_file_is_evidence(is_regular: bool, len: u64, uid: u32, mode: u32, expected_owner: Option<u32>) -> bool {
+    if !is_regular {
+        return false;
+    }
+    if len >= MAX_STAGED_BYTES {
+        return false;
+    }
+    if let Some(owner) = expected_owner {
+        if uid != owner {
+            return false;
+        }
+        if mode & 0o022 != 0 {
+            return false;
+        }
+    }
+    true
+}
 
 /// The id of the plan step that writes the managed-settings file, which selects
 /// the digest the operator reviewed.
@@ -162,12 +292,25 @@ pub fn involves_managed_file<'a>(paths: impl IntoIterator<Item = &'a str>) -> bo
 
 /// The test seam's stand-in for `sudo`, when — and only when — the managed root
 /// is redirected. Preflight and every elevation use this one condition.
+///
+/// Compiled into debug builds only. In a release binary the seam would be a
+/// way for anything that can set two environment variables in the operator's
+/// shell to replace `sudo`, and so receive the verified document and the
+/// password prompt's place; it exists for the tests, which run debug builds, so
+/// the shipped binary does not contain it at all.
+#[cfg(debug_assertions)]
 fn test_seam() -> Option<String> {
     let redirected = std::env::var_os(MANAGED_ROOT_ENV).is_some_and(|v| !v.is_empty());
     if !redirected {
         return None;
     }
     std::env::var(TEST_HELPER_ENV).ok().filter(|v| !v.is_empty())
+}
+
+/// Release builds have no seam: `sudo` is always the real one.
+#[cfg(not(debug_assertions))]
+fn test_seam() -> Option<String> {
+    None
 }
 
 /// The fixed paths one elevated operation acts on.
@@ -636,6 +779,37 @@ pub struct State {
     /// Whether any elevated operation completed, i.e. the managed file may
     /// differ from what it was when the command started.
     pub changed: bool,
+    /// Set when a restore of the previous managed-settings file was refused
+    /// because it is not one of this build's documents, and what was done about
+    /// the installed file instead. Present means the removal did not complete.
+    pub restore_refused: Option<RestoreRefusal>,
+}
+
+/// A restore the CLI would not hand to root, and what became of the installed
+/// managed-settings document as a result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreRefusal {
+    /// Why the previous file was not restored.
+    pub why: String,
+    /// What became of the installed managed-settings document.
+    pub managed_file: ManagedFileFate,
+    /// Where the previous file, which was not restored, is kept.
+    pub backup: String,
+}
+
+/// What a removal did with the installed managed-settings document when its
+/// restore was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManagedFileFate {
+    /// Deleted: it was byte for byte one of this build's documents, in a
+    /// trustworthy root-owned regular file, and the operator agreed.
+    Removed,
+    /// There was no managed-settings file to remove.
+    NotPresent,
+    /// Left in place, for the reason given.
+    Preserved(String),
+    /// Removal was attempted and did not succeed.
+    RemovalFailed(String),
 }
 
 /// The shared handle to [`State`].
@@ -653,7 +827,9 @@ pub enum Mode {
     Install,
     /// `remove`: delete or restore.
     Remove,
-    /// `repair`: re-place after asking; roll back only a completed placement.
+    /// `repair`: rewrite the installed document byte for byte after asking, and
+    /// only when the root-owned file on disk is already one of this build's
+    /// documents; roll back only a completed placement.
     Repair,
 }
 
@@ -661,7 +837,8 @@ pub enum Mode {
 pub struct Elevator {
     uid: u32,
     mode: Mode,
-    /// The digest of the document the operator reviewed in the plan.
+    /// The digest of the document the chosen profile resolves to, computed
+    /// locally from this binary's own copy — never read from the runtime's plan.
     reviewed_sha256: Option<String>,
     assume_yes: bool,
     record: Record,
@@ -849,7 +1026,13 @@ impl Elevator {
             Ok(body) => body,
             Err(e) => return O::Cancelled(format!("refusing to install an unverified staged file: {e}")),
         };
-        if let Some(refusal) = self.review(purpose, &sha256_hex(&body), &paths.target) {
+        if purpose == wire::ElevationPurpose::RestoreBackup
+            && self.mode == Mode::Remove
+            && known_managed_document(&body).is_none()
+        {
+            return self.remove_instead_of_restoring(request, paths, &body);
+        }
+        if let Some(refusal) = self.review(purpose, &body, &paths.target, owner_for(&paths.sudo)) {
             return refusal;
         }
         #[cfg(test)]
@@ -862,25 +1045,161 @@ impl Elevator {
         self.place(paths, &body)
     }
 
-    /// The operator's say on the document about to be placed, by purpose.
-    fn review(&self, purpose: wire::ElevationPurpose, digest: &str, target: &str) -> Option<ElevationOutcome> {
+    /// A removal's restore was refused because the previous file is not one of
+    /// this build's documents (it sits where the user, and so the runtime, can
+    /// write). Nothing is restored, and nothing that is not this build's own is
+    /// ever placed. What can still be done safely is to remove the installed
+    /// Agent Assembly document, through the same delete the removal already
+    /// uses, and only when that file is byte for byte one of this build's
+    /// documents in a trustworthy root-owned regular file; anything else is
+    /// preserved. Either way the outcome is recorded so the command can say what
+    /// happened instead of "nothing was changed", and the runtime is told the
+    /// restore did not happen.
+    fn remove_instead_of_restoring(
+        &mut self,
+        request: &wire::ElevationRequest,
+        paths: &Paths,
+        body: &str,
+    ) -> ElevationOutcome {
         use ElevationOutcome as O;
+        let why = format!(
+            "the previous managed-settings file (sha256:{}) is not a document this aasm build writes",
+            sha256_hex(body)
+        );
+        let backup = Path::new(&request.staged_path).parent().map_or_else(
+            || "the Agent Assembly state directory (managed-settings.backup.json)".to_string(),
+            |dir| dir.join("managed-settings.backup.json").display().to_string(),
+        );
+        let fate = match installed_managed_profile(Path::new(&paths.target), owner_for(&paths.sudo)) {
+            None if matches!(
+                std::fs::symlink_metadata(&paths.target),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound
+            ) =>
+            {
+                ManagedFileFate::NotPresent
+            }
+            None => ManagedFileFate::Preserved(
+                "it is not, byte for byte, one of the documents this build writes, or it is not a root-owned \
+                 regular file that nobody else can write (a symlink and an oversize file are not)"
+                    .to_string(),
+            ),
+            Some(profile) => {
+                let answer = ask_on_tty(
+                    &format!(
+                        "{why}, so it cannot be restored. Remove the installed {} managed-settings document at {} \
+                         instead? The previous file stays at {backup}. Continue?",
+                        profile.as_wire(),
+                        paths.target
+                    ),
+                    self.deadline,
+                );
+                if let Some(reason) = declined_reason(answer) {
+                    ManagedFileFate::Preserved(reason.to_string())
+                } else if self.out_of_time().is_some() {
+                    ManagedFileFate::Preserved("the time allowed for this request ran out".to_string())
+                } else {
+                    match self.delete(paths) {
+                        O::Completed => {
+                            self.placed_this_op = true;
+                            ManagedFileFate::Removed
+                        }
+                        O::Denied(d) | O::Cancelled(d) | O::Unavailable(d) | O::NonInteractive(d) => {
+                            ManagedFileFate::RemovalFailed(d)
+                        }
+                    }
+                }
+            }
+        };
+        let said = match &fate {
+            ManagedFileFate::Removed => "the installed document was removed instead".to_string(),
+            ManagedFileFate::NotPresent => "there was no installed managed-settings document to remove".to_string(),
+            ManagedFileFate::Preserved(reason) => format!("the installed document was preserved ({reason})"),
+            ManagedFileFate::RemovalFailed(d) => format!("the installed document could not be removed ({d})"),
+        };
+        self.record.lock().expect("elevation record").restore_refused = Some(RestoreRefusal {
+            why: why.clone(),
+            managed_file: fate,
+            backup,
+        });
+        O::Cancelled(format!("{why}; nothing was restored; {said}"))
+    }
+
+    /// Whether the document about to be placed is one this build may place, and
+    /// the operator's say on it, by purpose.
+    ///
+    /// The document gate runs first and for every purpose: the bytes come from
+    /// the runtime, a same-user peer nothing authenticates to this process, so
+    /// neither the digest the runtime stated nor one it put in the plan proves
+    /// the bytes are Agent Assembly's. Only a document this binary would itself
+    /// have written is ever handed to root, and a refusal here happens before
+    /// any prompt and before any `sudo` argv.
+    ///
+    /// What the allowlist alone does *not* decide is which of the two documents.
+    /// An install is bound to the profile the operator chose (its reviewed
+    /// digest is derived from this binary's own copy); a repair, which names no
+    /// profile, is bound to the profile the root-owned file on disk already is
+    /// (see [`installed_managed_profile`]): it rewrites an intact file byte for
+    /// byte, so it can neither weaken nor strengthen what is installed, and it
+    /// refuses when the file is missing, drifted, edited or untrustworthy. `expected_owner` is `None` only under the
+    /// test seam, whose files belong to the test user.
+    fn review(
+        &self,
+        purpose: wire::ElevationPurpose,
+        body: &str,
+        target: &str,
+        expected_owner: Option<u32>,
+    ) -> Option<ElevationOutcome> {
+        use ElevationOutcome as O;
+        let digest = sha256_hex(body);
+        let Some(staged_profile) = known_managed_document(body) else {
+            return Some(O::Cancelled(format!(
+                "the staged document (sha256:{digest}) is not a managed-settings document this aasm build \
+                 writes; nothing was placed"
+            )));
+        };
+        let profile = staged_profile.as_wire();
         match purpose {
             wire::ElevationPurpose::PlaceReviewed => match &self.reviewed_sha256 {
-                Some(reviewed) if reviewed.eq_ignore_ascii_case(digest) => None,
+                Some(reviewed) if reviewed.eq_ignore_ascii_case(&digest) => None,
                 Some(reviewed) => Some(O::Cancelled(format!(
                     "the staged document (sha256:{digest}) is not the one you reviewed (sha256:{reviewed}); \
                      nothing was placed"
                 ))),
-                // A repair re-places a document the operator did not just
-                // review: show its digest and ask.
-                // `--yes` already covers it: the digest is the one the runtime
-                // stated, and a repair re-places Agent Assembly's own document.
-                None if self.mode == Mode::Repair && self.assume_yes => None,
                 None if self.mode == Mode::Repair => {
+                    match installed_managed_profile(Path::new(target), expected_owner) {
+                        None => {
+                            return Some(O::Cancelled(format!(
+                                "cannot tell which profile is installed at {target} (the file is missing, is a \
+                                 symlink, is not a root-owned regular file that nobody else can write, is \
+                                 oversize, or is not byte for byte one of this build's documents), so a repair \
+                                 would be a guess; nothing was placed. Re-run `aasm integrations install --profile <profile> \
+                                 --install-managed-settings` to choose one"
+                            )))
+                        }
+                        Some(installed) if installed != staged_profile => {
+                            return Some(O::Cancelled(format!(
+                                "the installed managed settings are the {} profile but the runtime staged the \
+                                 {profile} document; a repair never changes the profile, so nothing was placed. \
+                                 Use `aasm integrations install --profile <profile> --install-managed-settings` \
+                                 to change it",
+                                installed.as_wire()
+                            )))
+                        }
+                        Some(_) => {}
+                    }
+                    // Reaching here means the file on disk is intact and is the
+                    // staged profile's own document, so what is about to be
+                    // placed is byte-identical to what is already there: it
+                    // can neither weaken nor strengthen anything, which is why
+                    // `--yes` covers it. A missing, drifted or edited file was
+                    // refused above; repair cannot fix one. The password is
+                    // still asked.
+                    if self.assume_yes {
+                        return None;
+                    }
                     if confirm_on_tty(
                         &format!(
-                            "Agent Assembly needs to re-place the managed-settings document (sha256:{digest}) at {target}. Continue?"
+                            "Agent Assembly needs to rewrite the {profile} managed-settings document (sha256:{digest}) at {target}, unchanged. Continue?"
                         ),
                         self.deadline,
                     ) {
@@ -894,12 +1213,13 @@ impl Elevator {
                 )),
             },
             // The digest of the file this install displaced is not on the
-            // wire, so it cannot be compared with a recorded one; the strongest
-            // check available without new IPC is to show this digest and ask.
+            // wire, so it cannot be compared with a recorded one; the check
+            // available without new IPC is that it is one of Agent Assembly's
+            // own documents, plus showing which and asking.
             wire::ElevationPurpose::RestoreBackup => {
                 if confirm_on_tty(
                     &format!(
-                        "Agent Assembly needs to restore the previous managed-settings file (sha256:{digest}) over {target}. Continue?"
+                        "Agent Assembly needs to restore the previous {profile} managed-settings document (sha256:{digest}) over {target}. Continue?"
                     ),
                     self.deadline,
                 ) {
@@ -1159,20 +1479,54 @@ pub fn read_answer_with_deadline(fd: libc::c_int, deadline: Option<Instant>) -> 
 /// Ask a yes/no question on the controlling terminal, with a deadline. ^C is not
 /// ignored here, so it cancels the question.
 fn confirm_on_tty(question: &str, deadline: Option<Instant>) -> bool {
+    matches!(ask_on_tty(question, deadline), TtyAnswer::Yes)
+}
+
+/// What asking a yes/no question on the controlling terminal came to. A "no"
+/// is not the same state as having nobody to ask or nobody answering, and the
+/// words used afterwards must say which it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TtyAnswer {
+    /// The operator answered `y` or `yes`.
+    Yes,
+    /// The operator answered anything else, including an empty line.
+    No,
+    /// There is no controlling terminal to ask on.
+    NoTerminal,
+    /// No answer arrived before the deadline, or the terminal closed first.
+    TimedOut,
+}
+
+/// The answer a typed line is, or [`TtyAnswer::TimedOut`] when there was none.
+fn classify_answer(line: Option<&str>) -> TtyAnswer {
+    match line.map(|a| a.trim().to_ascii_lowercase()).as_deref() {
+        Some("y" | "yes") => TtyAnswer::Yes,
+        Some(_) => TtyAnswer::No,
+        None => TtyAnswer::TimedOut,
+    }
+}
+
+/// Why nothing was done after `answer`, in words that match it; `None` for a yes.
+fn declined_reason(answer: TtyAnswer) -> Option<&'static str> {
+    match answer {
+        TtyAnswer::Yes => None,
+        TtyAnswer::No => Some("you answered no"),
+        TtyAnswer::NoTerminal => Some("there is no terminal to ask on, and nothing is removed without asking"),
+        TtyAnswer::TimedOut => Some("no answer was given in time, or the terminal closed first"),
+    }
+}
+
+fn ask_on_tty(question: &str, deadline: Option<Instant>) -> TtyAnswer {
     use std::os::fd::AsRawFd;
     let Ok(tty) = OpenOptions::new().read(true).write(true).open("/dev/tty") else {
-        return false;
+        return TtyAnswer::NoTerminal;
     };
     let Ok(mut out) = tty.try_clone() else {
-        return false;
+        return TtyAnswer::NoTerminal;
     };
     let _ = write!(out, "{question} [y/N] ");
     let _ = out.flush();
-    let answer = read_answer_with_deadline(tty.as_raw_fd(), deadline);
-    matches!(
-        answer.as_deref().map(|a| a.trim().to_ascii_lowercase()).as_deref(),
-        Some("y" | "yes")
-    )
+    classify_answer(read_answer_with_deadline(tty.as_raw_fd(), deadline).as_deref())
 }
 
 /// Check that an existing managed directory is one root owns and nobody else can
@@ -1254,6 +1608,73 @@ pub fn failure_after(base: Failure, record: &Record) -> Failure {
         ),
         O::Completed => base,
     }
+}
+
+/// The restore refusal this run recorded, if any.
+pub fn restore_refusal(record: &Record) -> Option<RestoreRefusal> {
+    record.lock().expect("elevation record").restore_refused.clone()
+}
+
+/// For each planned removal step that does not touch the managed-settings file,
+/// whether anything is still at the path it names: `Some(true)` still present,
+/// `Some(false)` gone, `None` when the step names no file to look at.
+pub fn leftovers(planned: &[(String, Vec<String>)]) -> Vec<(String, Option<bool>)> {
+    planned
+        .iter()
+        .filter(|(_, paths)| !involves_managed_file(paths.iter().map(String::as_str)))
+        .map(|(summary, paths)| {
+            let present = (!paths.is_empty()).then(|| paths.iter().any(|p| std::fs::symlink_metadata(p).is_ok()));
+            (summary.clone(), present)
+        })
+        .collect()
+}
+
+/// The failure for a removal whose restore was refused: not a success, not
+/// "nothing was changed", and not a permission problem, so it names what was
+/// removed and what was left. Exit status 1 (outcome `failed`): the exit-code
+/// contract has no code for a partly completed removal and this does not mint
+/// one.
+pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Option<bool>)]) -> Failure {
+    let managed = match &refusal.managed_file {
+        ManagedFileFate::Removed => "REMOVED instead (it was, byte for byte, a document this build writes)".to_string(),
+        ManagedFileFate::NotPresent => "NOT PRESENT (there was no installed document to remove)".to_string(),
+        ManagedFileFate::Preserved(reason) => format!("PRESERVED, not removed ({reason})"),
+        ManagedFileFate::RemovalFailed(detail) => format!("NOT removed: {detail}"),
+    };
+    let mut detail = format!(
+        "the removal did NOT complete: the previous managed-settings file could not be restored ({}).\n\
+         managed-settings document: {managed}\n\
+         previous managed-settings file: NOT restored, kept at {}\n\
+         other removal steps:",
+        refusal.why, refusal.backup
+    );
+    if others.is_empty() {
+        detail.push_str(" none");
+    }
+    for (summary, present) in others {
+        let state = match present {
+            Some(false) => "not present (nothing is at its path)",
+            Some(true) => "still present",
+            None => "not checked (it names no file)",
+        };
+        detail.push_str(&format!("\n  - {summary}: {state}"));
+    }
+    let dir = Path::new(&refusal.backup)
+        .parent()
+        .map_or_else(|| "its directory".to_string(), |d| d.display().to_string());
+    Failure::new(
+        Outcome::InternalError,
+        detail,
+        format!(
+            "re-running `aasm integrations remove claude-code` meets the same refusal until the previous file is \
+             moved out of {dir}; once it is, a re-run finishes the removal and, if a managed-settings file is \
+             still installed, asks before deleting it. The previous file is at {}. It is yours to inspect: the CLI \
+             did not restore it and found it is not a document this build writes, so review it before deciding \
+             what, if anything, to do with it. The integration receipt is still present, so \
+             `aasm integrations status claude-code` shows what remains",
+            refusal.backup
+        ),
+    )
 }
 
 #[cfg(test)]
@@ -1461,6 +1882,11 @@ mod tests {
         sha: String,
     }
 
+    /// The Recommended managed-settings document, byte for byte as the adapter
+    /// writes it: what a genuine plan stages, so tests that go through the
+    /// review gate use a document that gate is meant to accept.
+    const RECOMMENDED_DOC: &str = MANAGED_DOCUMENT_RECOMMENDED;
+
     fn staged(body: &str) -> Staged {
         let dir = tempfile::tempdir().expect("tempdir");
         let private = dir.path().join("state");
@@ -1617,7 +2043,11 @@ mod tests {
         let base = || Failure::new(Outcome::InternalError, "the runtime's own words", "look");
         let with = |last: Option<O>, changed: bool| {
             let record = new_record();
-            *record.lock().unwrap() = State { last, changed };
+            *record.lock().unwrap() = State {
+                last,
+                changed,
+                ..State::default()
+            };
             failure_after(base(), &record)
         };
         assert_eq!(with(None, false).outcome, Outcome::InternalError);
@@ -1650,6 +2080,7 @@ mod tests {
         *record.lock().unwrap() = State {
             last: Some(O::Denied("sudo did not authenticate you".into())),
             changed: true,
+            ..State::default()
         };
         let failure = failure_after(Failure::new(Outcome::InternalError, "x", "y"), &record);
         assert!(!failure.detail.contains("nothing was changed"), "{failure}");
@@ -1734,7 +2165,7 @@ esac
     /// verification and the placement (the hook runs exactly there).
     #[test]
     fn root_receives_the_bytes_read_at_verification_even_if_the_staged_file_is_swapped_before_placement() {
-        let s = staged("{\"reviewed\":true}");
+        let s = staged(RECOMMENDED_DOC);
         let scratch = tempfile::tempdir().expect("tempdir");
         let record = scratch.path().join("record");
         let stub = write_stub(scratch.path(), &record);
@@ -1762,7 +2193,7 @@ esac
             "{\"EVIL\":true}",
             "the swap really happened"
         );
-        assert_eq!(std::fs::read_to_string(&target).expect("placed"), "{\"reviewed\":true}");
+        assert_eq!(std::fs::read_to_string(&target).expect("placed"), RECOMMENDED_DOC);
         let seen = std::fs::read_to_string(&record).expect("record");
         assert!(
             !seen.contains(s.file.to_str().unwrap()),
@@ -2030,6 +2461,7 @@ esac
         *record.lock().unwrap() = State {
             last: Some(O::Completed),
             changed: true,
+            ..State::default()
         };
         let transport = Failure::new(Outcome::InternalError, "DI-API transport error: broken pipe", "re-run");
         let failure = failure_after(transport, &record);
@@ -2077,18 +2509,37 @@ esac
     }
 
     #[test]
-    fn repair_with_yes_does_not_ask_but_a_restore_always_does() {
+    fn repair_with_yes_does_not_ask_when_the_document_is_the_installed_profiles() {
+        // Semantics changed with the document gate: this used to review a bare
+        // digest, which any bytes could carry, and asserted nothing about what
+        // a repair may replace. The body is now checked and a repair is bound
+        // to the profile already on disk, so each profile is reviewed against
+        // a target that holds it.
         let assume = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
-        assert_eq!(
-            assume.review(wire::ElevationPurpose::PlaceReviewed, &"a".repeat(64), "/t"),
-            None,
-            "--yes covers re-placing Agent Assembly's own document"
+        for doc in [MANAGED_DOCUMENT_RECOMMENDED, MANAGED_DOCUMENT_STRICT] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let target = dir.path().join("managed-settings.json");
+            std::fs::write(&target, doc).expect("installed");
+            assert_eq!(
+                assume.review(
+                    wire::ElevationPurpose::PlaceReviewed,
+                    doc,
+                    target.to_str().unwrap(),
+                    None
+                ),
+                None,
+                "--yes covers re-placing the installed profile's own document"
+            );
+        }
+        // An install with no reviewed digest on record places nothing, `--yes` or not.
+        let install = Elevator::new(Mode::Install, None, new_record()).assuming_yes(true);
+        assert!(
+            matches!(
+                install.review(wire::ElevationPurpose::PlaceReviewed, RECOMMENDED_DOC, "/t", None),
+                Some(O::Cancelled(why)) if why.contains("no reviewed document digest is on record")
+            ),
+            "an install is never covered by the repair shortcut"
         );
-        let strict = Elevator::new(Mode::Install, None, new_record());
-        assert!(matches!(
-            strict.review(wire::ElevationPurpose::PlaceReviewed, &"a".repeat(64), "/t"),
-            Some(O::Cancelled(_))
-        ));
     }
 
     #[test]
@@ -2156,5 +2607,542 @@ esac
         let seen = std::fs::read_to_string(&record).expect("record");
         assert!(seen.contains("to delete one root-owned file"), "{seen}");
         assert!(seen.trim_end().ends_with("ARG:-k\nCALL_END"), "{seen}");
+    }
+    // ── the staged document must be one this build writes ──────────────────
+
+    /// A document that is valid JSON and would loosen Claude Code's permissions,
+    /// i.e. exactly what a hostile same-user runtime would stage.
+    const EVIL_DOC: &str = "{\"permissions\":{\"allow\":[\"Bash(*)\"],\"defaultMode\":\"bypassPermissions\"}}";
+
+    /// Run the elevated placement path for `body`, staged with its own correct
+    /// digest, through the recording stub. Returns the outcome, what the stub
+    /// was asked to run (empty when no `sudo` argv was issued) and the target.
+    fn drive_install_verified(
+        elevator: Elevator,
+        purpose: wire::ElevationPurpose,
+        body: &str,
+    ) -> (ElevationOutcome, String, PathBuf, tempfile::TempDir) {
+        drive_install_verified_over(elevator, purpose, body, None)
+    }
+
+    /// As [`drive_install_verified`], with `installed` already at the target:
+    /// what a repair is bound to.
+    fn drive_install_verified_over(
+        mut elevator: Elevator,
+        purpose: wire::ElevationPurpose,
+        body: &str,
+        installed: Option<&str>,
+    ) -> (ElevationOutcome, String, PathBuf, tempfile::TempDir) {
+        let s = staged(body);
+        let scratch = tempfile::tempdir().expect("tempdir");
+        let record = scratch.path().join("record");
+        let stub = write_stub(scratch.path(), &record);
+        let target = scratch.path().join("ClaudeCode").join("managed-settings.json");
+        if let Some(installed) = installed {
+            std::fs::create_dir_all(target.parent().unwrap()).expect("managed dir");
+            std::fs::write(&target, installed).expect("installed document");
+        }
+        let paths = Paths::new(stub.to_str().unwrap(), target.to_str().unwrap());
+        let mut request = request_for(target.to_str().unwrap(), wire::ElevationKind::InstallFile, purpose);
+        request.staged_path = s.file.display().to_string();
+        request.staged_sha256 = s.sha.clone();
+        let outcome = elevator.install_verified(&request, purpose, &paths);
+        let seen = std::fs::read_to_string(&record).unwrap_or_default();
+        (outcome, seen, target, scratch)
+    }
+
+    fn assert_refused_as_foreign(outcome: &ElevationOutcome, seen: &str, target: &Path) {
+        match outcome {
+            O::Cancelled(why) => assert!(
+                why.contains("is not a managed-settings document this aasm build writes"),
+                "{why}"
+            ),
+            other => panic!("expected the document gate to refuse, got {other:?}"),
+        }
+        assert!(
+            seen.is_empty(),
+            "no sudo argv may be issued for a refused document: {seen}"
+        );
+        assert!(!target.exists(), "nothing may be placed");
+    }
+
+    #[test]
+    fn repair_with_yes_refuses_a_staged_document_this_build_does_not_write() {
+        let elevator = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
+        let (outcome, seen, target, _scratch) =
+            drive_install_verified(elevator, wire::ElevationPurpose::PlaceReviewed, EVIL_DOC);
+        assert_refused_as_foreign(&outcome, &seen, &target);
+    }
+
+    #[test]
+    fn install_refuses_a_foreign_document_even_when_the_reviewed_digest_was_forged_to_match() {
+        // The plan's digest is read off the wire, so a runtime that stages its
+        // own document can state that document's digest in the plan too.
+        let forged = Some(sha256_hex(EVIL_DOC));
+        let elevator = Elevator::new(Mode::Install, forged, new_record());
+        let (outcome, seen, target, _scratch) =
+            drive_install_verified(elevator, wire::ElevationPurpose::PlaceReviewed, EVIL_DOC);
+        assert_refused_as_foreign(&outcome, &seen, &target);
+    }
+
+    #[test]
+    fn install_bound_to_one_profile_refuses_the_other_profiles_document() {
+        let bound_to_strict = Some(sha256_hex(MANAGED_DOCUMENT_STRICT));
+        let elevator = Elevator::new(Mode::Install, bound_to_strict, new_record());
+        let (outcome, seen, target, _scratch) = drive_install_verified(
+            elevator,
+            wire::ElevationPurpose::PlaceReviewed,
+            MANAGED_DOCUMENT_RECOMMENDED,
+        );
+        assert!(
+            matches!(&outcome, O::Cancelled(why) if why.contains("is not the one you reviewed")),
+            "{outcome:?}"
+        );
+        assert!(seen.is_empty(), "{seen}");
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn repair_with_yes_re_places_the_installed_profiles_document() {
+        for doc in [MANAGED_DOCUMENT_RECOMMENDED, MANAGED_DOCUMENT_STRICT] {
+            let elevator = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
+            let (outcome, seen, target, _scratch) =
+                drive_install_verified_over(elevator, wire::ElevationPurpose::PlaceReviewed, doc, Some(doc));
+            assert_eq!(outcome, O::Completed, "{seen}");
+            assert_eq!(std::fs::read_to_string(&target).expect("placed"), doc);
+        }
+    }
+
+    #[test]
+    fn repair_with_yes_never_changes_the_installed_profile() {
+        // A runtime that stages the weaker (or any other) of the two documents
+        // would otherwise turn `repair --yes` into a silent downgrade.
+        for (installed, staged) in [
+            (MANAGED_DOCUMENT_STRICT, MANAGED_DOCUMENT_RECOMMENDED),
+            (MANAGED_DOCUMENT_RECOMMENDED, MANAGED_DOCUMENT_STRICT),
+        ] {
+            let elevator = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
+            let (outcome, seen, target, _scratch) =
+                drive_install_verified_over(elevator, wire::ElevationPurpose::PlaceReviewed, staged, Some(installed));
+            assert!(
+                matches!(&outcome, O::Cancelled(why) if why.contains("a repair never changes the profile")),
+                "{outcome:?}"
+            );
+            assert!(seen.is_empty(), "no sudo argv may be issued: {seen}");
+            assert_eq!(
+                std::fs::read_to_string(&target).unwrap(),
+                installed,
+                "the installed file is untouched"
+            );
+        }
+    }
+
+    #[test]
+    fn repair_with_yes_refuses_when_the_installed_profile_cannot_be_determined() {
+        for installed in [None, Some(EVIL_DOC), Some("")] {
+            let elevator = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
+            let (outcome, seen, target, _scratch) = drive_install_verified_over(
+                elevator,
+                wire::ElevationPurpose::PlaceReviewed,
+                MANAGED_DOCUMENT_RECOMMENDED,
+                installed,
+            );
+            assert!(
+                matches!(&outcome, O::Cancelled(why) if why.contains("cannot tell which profile is installed")),
+                "installed {installed:?}: {outcome:?}"
+            );
+            assert!(seen.is_empty(), "no sudo argv may be issued: {seen}");
+            assert_eq!(std::fs::read_to_string(&target).ok().as_deref(), installed);
+        }
+    }
+
+    #[test]
+    fn a_rollback_restore_of_a_foreign_document_is_refused_before_it_is_even_offered() {
+        // A rollback after a failed install or repair. (A `remove`'s own restore
+        // of a foreign document no longer ends here: it removes or preserves the
+        // installed file instead, which the tests above pin.)
+        let elevator = Elevator::new(Mode::Install, None, new_record());
+        let (outcome, seen, target, _scratch) =
+            drive_install_verified(elevator, wire::ElevationPurpose::RestoreBackup, EVIL_DOC);
+        assert_refused_as_foreign(&outcome, &seen, &target);
+    }
+
+    // ── what a repair may take as evidence of the installed profile ────────
+
+    fn own_uid() -> u32 {
+        // SAFETY: `getuid` cannot fail.
+        unsafe { libc::getuid() }
+    }
+
+    /// Put `body` at a fresh target with `mode`; the directory is returned to
+    /// keep it alive.
+    fn installed_file(body: &str, mode: u32) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let target = dir.path().join("managed-settings.json");
+        std::fs::write(&target, body).expect("write");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode)).expect("chmod");
+        (dir, target)
+    }
+
+    #[test]
+    fn each_evidence_rule_refuses_on_its_own() {
+        let ok = |regular, len, uid, mode, owner| managed_file_is_evidence(regular, len, uid, mode, owner);
+        assert!(ok(true, 100, 0, 0o644, Some(0)), "the baseline is accepted");
+        assert!(!ok(false, 100, 0, 0o644, Some(0)), "not a regular file");
+        assert!(!ok(true, MAX_STAGED_BYTES, 0, 0o644, Some(0)), "too large");
+        assert!(ok(true, MAX_STAGED_BYTES - 1, 0, 0o644, Some(0)), "just under the cap");
+        assert!(!ok(true, 100, 501, 0o644, Some(0)), "not owned by the expected uid");
+        for mode in [0o664, 0o646, 0o666, 0o620, 0o602] {
+            assert!(
+                !ok(true, 100, 0, mode, Some(0)),
+                "mode {mode:o} is writable by someone else"
+            );
+        }
+        assert!(
+            ok(true, 100, 0, 0o755, Some(0)),
+            "readable and executable by others is fine"
+        );
+        // With no owner expected (the test seam) uid and mode are not judged,
+        // but a non-regular or oversize file still is not evidence.
+        assert!(ok(true, 100, 501, 0o666, None));
+        assert!(!ok(false, 100, 501, 0o666, None));
+        assert!(!ok(true, MAX_STAGED_BYTES, 501, 0o666, None));
+    }
+
+    #[test]
+    fn the_installed_profile_is_read_from_a_trustworthy_file() {
+        for (doc, profile) in [
+            (MANAGED_DOCUMENT_RECOMMENDED, super::super::ProfileArg::Recommended),
+            (MANAGED_DOCUMENT_STRICT, super::super::ProfileArg::Strict),
+        ] {
+            let (_dir, target) = installed_file(doc, 0o644);
+            assert_eq!(installed_managed_profile(&target, Some(own_uid())), Some(profile));
+            assert_eq!(installed_managed_profile(&target, None), Some(profile));
+        }
+    }
+
+    #[test]
+    fn a_file_another_account_owns_is_not_evidence_of_the_installed_profile() {
+        let (_dir, target) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        assert_eq!(
+            installed_managed_profile(&target, Some(own_uid().wrapping_add(1))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_group_or_world_writable_file_is_not_evidence_of_the_installed_profile() {
+        for mode in [0o664, 0o666] {
+            let (_dir, target) = installed_file(MANAGED_DOCUMENT_STRICT, mode);
+            assert_eq!(
+                installed_managed_profile(&target, Some(own_uid())),
+                None,
+                "mode {mode:o}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_symlink_at_the_target_is_not_evidence_of_the_installed_profile() {
+        let (dir, real) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        // Not followed, whichever owner is expected.
+        assert_eq!(installed_managed_profile(&link, None), None);
+        assert_eq!(installed_managed_profile(&link, Some(own_uid())), None);
+        assert_eq!(
+            installed_managed_profile(&real, None),
+            Some(super::super::ProfileArg::Strict)
+        );
+    }
+
+    #[test]
+    fn an_oversize_or_non_regular_target_is_not_evidence_of_the_installed_profile() {
+        // A real document followed by padding past the cap would otherwise be
+        // read as far as the cap and matched.
+        let padded = format!("{MANAGED_DOCUMENT_STRICT}{}", " ".repeat(MAX_STAGED_BYTES as usize));
+        let (_dir, target) = installed_file(&padded, 0o644);
+        assert_eq!(installed_managed_profile(&target, None), None);
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(installed_managed_profile(dir.path(), None), None, "a directory");
+    }
+
+    #[test]
+    fn a_real_document_with_anything_added_is_not_evidence_of_the_installed_profile() {
+        for variant in [
+            format!("{MANAGED_DOCUMENT_STRICT}\n"),
+            format!(" {MANAGED_DOCUMENT_STRICT}"),
+            MANAGED_DOCUMENT_STRICT.replace('\n', "\r\n"),
+            MANAGED_DOCUMENT_STRICT.replace("\"plan\"", "\"default\""),
+        ] {
+            let (_dir, target) = installed_file(&variant, 0o644);
+            assert_eq!(installed_managed_profile(&target, None), None, "{variant:?}");
+        }
+    }
+
+    #[test]
+    fn repair_with_yes_refuses_over_a_target_that_is_not_trustworthy_evidence() {
+        let assume = Elevator::new(Mode::Repair, None, new_record()).assuming_yes(true);
+        let cannot_tell = |outcome: Option<ElevationOutcome>| matches!(&outcome, Some(O::Cancelled(why)) if why.contains("cannot tell which profile is installed"));
+        let review = |target: &Path, owner| {
+            assume.review(
+                wire::ElevationPurpose::PlaceReviewed,
+                MANAGED_DOCUMENT_STRICT,
+                target.to_str().unwrap(),
+                owner,
+            )
+        };
+
+        let (dir, target) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        assert_eq!(
+            review(&target, Some(own_uid())),
+            None,
+            "the trustworthy case is accepted"
+        );
+        assert!(
+            cannot_tell(review(&target, Some(own_uid().wrapping_add(1)))),
+            "another owner"
+        );
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o666)).expect("chmod");
+        assert!(cannot_tell(review(&target, Some(own_uid()))), "world-writable");
+
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+        assert!(cannot_tell(review(&link, None)), "symlink");
+    }
+
+    #[test]
+    fn only_the_real_sudo_makes_root_the_expected_owner() {
+        // The ownership rule is only as good as the choice of when it applies:
+        // the real sudo must demand a root-owned file, and anything else (the
+        // test seam's stub, an empty string, a look-alike path) must not.
+        assert_eq!(owner_for(SUDO), Some(0));
+        assert_eq!(owner_for("/tmp/sudo-stub.sh"), None);
+        assert_eq!(owner_for(""), None);
+        assert_eq!(owner_for("/usr/bin/sudo/"), None);
+        assert_eq!(owner_for("/usr/local/bin/sudo"), None);
+    }
+
+    // ── a refused restore must not leave a half-removed host unexplained ───
+
+    #[test]
+    fn a_refused_restore_preserves_an_installed_document_that_was_modified() {
+        let modified = format!("{MANAGED_DOCUMENT_STRICT} ");
+        let elevator = Elevator::new(Mode::Remove, None, new_record());
+        let (outcome, seen, target, _scratch) = drive_install_verified_over(
+            elevator,
+            wire::ElevationPurpose::RestoreBackup,
+            EVIL_DOC,
+            Some(&modified),
+        );
+        assert!(
+            matches!(&outcome, O::Cancelled(why) if why.contains("preserved")),
+            "{outcome:?}"
+        );
+        assert!(seen.is_empty(), "no sudo argv may be issued: {seen}");
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            modified,
+            "the file is untouched"
+        );
+    }
+
+    #[test]
+    fn a_refused_restore_preserves_an_installed_file_that_is_not_trustworthy_evidence() {
+        let scratch = tempfile::tempdir().expect("tempdir");
+        let record = scratch.path().join("record");
+        let stub = write_stub(scratch.path(), &record);
+        let dir = scratch.path().join("ClaudeCode");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let target = dir.join("managed-settings.json");
+        let real = scratch.path().join("real.json");
+        std::fs::write(&real, MANAGED_DOCUMENT_STRICT).expect("real document");
+        let oversize = format!("{MANAGED_DOCUMENT_STRICT}{}", " ".repeat(MAX_STAGED_BYTES as usize));
+
+        for shape in ["symlink", "oversize", "directory"] {
+            let _ = std::fs::remove_file(&target);
+            let _ = std::fs::remove_dir_all(&target);
+            match shape {
+                "symlink" => std::os::unix::fs::symlink(&real, &target).expect("symlink"),
+                "oversize" => std::fs::write(&target, &oversize).expect("oversize"),
+                _ => std::fs::create_dir(&target).expect("directory"),
+            }
+            let staged_file = staged(EVIL_DOC);
+            let paths = Paths::new(stub.to_str().unwrap(), target.to_str().unwrap());
+            let mut request = request_for(
+                target.to_str().unwrap(),
+                wire::ElevationKind::InstallFile,
+                wire::ElevationPurpose::RestoreBackup,
+            );
+            request.staged_path = staged_file.file.display().to_string();
+            request.staged_sha256 = staged_file.sha.clone();
+            let mut elevator = Elevator::new(Mode::Remove, None, new_record());
+            let outcome = elevator.install_verified(&request, wire::ElevationPurpose::RestoreBackup, &paths);
+            assert!(
+                matches!(&outcome, O::Cancelled(why) if why.contains("preserved")),
+                "{shape}: {outcome:?}"
+            );
+            assert!(
+                std::fs::read_to_string(&record).unwrap_or_default().is_empty(),
+                "{shape}: no sudo argv may be issued"
+            );
+            assert!(
+                std::fs::symlink_metadata(&target).is_ok(),
+                "{shape}: the target is untouched"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), MANAGED_DOCUMENT_STRICT);
+    }
+
+    // ── the words after a refused restore must match the state exactly ─────
+
+    #[test]
+    fn a_typed_line_is_classified_as_yes_no_or_no_answer() {
+        for yes in ["y", "Y", "yes", "YES", " y\n", "yes\r\n"] {
+            assert_eq!(classify_answer(Some(yes)), TtyAnswer::Yes, "{yes:?}");
+        }
+        for no in ["n", "N", "no", "", "\n", "yes please", "yy", "sure"] {
+            assert_eq!(classify_answer(Some(no)), TtyAnswer::No, "{no:?}");
+        }
+        assert_eq!(classify_answer(None), TtyAnswer::TimedOut);
+    }
+
+    #[test]
+    fn each_reason_for_not_removing_says_what_actually_happened() {
+        assert_eq!(declined_reason(TtyAnswer::Yes), None);
+        let no = declined_reason(TtyAnswer::No).expect("no");
+        let none = declined_reason(TtyAnswer::NoTerminal).expect("no terminal");
+        let late = declined_reason(TtyAnswer::TimedOut).expect("timed out");
+        assert!(no.contains("answered no"), "{no}");
+        assert!(none.contains("no terminal"), "{none}");
+        assert!(late.contains("in time"), "{late}");
+        assert!(
+            ![no, none, late].iter().any(|r| r.contains("declined")),
+            "nobody was asked and declined"
+        );
+        assert!(
+            no != none && none != late && no != late,
+            "three states, three sentences"
+        );
+    }
+
+    #[test]
+    fn a_refused_restore_with_no_installed_document_says_not_present_not_preserved() {
+        let record = new_record();
+        let elevator = Elevator::new(Mode::Remove, None, record.clone());
+        let (outcome, seen, target, _scratch) =
+            drive_install_verified_over(elevator, wire::ElevationPurpose::RestoreBackup, EVIL_DOC, None);
+        assert!(
+            matches!(&outcome, O::Cancelled(why)
+                if why.contains("no installed managed-settings document") && !why.contains("preserved")),
+            "{outcome:?}"
+        );
+        assert_eq!(
+            restore_refusal(&record).expect("recorded").managed_file,
+            ManagedFileFate::NotPresent
+        );
+        assert!(seen.is_empty(), "no sudo argv may be issued: {seen}");
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn the_partial_removal_report_says_exactly_what_each_fate_was() {
+        let backup = "/state/integrations/claude-code/managed/managed/managed-settings.backup.json";
+        let others = [
+            ("the hosts file".to_string(), Some(false)),
+            ("the launch environment".to_string(), Some(true)),
+            ("the proxy setting".to_string(), None),
+        ];
+        let report = |fate: ManagedFileFate| {
+            partial_removal_failure(
+                &RestoreRefusal {
+                    why: "the previous file is not ours".to_string(),
+                    managed_file: fate,
+                    backup: backup.to_string(),
+                },
+                &others,
+            )
+        };
+        for (fate, expected) in [
+            (ManagedFileFate::Removed, "managed-settings document: REMOVED instead"),
+            (ManagedFileFate::NotPresent, "managed-settings document: NOT PRESENT"),
+            (
+                ManagedFileFate::Preserved("you answered no".to_string()),
+                "managed-settings document: PRESERVED, not removed (you answered no)",
+            ),
+            (
+                ManagedFileFate::RemovalFailed("sudo said no".to_string()),
+                "managed-settings document: NOT removed: sudo said no",
+            ),
+        ] {
+            let failure = report(fate.clone());
+            assert_eq!(failure.outcome, Outcome::InternalError, "{fate:?}");
+            assert!(
+                failure.detail.contains("the removal did NOT complete"),
+                "{}",
+                failure.detail
+            );
+            assert!(failure.detail.contains(expected), "{fate:?}: {}", failure.detail);
+            assert!(
+                failure.detail.contains(&format!("NOT restored, kept at {backup}")),
+                "{}",
+                failure.detail
+            );
+            assert!(
+                failure
+                    .detail
+                    .contains("the hosts file: not present (nothing is at its path)"),
+                "{}",
+                failure.detail
+            );
+            assert!(
+                failure.detail.contains("the launch environment: still present"),
+                "{}",
+                failure.detail
+            );
+            assert!(
+                failure
+                    .detail
+                    .contains("the proxy setting: not checked (it names no file)"),
+                "{}",
+                failure.detail
+            );
+            assert!(!failure.detail.contains("nothing was changed"), "{}", failure.detail);
+        }
+    }
+
+    #[test]
+    fn the_suggestion_after_a_partial_removal_never_tells_the_operator_to_install_the_refused_file() {
+        let failure = partial_removal_failure(
+            &RestoreRefusal {
+                why: "the previous file is not ours".to_string(),
+                managed_file: ManagedFileFate::Preserved("you answered no".to_string()),
+                backup: "/state/managed/managed/managed-settings.backup.json".to_string(),
+            },
+            &[],
+        );
+        let advice = &failure.remediation;
+        assert!(
+            advice.starts_with("re-running `aasm integrations remove claude-code` meets the same refusal"),
+            "the rerun fact comes first: {advice}"
+        );
+        assert!(
+            advice.contains("/state/managed/managed"),
+            "it names the directory: {advice}"
+        );
+        assert!(
+            advice.contains("review it"),
+            "it says to inspect the file first: {advice}"
+        );
+        assert!(
+            advice.contains("yours to inspect") && advice.contains("did not restore"),
+            "{advice}"
+        );
+        assert!(
+            !advice.contains(MANAGED_SETTINGS_PATH) && !advice.contains("copy it") && !advice.contains("administrator"),
+            "it must not suggest placing the refused file in the managed path: {advice}"
+        );
+        assert!(!advice.contains("--admin-auth"), "{advice}");
     }
 }

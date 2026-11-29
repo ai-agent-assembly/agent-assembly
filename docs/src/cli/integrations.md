@@ -277,6 +277,32 @@ what tells a restored integration from one that never needed restoring.
 `nothing_to_repair` additionally says *which* no-op it was: no receipt accounts
 for the tool at all, or the AASM-owned state already matches the receipt it has.
 
+**`repair` cannot fix the administrator-owned managed-settings file.** With
+`--admin-auth terminal`, it rewrites that file only when it is already an exact
+copy of one of the two documents this build writes, byte for byte, and the
+result is identical to what was there. The file must also be a root-owned
+regular file that no one else can write, of reasonable size, and not reached
+through a symlink. A file that is missing, drifted, edited or fails any of those
+checks is refused, because the installed profile cannot be told from it. Use
+`aasm integrations install --profile <profile> --install-managed-settings` to
+place the document you want.
+
+With `--admin-auth gui` most of this does not apply: the CLI reviews the
+document placed only on the terminal path. The macOS dialog is raised by the
+runtime's own adapter, never through that review. Specifically:
+
+- `install` still compares the plan's stated digest with this build's document
+  for the chosen profile before it asks you to confirm (skipped if the plan
+  carries no digest), so a plan that proposes another document is refused.
+- Nothing binds the staged file at placement. The adapter stages it in a
+  directory the same user can write and root installs it by path through
+  `osascript`, with no digest check at that moment, so a hostile same-user
+  runtime can swap in another schema-valid document in between.
+- `repair` and `remove` are not bound to the installed profile by the CLI, and
+  the CLI does not check their document against this build's two.
+
+This limit is tracked as AAASM-6494. Prefer the default `terminal` path.
+
 ## `aasm integrations remove <TOOL>`
 
 | Flag | Default | Description |
@@ -298,6 +324,33 @@ a file someone else also writes are not guaranteed to be reproduced verbatim.
 Removing an integration that is already gone is a **success** and exits `0`, so
 a teardown loop does not have to special-case its second run. What tells the two
 runs apart is the outcome below.
+
+### When the previous managed-settings file cannot be restored
+
+Where the install displaced a managed-settings file, `remove` restores it from a
+backup kept in a directory your user (and so the runtime) can write. With
+`--admin-auth terminal`, only the two documents this build writes are ever handed
+to root, so a backup that is anything else is **not restored**. The removal does
+not stop there and does not say "nothing was changed":
+
+- The installed document is **removed** (not restored) only when it is, byte for
+  byte, one of this build's two documents, in a regular file owned by root that no
+  one else can write, of reasonable size, not reached through a symlink. This uses
+  the same delete a removal already uses, asks once more, and never places the
+  unrestorable bytes.
+- A document that was modified, or is not trustworthy, is **preserved**, and the
+  report says so.
+- The command exits `1` with outcome `failed`: the removal did **not** complete.
+  The report states what happened to the managed-settings document, that the
+  previous file was **not restored** and where it is kept, and for every other
+  removal step whether it is gone or still present. The integration receipt is
+  still present, so `aasm integrations status` shows what remains. Move the
+  previous file out of the backup location (copy it back by hand if you want it)
+  and re-run `remove` to finish.
+
+No new exit code was minted for a partly completed removal; it exits `1` like
+other lifecycle failures that leave the host changed. A distinct code would
+change the exit-code contract and is a separate decision.
 
 ## Outcome: did the world change?
 
