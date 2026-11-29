@@ -2707,8 +2707,11 @@ esac
     }
 
     #[test]
-    fn a_restore_of_a_foreign_document_is_refused_before_it_is_even_offered() {
-        let elevator = Elevator::new(Mode::Remove, None, new_record());
+    fn a_rollback_restore_of_a_foreign_document_is_refused_before_it_is_even_offered() {
+        // A rollback after a failed install or repair. (A `remove`'s own restore
+        // of a foreign document no longer ends here: it removes or preserves the
+        // installed file instead, which the tests above pin.)
+        let elevator = Elevator::new(Mode::Install, None, new_record());
         let (outcome, seen, target, _scratch) =
             drive_install_verified(elevator, wire::ElevationPurpose::RestoreBackup, EVIL_DOC);
         assert_refused_as_foreign(&outcome, &seen, &target);
