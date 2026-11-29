@@ -931,7 +931,7 @@ temporary inside the root-owned managed directory (its name is unique per run, w
 every failure path (a directory the run created is removed only if still empty). macOS `install(1)`
 rejects a non-regular source such as `/dev/stdin` (exit 71, "Inappropriate file type"), which is why
 the bytes go through `tee` rather than straight to `install`. In terminal mode no root argv contains the staged
-path (`--admin-auth gui` keeps the earlier behaviour, where the GUI authority installs the staged file in place; its work directory is mode 0700). Each verb may perform only its own operations: an install places the reviewed document and
+path (`--admin-auth gui` keeps the earlier behaviour, where the GUI authority installs the staged file in place; its work directory is mode 0700, and a same-user process can still swap the staged file between staging and that install — a known limit of that path, tracked as AAASM-6494). Each verb may perform only its own operations: an install places the reviewed document and
 may restore or delete only to roll back a placement that completed in the same run; a removal may
 delete (y/N unless `--yes`) or restore a backup (always asking, showing the digest — the digest of
 the file an install displaced is not on the wire, so it is shown rather than compared). A client also gives up on its own after 8 minutes

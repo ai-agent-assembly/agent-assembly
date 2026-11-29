@@ -287,12 +287,21 @@ checks is refused, because the installed profile cannot be told from it. Use
 `aasm integrations install --profile <profile> --install-managed-settings` to
 place the document you want.
 
-With `--admin-auth gui` none of this applies: the CLI checks only on the
-terminal path. The macOS dialog is raised by the runtime's own adapter, never
-through the CLI's review of the document, so a repair or restore authorized
-that way is not bound to the installed profile by the CLI, and the CLI does not
-check its document against this build's two. Prefer the default `terminal`
-path.
+With `--admin-auth gui` most of this does not apply: the CLI reviews the
+document placed only on the terminal path. The macOS dialog is raised by the
+runtime's own adapter, never through that review. Specifically:
+
+- `install` still compares the plan's stated digest with this build's document
+  for the chosen profile before it asks you to confirm (skipped if the plan
+  carries no digest), so a plan that proposes another document is refused.
+- Nothing binds the staged file at placement. The adapter stages it in a
+  directory the same user can write and root installs it by path through
+  `osascript`, with no digest check at that moment, so a hostile same-user
+  runtime can swap in another schema-valid document in between.
+- `repair` and `remove` are not bound to the installed profile by the CLI, and
+  the CLI does not check their document against this build's two.
+
+This limit is tracked as AAASM-6494. Prefer the default `terminal` path.
 
 ## `aasm integrations remove <TOOL>`
 
