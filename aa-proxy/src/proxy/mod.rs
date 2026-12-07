@@ -576,6 +576,7 @@ impl ProxyServer {
             || crate::audit_jsonl::BoundAgentIdentity {
                 assurance: "bound".to_string(),
                 agent: grant.proto_agent_id().agent_id,
+                origin: crate::audit_jsonl::ConnectionOrigin::default(),
             },
         )
     }
