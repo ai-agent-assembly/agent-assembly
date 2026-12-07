@@ -210,6 +210,10 @@ async fn start_proxy(
     label: Option<&str>,
     ca_dir: &std::path::Path,
 ) -> (SocketAddr, mpsc::Receiver<ProxyAuditEntry>) {
+    // AAASM-6496: a governed proxy only serves processes of the launch tree rooted at its
+    // parent pid. This test process stands in for `aasm run`, so its own connections are the
+    // launch's. An ungoverned proxy has no tree and sets none.
+    let launch_root = grant.as_ref().map(|_| std::process::id());
     let _ = rustls::crypto::ring::default_provider().install_default();
     let ca = CaStore::load_or_create(ca_dir).await.unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -231,7 +235,7 @@ async fn start_proxy(
         network_fail_open: false,
         agent_id: label.map(str::to_string),
         ready_file: None,
-        parent_pid: None,
+        parent_pid: launch_root,
         allow_private_connect_targets: true,
         trusted_config_path: None,
     };
