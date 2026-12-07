@@ -2181,6 +2181,30 @@ mod tests {
     /// The token a consumer filters on for AAASM-6262 refusals is pinned, so a rename
     /// cannot silently orphan an alert or a dashboard keyed on it.
     #[test]
+    fn the_origin_refusal_and_origin_values_have_pinned_wire_tokens() {
+        assert_eq!(
+            serde_json::to_string(&RefusalRule::ConnectionOriginNotInLaunchTree).unwrap(),
+            "\"connection_origin_not_in_launch_tree\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ConnectionOrigin::LaunchProcessTree).unwrap(),
+            "\"launch_process_tree\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ConnectionOrigin::NotVerified).unwrap(),
+            "\"not_verified\""
+        );
+    }
+
+    #[test]
+    fn a_bound_identity_written_before_the_origin_field_reads_as_not_verified() {
+        let old = r#"{"assurance":"bound","agent":"did:key:launch-a"}"#;
+        let parsed: BoundAgentIdentity = serde_json::from_str(old).unwrap();
+        assert_eq!(parsed.origin, ConnectionOrigin::NotVerified);
+        assert_eq!(parsed.assurance, "bound");
+    }
+
+    #[test]
     fn credential_revoked_has_a_pinned_wire_token() {
         assert_eq!(
             serde_json::to_string(&RefusalRule::CredentialRevoked).unwrap(),

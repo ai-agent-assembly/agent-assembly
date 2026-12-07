@@ -623,3 +623,368 @@ mod host {
         Err(UNSUPPORTED.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UID: u32 = 501;
+
+    fn proc(ppid: u32, start: u64) -> ProcInfo {
+        ProcInfo { ppid, start, uid: UID }
+    }
+
+    fn addr(text: &str) -> SocketAddr {
+        text.parse().unwrap()
+    }
+
+    /// A synthetic process table. `sockets` are `(pid, local, remote)` triples as a process
+    /// reports them: each end of a connection is a different triple, as in the kernel.
+    struct Fake {
+        procs: Vec<(u32, ProcInfo)>,
+        sockets: Vec<(u32, SocketAddr, SocketAddr)>,
+    }
+
+    impl ProcessTable for Fake {
+        fn snapshot(&self) -> Result<Vec<(u32, ProcInfo)>, String> {
+            Ok(self.procs.clone())
+        }
+
+        fn client_end_holder(
+            &self,
+            candidates: &[u32],
+            ends: &ConnectionEnds,
+            _uid: u32,
+        ) -> Result<Option<u32>, String> {
+            Ok(self
+                .sockets
+                .iter()
+                .find(|(pid, local, remote)| {
+                    candidates.contains(pid)
+                        && canonical(*local) == canonical(ends.client)
+                        && canonical(*remote) == canonical(ends.proxy)
+                })
+                .map(|(pid, _, _)| *pid))
+        }
+    }
+
+    const CLIENT: &str = "127.0.0.1:50000";
+    const PROXY: &str = "127.0.0.1:8080";
+
+    fn ends() -> ConnectionEnds {
+        ConnectionEnds {
+            client: addr(CLIENT),
+            proxy: addr(PROXY),
+        }
+    }
+
+    /// root 100 -> proxy 101, agent 102 -> tool 103; unrelated 200; every pid started in order.
+    fn launch() -> Vec<(u32, ProcInfo)> {
+        vec![
+            (1, proc(0, 1)),
+            (100, proc(1, 10)),
+            (101, proc(100, 11)),
+            (102, proc(100, 12)),
+            (103, proc(102, 13)),
+            (200, proc(1, 20)),
+        ]
+    }
+
+    fn verifier(procs: Vec<(u32, ProcInfo)>, sockets: Vec<(u32, SocketAddr, SocketAddr)>) -> OriginVerifier {
+        OriginVerifier::with_table(Some(100), UID, Box::new(Fake { procs, sockets })).unwrap()
+    }
+
+    #[test]
+    fn a_descendant_holding_the_client_end_is_accepted() {
+        let v = verifier(launch(), vec![(103, addr(CLIENT), addr(PROXY))]);
+        let verified = v.check(&ends()).unwrap();
+        assert_eq!(verified.holder_pid(), 103);
+        assert_eq!(verified.assurance(), ConnectionOrigin::LaunchProcessTree);
+    }
+
+    #[test]
+    fn the_proxys_own_server_end_does_not_satisfy_the_check() {
+        // The proxy (101) is in the tree and holds the accepted socket, whose local end is the
+        // proxy address. A client outside the tree (200) holds the other end. A check that only
+        // asked "does a tree process hold a socket on this connection" would pass here.
+        let v = verifier(
+            launch(),
+            vec![(101, addr(PROXY), addr(CLIENT)), (200, addr(CLIENT), addr(PROXY))],
+        );
+        assert_eq!(v.check(&ends()), Err(OriginRefusal::NotHeldByLaunchTree));
+    }
+
+    #[test]
+    fn a_process_outside_the_tree_is_refused() {
+        let v = verifier(launch(), vec![(200, addr(CLIENT), addr(PROXY))]);
+        assert_eq!(v.check(&ends()), Err(OriginRefusal::NotHeldByLaunchTree));
+    }
+
+    #[test]
+    fn a_reparented_descendant_is_refused() {
+        // 103's parent (102) exited, so the kernel reports launchd (1) as its parent.
+        let mut procs = launch();
+        procs.retain(|(p, _)| *p != 102);
+        procs.iter_mut().find(|(p, _)| *p == 103).unwrap().1.ppid = 1;
+        let v = verifier(procs, vec![(103, addr(CLIENT), addr(PROXY))]);
+        assert_eq!(v.check(&ends()), Err(OriginRefusal::NotHeldByLaunchTree));
+    }
+
+    #[test]
+    fn a_recycled_root_pid_is_not_the_launch_root() {
+        let v = verifier(launch(), vec![(103, addr(CLIENT), addr(PROXY))]);
+        // The root exits and an unrelated process takes pid 100 with the same children
+        // still pointing at it: the start marker no longer matches.
+        let mut table = launch();
+        table.iter_mut().find(|(p, _)| *p == 100).unwrap().1.start = 999;
+        let recycled = Fake {
+            procs: table,
+            sockets: vec![(103, addr(CLIENT), addr(PROXY))],
+        };
+        let v2 = OriginVerifier {
+            root: v.root,
+            uid: UID,
+            table: Box::new(recycled),
+        };
+        assert_eq!(v2.check(&ends()), Err(OriginRefusal::LaunchRootGone));
+    }
+
+    #[test]
+    fn a_vanished_root_is_refused() {
+        let v = verifier(launch(), vec![(103, addr(CLIENT), addr(PROXY))]);
+        let mut table = launch();
+        table.retain(|(p, _)| *p != 100);
+        let v2 = OriginVerifier {
+            root: v.root,
+            uid: UID,
+            table: Box::new(Fake {
+                procs: table,
+                sockets: vec![(103, addr(CLIENT), addr(PROXY))],
+            }),
+        };
+        assert_eq!(v2.check(&ends()), Err(OriginRefusal::LaunchRootGone));
+    }
+
+    #[test]
+    fn a_process_that_predates_its_parent_is_a_recycled_pid_and_is_not_in_the_tree() {
+        let mut procs = launch();
+        // pid 103 claims parent 102 but started before it: its slot was reused.
+        procs.iter_mut().find(|(p, _)| *p == 103).unwrap().1.start = 5;
+        let v = verifier(procs, vec![(103, addr(CLIENT), addr(PROXY))]);
+        assert_eq!(v.check(&ends()), Err(OriginRefusal::NotHeldByLaunchTree));
+    }
+
+    #[test]
+    fn a_descendant_of_another_user_is_not_in_the_tree() {
+        let mut procs = launch();
+        procs.iter_mut().find(|(p, _)| *p == 103).unwrap().1.uid = 0;
+        let v = verifier(procs, vec![(103, addr(CLIENT), addr(PROXY))]);
+        assert_eq!(v.check(&ends()), Err(OriginRefusal::NotHeldByLaunchTree));
+    }
+
+    #[test]
+    fn a_non_loopback_peer_is_refused_without_reading_the_process_table() {
+        let v = verifier(launch(), vec![(103, addr("192.168.1.9:50000"), addr(PROXY))]);
+        let remote = ConnectionEnds {
+            client: addr("192.168.1.9:50000"),
+            proxy: addr(PROXY),
+        };
+        assert_eq!(
+            v.check(&remote),
+            Err(OriginRefusal::NotLoopback(addr("192.168.1.9:1").ip()))
+        );
+    }
+
+    #[test]
+    fn an_ipv4_mapped_loopback_peer_matches_its_ipv4_socket() {
+        let v = verifier(launch(), vec![(103, addr(CLIENT), addr(PROXY))]);
+        let mapped = ConnectionEnds {
+            client: addr("[::ffff:127.0.0.1]:50000"),
+            proxy: addr("[::ffff:127.0.0.1]:8080"),
+        };
+        assert_eq!(v.check(&mapped).unwrap().holder_pid(), 103);
+    }
+
+    #[test]
+    fn a_governed_launch_without_a_root_has_no_tree() {
+        let table = Fake {
+            procs: launch(),
+            sockets: vec![],
+        };
+        assert!(matches!(
+            OriginVerifier::with_table(None, UID, Box::new(table)),
+            Err(OriginRefusal::NoLaunchRoot)
+        ));
+    }
+
+    #[test]
+    fn a_platform_without_a_table_reports_unsupported() {
+        struct Unsupported;
+        impl ProcessTable for Unsupported {
+            fn snapshot(&self) -> Result<Vec<(u32, ProcInfo)>, String> {
+                Err(UNSUPPORTED.to_string())
+            }
+            fn client_end_holder(&self, _: &[u32], _: &ConnectionEnds, _: u32) -> Result<Option<u32>, String> {
+                Err(UNSUPPORTED.to_string())
+            }
+        }
+        let refusal = OriginVerifier::with_table(Some(100), UID, Box::new(Unsupported))
+            .err()
+            .unwrap();
+        assert!(refusal.is_unsupported_platform());
+    }
+
+    // The Linux parsers are not behind `cfg`, so their fixtures run on every host. The
+    // filesystem glue that feeds them only compiles on Linux and is not exercised here.
+
+    const NET_TCP: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   \
+0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000   501        0 11111 1 0000000000000000 100 0 0 10 0\n   \
+1: 0100007F:C350 0100007F:1F90 01 00000000:00000000 00:00000000 00000000   501        0 22222 1 0000000000000000 20 4 30 10 -1\n   \
+2: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000   501        0 33333 1 0000000000000000 20 4 30 10 -1\n   \
+3: garbage\n";
+
+    // The fixture is the little-endian rendering of the kernel's host-order words.
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn proc_net_tcp_rows_parse_with_address_port_uid_and_inode() {
+        let rows = parse_proc_net_tcp(NET_TCP);
+        assert_eq!(rows.len(), 3, "the garbage row is dropped: {rows:?}");
+        assert_eq!(rows[1].local, addr("127.0.0.1:50000"));
+        assert_eq!(rows[1].remote, addr("127.0.0.1:8080"));
+        assert_eq!((rows[1].uid, rows[1].inode), (501, 22222));
+    }
+
+    // The fixture is the little-endian rendering of the kernel's host-order words.
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn the_client_inode_is_the_row_whose_local_end_is_the_peer() {
+        let rows = parse_proc_net_tcp(NET_TCP);
+        // 22222 is the client's socket; 33333 is the proxy's accepted socket, the mirror row.
+        assert_eq!(client_end_inode(&rows, &ends(), UID), Some(22222));
+        assert_eq!(
+            client_end_inode(&rows, &ends(), 0),
+            None,
+            "another user's socket does not match"
+        );
+    }
+
+    // The fixture is the little-endian rendering of the kernel's host-order words.
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn proc_net_tcp6_addresses_parse_including_the_mapped_loopback() {
+        let text = "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   \
+0: 00000000000000000000000001000000:C350 00000000000000000000000001000000:1F90 01 00000000:00000000 00:00000000 00000000   501        0 44444 1 0000000000000000 20 4 30 10 -1\n   \
+1: 0000000000000000FFFF00000100007F:C351 0000000000000000FFFF00000100007F:1F90 01 00000000:00000000 00:00000000 00000000   501        0 55555 1 0000000000000000 20 4 30 10 -1\n";
+        let rows = parse_proc_net_tcp(text);
+        assert_eq!(rows[0].local, addr("[::1]:50000"));
+        assert_eq!(rows[1].local.ip().to_canonical(), addr("127.0.0.1:1").ip());
+        let mapped = ConnectionEnds {
+            client: addr("127.0.0.1:50001"),
+            proxy: addr("127.0.0.1:8080"),
+        };
+        assert_eq!(client_end_inode(&rows, &mapped, UID), Some(55555));
+    }
+
+    #[test]
+    fn proc_stat_parses_a_comm_with_spaces_and_parentheses() {
+        let stat = "123 (we ird) name) S 77 123 123 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 987654 1000 100 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0";
+        assert_eq!(parse_proc_stat(stat), Some((77, 987654)));
+        assert_eq!(parse_proc_stat("garbage"), None);
+    }
+
+    // Real processes on this host: the macOS libproc backend or the Linux /proc backend,
+    // whichever this build targets.
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    mod host_backend {
+        use super::*;
+        use std::io::Write;
+        use std::net::{TcpListener, TcpStream};
+        use std::process::{Command, Stdio};
+
+        /// A connected loopback pair held by this process: `(client end, accepted end)`.
+        fn loopback_pair() -> (TcpStream, TcpStream) {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (accepted, _) = listener.accept().unwrap();
+            (client, accepted)
+        }
+
+        fn ends_of(client: &TcpStream, accepted: &TcpStream) -> ConnectionEnds {
+            ConnectionEnds {
+                client: client.local_addr().unwrap(),
+                proxy: accepted.local_addr().unwrap(),
+            }
+        }
+
+        #[test]
+        fn this_process_holding_the_client_end_is_in_its_own_tree() {
+            let (client, accepted) = loopback_pair();
+            let v = OriginVerifier::for_launch(Some(std::process::id())).unwrap();
+            let verified = v
+                .check(&ends_of(&client, &accepted))
+                .expect("the client end is held by this process");
+            assert_eq!(verified.holder_pid(), std::process::id());
+        }
+
+        #[test]
+        fn a_launch_rooted_elsewhere_does_not_contain_this_process() {
+            let (client, accepted) = loopback_pair();
+            let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+            let v = OriginVerifier::for_launch(Some(other.id())).unwrap();
+            let refusal = v.check(&ends_of(&client, &accepted));
+            let _ = other.kill();
+            let _ = other.wait();
+            assert_eq!(refusal, Err(OriginRefusal::NotHeldByLaunchTree));
+        }
+
+        #[test]
+        fn a_tree_that_holds_only_the_server_end_refuses_the_outside_client() {
+            // The client end is held by a reparented process outside this process's tree; this
+            // process (the root) holds only the accepted, server end. Matching on the port alone
+            // would accept this connection.
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            // The inner shell's parent exits at once, so the connecting process is reparented.
+            let script = format!("( bash -c 'exec 3<>/dev/tcp/127.0.0.1/{port}; sleep 5' & )");
+            let mut spawner = Command::new("bash")
+                .args(["-c", &script])
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            let (accepted, peer) = listener.accept().unwrap();
+            let _ = spawner.wait();
+            let ends = ConnectionEnds {
+                client: peer,
+                proxy: accepted.local_addr().unwrap(),
+            };
+            let v = OriginVerifier::for_launch(Some(std::process::id())).unwrap();
+            let verdict = v.check(&ends);
+            drop(accepted);
+            assert_eq!(verdict, Err(OriginRefusal::NotHeldByLaunchTree));
+        }
+
+        #[test]
+        fn a_descendant_process_holding_the_client_end_is_accepted() {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            // A plain child of this process (not reparented), which keeps its socket open.
+            let mut child = Command::new("bash")
+                .args(["-c", &format!("exec 3<>/dev/tcp/127.0.0.1/{port}; sleep 5; true")])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let (accepted, peer) = listener.accept().unwrap();
+            let ends = ConnectionEnds {
+                client: peer,
+                proxy: accepted.local_addr().unwrap(),
+            };
+            let v = OriginVerifier::for_launch(Some(std::process::id())).unwrap();
+            let verdict = v.check(&ends);
+            let _ = child.stdin.take().map(|mut s| s.flush());
+            let _ = child.kill();
+            let _ = child.wait();
+            assert_eq!(verdict.map(|v| v.holder_pid()), Ok(child.id()));
+        }
+    }
+}
