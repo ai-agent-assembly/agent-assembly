@@ -243,9 +243,10 @@ pub const MAX_LAUNCH_GRANT_LINE_BYTES: usize = 1024;
 ///
 /// What holding a grant proves, and nothing more: the holder was handed a grant
 /// the gateway minted for that agent. That is *proxy identity* (this proxy is
-/// bound to agent X). It is not *connection origin*: any process of the same user
-/// that can reach this proxy's loopback port, or that obtains the grant, is
-/// indistinguishable from the agent's own process until the grant expires.
+/// bound to agent X). It is not the caller's identity: a process that obtains the
+/// grant is indistinguishable from the agent's own process until the grant expires.
+/// Which process opened a *connection* is checked separately, as launch-process-tree
+/// membership only (`crate::origin`).
 ///
 /// Like [`Secret`], it has no `Display` and a redacting `Debug`, and the grant is
 /// zeroized on drop.

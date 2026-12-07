@@ -7,9 +7,12 @@
 //!   gateway-validated launch grant. The proxy sends the registered triple and
 //!   the grant in `launch_grant`, never the registration token and never the
 //!   `AA_AGENT_ID` label, and refuses an `Allow` the gateway did not bind.
-//! * **connection origin**: the process opening a connection is the governed
-//!   agent. Not verified and not claimed: a second process of the same user that
-//!   reaches the proxy's port is attributed to the launch, measured below.
+//! * **connection origin**: whether the process opening a connection belongs to the
+//!   launch. AAASM-6496 checks one fact at accept: a same-user process of the launch's
+//!   process tree holds the client end of the socket. That is tree membership, not the
+//!   caller's identity, and the tests below measure both sides of it with real
+//!   processes: a descendant of the launch root is served, a second same-user process
+//!   outside the tree is refused and never reaches the gateway.
 //!
 //! The stub gateway records exactly what each `CheckAction` carried and answers
 //! `BOUND` only for a registered `(agent, grant)` pair, so an attribution can only
@@ -27,7 +30,7 @@ use aa_proto::assembly::policy::v1::{
     BatchCheckRequest, BatchCheckResponse, CheckActionRequest, CheckActionResponse, OpControlMessage,
     OpControlSubscribeRequest,
 };
-use aa_proxy::audit_jsonl::{ProxyAuditDecision, ProxyAuditEntry, RefusalRule};
+use aa_proxy::audit_jsonl::{ConnectionOrigin, ProxyAuditDecision, ProxyAuditEntry, RefusalRule};
 use aa_proxy::config::{CredentialAction, ProxyConfig};
 use aa_proxy::credentials::LaunchGrant;
 use aa_proxy::tls::CaStore;
@@ -167,6 +170,18 @@ async fn start_proxy_with(
     // parent pid. This test process stands in for `aasm run`, so its own connections are the
     // launch's. An ungoverned proxy has no tree and sets none.
     let launch_root = grant.as_ref().map(|_| std::process::id());
+    start_proxy_rooted(gateway, grant, label, ca_dir, fail_open, launch_root).await
+}
+
+/// [`start_proxy_with`] with the launch root named by the caller.
+async fn start_proxy_rooted(
+    gateway: &str,
+    grant: Option<LaunchGrant>,
+    label: Option<&str>,
+    ca_dir: &std::path::Path,
+    fail_open: bool,
+    launch_root: Option<u32>,
+) -> (SocketAddr, mpsc::Receiver<ProxyAuditEntry>) {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let ca = CaStore::load_or_create(ca_dir).await.unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -223,21 +238,79 @@ async fn connect_status(proxy: SocketAddr) -> String {
     line
 }
 
+/// The CONNECT as a shell script: opens its own `/dev/tcp` connection and prints the status line.
+fn connect_script(proxy: SocketAddr) -> String {
+    format!(
+        "exec 3<>/dev/tcp/127.0.0.1/{port}; printf 'CONNECT {HOST}:443 HTTP/1.1\\r\\nHost: {HOST}:443\\r\\n\\r\\n' >&3; head -n 1 <&3",
+        port = proxy.port()
+    )
+}
+
 /// The same CONNECT, opened by a **separate OS process** (`bash` with its own
 /// `/dev/tcp`) that holds no secret and no label: the stand-in for any other
 /// process of the same user that can reach the proxy's loopback port.
+///
+/// It is a child of *this* test process, so it is outside a launch tree only when the
+/// proxy's root is some other process (see [`LaunchRoot`]).
 async fn connect_status_from_another_process(proxy: SocketAddr) -> String {
-    let script = format!(
-        "exec 3<>/dev/tcp/127.0.0.1/{port}; printf 'CONNECT {HOST}:443 HTTP/1.1\\r\\nHost: {HOST}:443\\r\\n\\r\\n' >&3; head -n 1 <&3",
-        port = proxy.port()
-    );
     let out = tokio::process::Command::new("bash")
-        .args(["-c", &script])
+        .args(["-c", &connect_script(proxy)])
         .output()
         .await
         .expect("spawn a second process");
     assert_ne!(out.stdout.len(), 0, "the second process got no answer: {out:?}");
     String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// A stand-in for the governed launch's root (`aasm run`): a separate long-lived process
+/// that runs each script line in a forked subshell, so whatever the script spawns is a
+/// real descendant of it, and nothing the test process spawns itself is.
+///
+/// The root must outlive the proxy, whose parent-watch shuts it down when the root is gone.
+struct LaunchRoot {
+    child: tokio::process::Child,
+    stdin: tokio::process::ChildStdin,
+    stdout: BufReader<tokio::process::ChildStdout>,
+}
+
+impl LaunchRoot {
+    fn spawn() -> Self {
+        let mut child = tokio::process::Command::new("bash")
+            .args([
+                "-c",
+                r#"while IFS= read -r line; do ( eval "$line" ); echo __done__; done"#,
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("spawn the launch root");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        Self { child, stdin, stdout }
+    }
+
+    fn pid(&self) -> u32 {
+        self.child.id().expect("the launch root is running")
+    }
+
+    /// Run one shell line as a descendant of the root; return what it printed.
+    async fn run(&mut self, script: &str) -> String {
+        self.stdin.write_all(format!("{script}\n").as_bytes()).await.unwrap();
+        let mut printed = String::new();
+        loop {
+            let mut line = String::new();
+            let n = tokio::time::timeout(std::time::Duration::from_secs(10), self.stdout.read_line(&mut line))
+                .await
+                .expect("the launch root did not finish the script in 10 s")
+                .unwrap();
+            assert_ne!(n, 0, "the launch root exited: {printed:?}");
+            if line.trim_end() == "__done__" {
+                return printed;
+            }
+            printed.push_str(&line);
+        }
+    }
 }
 
 /// Each governed proxy sends its own registered triple and grant and nothing else:
@@ -309,31 +382,182 @@ async fn a_governed_proxy_refuses_an_allow_the_gateway_did_not_bind() {
     );
 }
 
-/// MEASURED: connection origin is NOT verified. A separate same-user OS process
-/// that reaches launch A's proxy is served, and the gateway is sent launch A's
-/// triple and grant for it, exactly as for A's own connection. It is attributed to
-/// the launch. What bounds the damage is only that it must reach the proxy; it
-/// needs no secret to do so.
+/// MEASURED: connection origin is checked as launch-process-tree membership. With a
+/// launch root that is a separate process, a descendant of it is served and attributed
+/// to the launch, while a second same-user process outside that tree, which needs no
+/// secret to reach the port, is refused before it can reach the gateway.
+///
+/// The root is not the test process: the outsider below is a child of the test process,
+/// and under a test-process root it would be inside the tree and the refusal could not
+/// be observed.
 #[tokio::test]
-async fn another_same_user_process_reaching_the_proxy_is_attributed_to_the_launch() {
+async fn a_same_user_process_outside_the_launch_tree_is_refused_and_never_reaches_the_gateway() {
     let dir = tempfile::tempdir().unwrap();
     let (gateway, seen) = spawn_gateway(DID_B).await;
-    let (proxy, _audit) = start_proxy(&gateway, Some(grant(DID_A, GRANT_A)), Some(LABEL_A), dir.path()).await;
+    let mut root = LaunchRoot::spawn();
+    let (proxy, mut audit) = start_proxy_rooted(
+        &gateway,
+        Some(grant(DID_A, GRANT_A)),
+        Some(LABEL_A),
+        dir.path(),
+        false,
+        Some(root.pid()),
+    )
+    .await;
 
-    let from_agent = connect_status(proxy).await;
+    let from_agent = root.run(&connect_script(proxy)).await;
     let from_other = connect_status_from_another_process(proxy).await;
-    assert!(from_agent.contains("200"), "{from_agent:?}");
     assert!(
-        from_other.contains("200"),
-        "measured: served with no secret: {from_other:?}"
+        from_agent.contains("200"),
+        "positive control: a descendant of the launch root is served: {from_agent:?}"
+    );
+    assert!(
+        from_other.contains("403") && from_other.contains("connection_origin_not_in_launch_tree"),
+        "a same-user process outside the tree is refused: {from_other:?}"
     );
     let claims = seen.lock().unwrap().clone();
-    assert_eq!(claims.len(), 2, "{claims:?}");
     assert_eq!(
-        claims[0], claims[1],
-        "the gateway cannot tell the agent's connection from the other process's"
+        claims,
+        vec![(DID_A.to_string(), GRANT_A.to_string(), String::new())],
+        "only the descendant's connection reached the gateway; the outsider was refused before any check"
     );
-    assert_eq!(claims[1], (DID_A.to_string(), GRANT_A.to_string(), String::new()));
+    let refusal = next_record(&mut audit).await;
+    assert_eq!(refusal.decision, ProxyAuditDecision::Blocked);
+    assert_eq!(refusal.refusal_rule, Some(RefusalRule::ConnectionOriginNotInLaunchTree));
+    assert!(refusal.agent_identity.is_none(), "a refusal claims no identity");
+}
+
+/// A descendant that was reparented (its parent exited, so its parent is `init` or
+/// `launchd`) is no longer in the tree and is refused. This is the documented false
+/// refusal; it is asserted so the behaviour is a decision rather than an accident.
+#[tokio::test]
+async fn a_reparented_descendant_of_the_launch_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let out_dir = tempfile::tempdir().unwrap();
+    let out_file = out_dir.path().join("status");
+    let (gateway, seen) = spawn_gateway(DID_B).await;
+    let mut root = LaunchRoot::spawn();
+    let (proxy, _audit) = start_proxy_rooted(
+        &gateway,
+        Some(grant(DID_A, GRANT_A)),
+        None,
+        dir.path(),
+        false,
+        Some(root.pid()),
+    )
+    .await;
+
+    // The backgrounded shell's parent (the subshell) exits at once, so after the sleep the
+    // process has been reparented away from the root before it opens its connection.
+    let script = format!(
+        "( bash -c 'sleep 1; {}' > {} & )",
+        connect_script(proxy).replace('\'', "'\\''"),
+        out_file.display()
+    );
+    root.run(&script).await;
+    let mut status = String::new();
+    for _ in 0..50 {
+        status = std::fs::read_to_string(&out_file).unwrap_or_default();
+        if !status.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    assert!(
+        status.contains("403"),
+        "a reparented descendant is refused (documented false refusal): {status:?}"
+    );
+    assert!(seen.lock().unwrap().is_empty(), "it never reached the gateway");
+}
+
+/// A raw tunnel to a local listener, to observe the audit record an allowed request leaves.
+async fn tunnel_via(proxy: SocketAddr, target: SocketAddr) -> String {
+    let mut stream = TcpStream::connect(proxy).await.unwrap();
+    let connect = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n");
+    stream.write_all(connect.as_bytes()).await.unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).await.unwrap();
+    line
+}
+
+/// The per-request stamp: a governed proxy's allowed record says what was checked for the
+/// connection it arrived on. An in-tree client is stamped `launch_process_tree` and the
+/// assurance stays `bound`.
+#[tokio::test]
+async fn an_allowed_record_is_stamped_with_the_origin_checked_for_its_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let (gateway, _seen) = spawn_gateway(DID_B).await;
+    let upstream = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let target = upstream.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let _ = upstream.accept().await;
+        }
+    });
+    let (proxy, mut audit) = start_proxy(&gateway, Some(grant(DID_A, GRANT_A)), None, dir.path()).await;
+
+    let status = tunnel_via(proxy, target).await;
+    assert!(status.contains("200"), "{status:?}");
+    let record = next_record(&mut audit).await;
+    assert_eq!(record.decision, ProxyAuditDecision::Allowed);
+    let identity = record
+        .agent_identity
+        .expect("a governed allowed record carries the identity");
+    assert_eq!(identity.assurance, "bound");
+    assert_eq!(identity.agent, DID_A);
+    assert_eq!(identity.origin, ConnectionOrigin::LaunchProcessTree);
+}
+
+/// An ungoverned proxy is unchanged: no tree, no check, any local process is served.
+#[tokio::test]
+async fn an_ungoverned_proxy_still_serves_any_local_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let (gateway, _seen) = spawn_gateway(DID_B).await;
+    let (standalone, _audit) = start_proxy(&gateway, None, None, dir.path()).await;
+    let from_other = connect_status_from_another_process(standalone).await;
+    assert!(from_other.contains("200"), "{from_other:?}");
+}
+
+/// A governed proxy with no launch root has no tree to check against, so it refuses to
+/// start rather than serving everyone.
+#[tokio::test]
+async fn a_governed_proxy_without_a_launch_root_refuses_to_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let (gateway, _seen) = spawn_gateway(DID_B).await;
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let ca = CaStore::load_or_create(dir.path()).await.unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let config = ProxyConfig {
+        bind_addr: addr,
+        ca_dir: dir.path().to_path_buf(),
+        cert_cache_capacity: 8,
+        llm_only: true,
+        mitm_hosts: vec![HOST.to_string()],
+        denied_hosts: Vec::new(),
+        network_allowlist: Vec::new(),
+        skip_upstream_tls_verify: true,
+        credential_action: CredentialAction::AlertOnly,
+        upstream_override: None,
+        gateway_endpoint: Some(gateway),
+        mcp_fail_open: false,
+        network_fail_open: false,
+        agent_id: None,
+        ready_file: None,
+        parent_pid: None,
+        allow_private_connect_targets: true,
+        trusted_config_path: None,
+    };
+    let (event_tx, _event_rx) = broadcast::channel::<PipelineEvent>(16);
+    let server = aa_proxy::proxy::ProxyServer::new_with_audit_sink(config, ca, event_tx, None)
+        .with_launch_grant(grant(DID_A, GRANT_A));
+    let err = server
+        .run()
+        .await
+        .expect_err("a governed proxy with no root must not start");
+    assert!(err.to_string().contains("launch tree"), "{err}");
 }
 
 /// A gateway whose `CheckAction` always errors: the case the fail-open knobs exist for.

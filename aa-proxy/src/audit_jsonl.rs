@@ -242,9 +242,9 @@ pub struct ProxyAuditEntry {
     ///
     /// Distinct from [`Self::agent_id`], which is the `AA_AGENT_ID` label: this is
     /// the DID the launch registered, which is what the gateway's own audit entry
-    /// for the same request carries. Derived, not echoed per request: a governed
-    /// proxy refuses any `Allow` the gateway did not bind, so a request it let
-    /// through was bound when it was checked. Absent when the proxy holds no
+    /// for the same request carries. The binding is derived, not echoed per request:
+    /// a governed proxy refuses any `Allow` the gateway did not bind, so a request it
+    /// let through was bound when it was checked. The `origin` inside is per request. Absent when the proxy holds no
     /// grant, has no gateway to bind it, or is configured to fail open (an
     /// unanswered check was bound to nothing), and on every non-allowed record.
     /// See [`BoundAgentIdentity`] for what binding does and does not prove.
