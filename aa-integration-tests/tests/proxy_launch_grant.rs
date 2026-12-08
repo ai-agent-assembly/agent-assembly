@@ -387,12 +387,12 @@ impl LaunchRoot {
 async fn connect_refusal_from_another_process(proxy: SocketAddr, host: &str) -> String {
     // Bounded on purpose: reading to EOF hangs forever if the proxy ever admits the
     // connection (an open tunnel never closes), which would hold the test and the heavy
-    // lane indefinitely. `read -t` ends the read after a few seconds of silence, and the
+    // lane indefinitely; a watchdog kills the `cat` after 5s, and the
     // outer deadline plus `kill_on_drop` backstop a stuck `bash`; either way the
     // assertion that follows fails with what was actually received.
     let script = connect_script(proxy, host).replace(
         "head -n 1 <&3",
-        "while IFS= read -r -t 5 l <&3; do printf '%s\\n' \"$l\"; done; [ -z \"$l\" ] || printf '%s' \"$l\"",
+        "cat <&3 & c=$!; (sleep 5; kill $c) >/dev/null 2>&1 & w=$!; wait $c 2>/dev/null; kill $w 2>/dev/null",
     );
     let child = tokio::process::Command::new("bash")
         .args(["-c", &script])
