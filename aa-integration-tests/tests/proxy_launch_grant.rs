@@ -380,14 +380,27 @@ impl LaunchRoot {
 }
 
 /// The CONNECT opened by a separate OS process (`bash` with its own `/dev/tcp`) that holds no
-/// grant, reading the whole response. Only for a connection the proxy refuses: a refusal closes the connection, so reading to EOF ends,
-/// and the refusal reason is in the body, not the status line. An allowed tunnel stays open.
+/// grant, reading the whole response. Only for a connection the proxy refuses: a refusal closes
+/// the connection, so the read ends at EOF, and the refusal reason is in the body, not the
+/// status line. An allowed tunnel stays open, so the read is bounded by a silence timeout
+/// instead of waiting for an EOF that never comes.
 async fn connect_refusal_from_another_process(proxy: SocketAddr, host: &str) -> String {
-    let script = connect_script(proxy, host).replace("head -n 1 <&3", "cat <&3");
-    let out = tokio::process::Command::new("bash")
+    // Bounded on purpose: reading to EOF hangs forever if the proxy ever admits the
+    // connection (an open tunnel never closes), which would hold the test and the heavy
+    // lane indefinitely. `read -t` ends the read after a few seconds of silence, and the
+    // outer deadline plus `kill_on_drop` backstop a stuck `bash`; either way the
+    // assertion that follows fails with what was actually received.
+    let script = connect_script(proxy, host).replace(
+        "head -n 1 <&3",
+        "while IFS= read -r -t 5 l <&3; do printf '%s\\n' \"$l\"; done; [ -z \"$l\" ] || printf '%s' \"$l\"",
+    );
+    let child = tokio::process::Command::new("bash")
         .args(["-c", &script])
-        .output()
+        .kill_on_drop(true)
+        .output();
+    let out = tokio::time::timeout(std::time::Duration::from_secs(20), child)
         .await
+        .expect("the second process did not finish within 20s")
         .expect("spawn a second process");
     assert_ne!(out.stdout.len(), 0, "the second process got no answer: {out:?}");
     String::from_utf8_lossy(&out.stdout).into_owned()
