@@ -1,0 +1,98 @@
+# ADR 0043: Tiered Privileged Verification and Transactional Host Mutation
+
+- Status: Proposed (founder authorized the redesign on 2026-12-09; this record needs independent review before it is Accepted)
+- Date: 2026-12-09
+- Ticket: AAASM-6499 (privileged QA automation). Related: AAASM-6493, AAASM-6497, AAASM-6498, AAASM-6500. Builds on ADR 0035; amends nothing in it.
+
+## Context
+
+The rc.8 J79 verification installed a host-wide Claude Code `managed-settings.json`
+on the shared development machine, then waited about nine hours for a manual
+step. During that time every new or resumed Claude Code session on the host ran
+under the test's managed policy. The operator typed an administrator password
+twice, the prompts were hidden by output capture, the four managed-key verdicts
+were hand-classified, and cleanup depended on a shell trap that cannot survive
+`SIGKILL`, a crash or a reboot.
+
+AASM is a governance product. Its own verification must show the same
+properties it sells: isolation, observability and recoverability.
+
+Existing capability (audited 2026-12-09):
+
+- Linux/arm64 guests under Apple Virtualization Framework exist
+  (`aa-isolation-macos-vm`, `aa-isolation-macos-vm-poc`, host-guest vsock
+  protocol). There is no macOS guest, IPSW or `VZMacOSVirtualMachine` code.
+- `AASM_CLAUDE_MANAGED_ROOT` redirects the managed file without root, and a
+  debug-only `AASM_TEST_ELEVATION_HELPER` replaces `sudo`. Neither exercises the
+  real root-owned path, ownership attestation or the real `sudo` handshake.
+- `AASM_STATE_DIR` and `HOME` relocate `~/.aasm` and `~/.aa`, but some tests
+  (aa-proxy `from_env_*mitm_hosts*`) do not set them and read live host state.
+- `qa-orchestrator` isolates a Codex QA run (clone at a pinned SHA, seatbelt
+  profile) but has no privileged capability by design.
+
+## Decision
+
+1. **Four verification tiers, each with a stated purpose.**
+   - T1 unprivileged unit and contract tests.
+   - T2 isolated integration tests: temporary `HOME`, `AASM_STATE_DIR`, sockets,
+     ports, CA dir and proxy config; no read of live host artifacts. A test that
+     reads the real home is a defect.
+   - T3 privileged end-to-end tests inside a disposable guest, using real root,
+     the real `sudo` path and real managed-settings location of that guest.
+   - T4 minimal real-host acceptance, only for behavior that needs native
+     authorization UI (for example the `--admin-auth gui` dialog). It runs from
+     a transactional script that is safe to interrupt (decision 4).
+2. **Privilege lives in the guest, never on the shared host.** The guest image
+   carries narrowly scoped test authority provisioned at image build time. The
+   host administrator password is never stored, transmitted, requested through
+   chat or embedded, and passwordless `sudo` is never granted on the shared host.
+   The guest is reset to a clean snapshot between runs. No paid infrastructure
+   is used without approval.
+3. **Evidence names its platform; unobserved is never PASS.**
+   - A Linux guest can give real root-boundary and real Claude Code evidence for
+     the platform-independent semantics of the managed-only keys. It does not
+     prove the macOS path `/Library/Application Support/ClaudeCode`.
+   - macOS managed-settings behavior needs a macOS ARM64 guest. Until one is
+     provisioned (new image, large download, disk budget, licensing review) the
+     macOS rows stay `NOT_VERIFIED`, never inferred from the Linux run, and T4
+     carries them.
+   - Each verdict is machine-derived from a result schema: exit codes, expected
+     refusal output, a positive control (the probe succeeds without the
+     setting), a negative control (the probe is refused with it) and a synthetic
+     marker that exists only if the override took effect. Missing observation is
+     `NOT_VERIFIED`, a skipped step is `SKIPPED`; neither collapses into PASS.
+   - Manual input is kept only when the criterion requires human observation or
+     native authentication.
+4. **Host-mutating operations are transactional.**
+   - A durable, fsynced journal is written before the first mutation. It records
+     the owner (pid, session, start time), the digest of any pre-existing target,
+     a backup of it, and the digest of what was written.
+   - Writes are atomic (write, fsync, rename).
+   - `aasm integrations recover` and an automatic check at the next invocation
+     restore from the journal. Recovery refuses when the target digest matches
+     neither the backup nor the written content (another owner changed it), and
+     reports instead of overwriting.
+   - Unrelated managed keys and resources owned by other sessions are never
+     removed. A shell trap is a convenience, not the guarantee.
+5. **Every long operation is bounded and observable.** Runtime start, socket
+   readiness, IPC, network, subprocess, test and cleanup steps each have a named
+   deadline and a `TIMED_OUT` outcome. Progress uses the states `RUNNING`,
+   `WAITING_FOR_USER`, `WAITING_FOR_RESOURCE`, `RETRYING`, `TIMED_OUT`, `FAILED`,
+   `ROLLING_BACK`, `COMPLETED`, shows stage and elapsed time, never fabricates a
+   percentage, writes prompts to the controlling terminal, and offers a versioned
+   JSON-lines form for non-interactive use (AAASM-6497).
+6. **Security guarantees are not relaxed to make tests easy.** Release builds
+   keep the elevation seam compiled out; test-only redirects stay `debug_assertions`
+   only. A simulated filesystem or mocked installer is accepted only where the
+   criterion does not depend on operating-system behavior.
+
+## Consequences
+
+- Ordinary regression and most privileged verification stop needing the founder.
+- A Linux guest harness is buildable now from existing parts. A macOS guest is a
+  separate, explicitly approved provisioning step; its blockers are recorded, not
+  hidden.
+- The recovery journal and `recover` command add product surface that needs its
+  own tests, including `SIGKILL` and reboot simulation.
+- Rows that depend on the macOS path keep an honest `NOT_VERIFIED` until T3-macOS
+  or T4 evidence exists.
