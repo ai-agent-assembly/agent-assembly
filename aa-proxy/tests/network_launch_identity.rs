@@ -262,6 +262,20 @@ async fn connect_status_from_another_process(proxy: SocketAddr) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// Like [`connect_status_from_another_process`], but reads the whole response. Only for a
+/// connection the proxy refuses: a refusal closes the connection, so reading to EOF ends,
+/// and the refusal reason is in the body, not the status line. An allowed tunnel stays open.
+async fn connect_refusal_from_another_process(proxy: SocketAddr) -> String {
+    let script = connect_script(proxy).replace("head -n 1 <&3", "cat <&3");
+    let out = tokio::process::Command::new("bash")
+        .args(["-c", &script])
+        .output()
+        .await
+        .expect("spawn a second process");
+    assert_ne!(out.stdout.len(), 0, "the second process got no answer: {out:?}");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
 /// A stand-in for the governed launch's root (`aasm run`): a separate long-lived process
 /// that runs each script line in a forked subshell, so whatever the script spawns is a
 /// real descendant of it, and nothing the test process spawns itself is.
@@ -406,7 +420,7 @@ async fn a_same_user_process_outside_the_launch_tree_is_refused_and_never_reache
     .await;
 
     let from_agent = root.run(&connect_script(proxy)).await;
-    let from_other = connect_status_from_another_process(proxy).await;
+    let from_other = connect_refusal_from_another_process(proxy).await;
     assert!(
         from_agent.contains("200"),
         "positive control: a descendant of the launch root is served: {from_agent:?}"

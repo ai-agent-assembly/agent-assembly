@@ -379,15 +379,17 @@ impl LaunchRoot {
     }
 }
 
-/// The same CONNECT, opened by a separate OS process (bash `/dev/tcp`) that holds
-/// no secret and no label. A child of the test process, so it is outside a launch tree
-/// whenever the proxy's root is some other process.
-async fn connect_status_from_another_process(proxy: SocketAddr, host: &str) -> String {
+/// The CONNECT opened by a separate OS process (`bash` with its own `/dev/tcp`) that holds no
+/// grant, reading the whole response. Only for a connection the proxy refuses: a refusal closes the connection, so reading to EOF ends,
+/// and the refusal reason is in the body, not the status line. An allowed tunnel stays open.
+async fn connect_refusal_from_another_process(proxy: SocketAddr, host: &str) -> String {
+    let script = connect_script(proxy, host).replace("head -n 1 <&3", "cat <&3");
     let out = tokio::process::Command::new("bash")
-        .args(["-c", &connect_script(proxy, host)])
+        .args(["-c", &script])
         .output()
         .await
         .expect("spawn a second process");
+    assert_ne!(out.stdout.len(), 0, "the second process got no answer: {out:?}");
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -622,7 +624,7 @@ async fn a_same_user_process_outside_the_launch_tree_is_refused_and_cannot_use_t
     )
     .await;
 
-    let status = connect_status_from_another_process(proxy, HOST).await;
+    let status = connect_refusal_from_another_process(proxy, HOST).await;
     assert!(
         status.contains("403") && status.contains("connection_origin_not_in_launch_tree"),
         "a second process outside the launch tree is refused: {status:?}"
