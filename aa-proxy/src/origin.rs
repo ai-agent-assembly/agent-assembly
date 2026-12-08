@@ -8,7 +8,7 @@
 //! same-user process that could reach the loopback port was served and attributed to
 //! the launch.
 //!
-//! [`OriginVerifier::check`] closes that gap, at accept time, for one fact only:
+//! `OriginVerifier::check` closes that gap, at accept time, for one fact only:
 //!
 //! > a process of the launch's process tree, owned by the proxy's own user, holds the
 //! > **client end** of this TCP connection.
@@ -134,7 +134,7 @@ impl OriginRefusal {
     }
 }
 
-/// A connection that passed the check. Only [`OriginVerifier::check`] makes one.
+/// A connection that passed the check. Only `OriginVerifier::check` makes one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VerifiedOrigin {
     holder: u32,
