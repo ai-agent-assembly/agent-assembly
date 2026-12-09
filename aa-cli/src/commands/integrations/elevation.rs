@@ -1066,6 +1066,11 @@ impl Elevator {
         match kind {
             wire::ElevationKind::InstallFile => self.install_verified(request, purpose, &paths),
             _ => {
+                if matches!(self.mode, Mode::Remove | Mode::Recover) {
+                    if let Some(refusal) = Self::refuse_foreign_delete(&paths) {
+                        return refusal;
+                    }
+                }
                 if matches!(self.mode, Mode::Remove | Mode::Recover)
                     && !self.assume_yes
                     && !confirm_on_tty(
@@ -1083,6 +1088,32 @@ impl Elevator {
         }
     }
 
+    /// A removal or recovery only ever deletes a managed-settings file that is,
+    /// right now, byte for byte one of this build's documents in a root-owned
+    /// regular file nobody else can write (no symlink followed). The runtime's
+    /// request and the recovery record behind it are same-user inputs, so they
+    /// are treated as hints: an organisation's or MDM's file, or anything
+    /// edited since, is refused and left. An already-absent target is not a
+    /// delete at all and passes.
+    fn refuse_foreign_delete(paths: &Paths) -> Option<ElevationOutcome> {
+        let target = Path::new(&paths.target);
+        if installed_managed_profile(target, owner_for(&paths.sudo)).is_some() {
+            return None;
+        }
+        if matches!(
+            std::fs::symlink_metadata(target),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound
+        ) {
+            return None;
+        }
+        Some(ElevationOutcome::Cancelled(format!(
+            "refusing to delete {}: it is not, byte for byte, one of the documents this aasm build writes, or it \
+             is not a root-owned regular file that nobody else can write, so it is not provably Agent Assembly's; \
+             it was left alone",
+            paths.target
+        )))
+    }
+
     /// Verify the staged bytes, get the operator's say on them, and hand exactly
     /// those bytes — held in memory, the path never consulted again — to root.
     fn install_verified(
@@ -1096,6 +1127,19 @@ impl Elevator {
             Ok(body) => body,
             Err(e) => return O::Cancelled(format!("refusing to install an unverified staged file: {e}")),
         };
+        // A recovery's record and backup are unauthenticated, so it may only
+        // replace a file that is provably this build's own document.
+        if purpose == wire::ElevationPurpose::RestoreBackup
+            && self.mode == Mode::Recover
+            && installed_managed_profile(Path::new(&paths.target), owner_for(&paths.sudo)).is_none()
+        {
+            return O::Cancelled(format!(
+                "refusing to replace {}: the file there is not, byte for byte, one of the documents this aasm \
+                 build writes (or is not a root-owned regular file nobody else can write), so it is not provably \
+                 Agent Assembly's; it was left alone",
+                paths.target
+            ));
+        }
         if purpose == wire::ElevationPurpose::RestoreBackup
             && self.mode == Mode::Remove
             && known_managed_document(&body).is_none()
@@ -1289,7 +1333,7 @@ impl Elevator {
             wire::ElevationPurpose::RestoreBackup => {
                 if confirm_on_tty(
                     &format!(
-                        "Agent Assembly needs to restore the previous {profile} managed-settings document (sha256:{digest}) over {target}. Continue?"
+                        "Agent Assembly needs to put its {profile} managed-settings document (sha256:{digest}) over {target}, replacing the file there now. It is a document this build writes; that it is what was there before is not verified. Continue?"
                     ),
                     self.deadline,
                 ) {
@@ -2997,6 +3041,30 @@ esac
             installed_managed_profile(&target, Some(own_uid().wrapping_add(1))),
             None
         );
+    }
+
+    #[test]
+    fn a_removal_or_recovery_never_deletes_a_file_that_is_not_this_builds_own_document() {
+        let paths_for = |target: &Path| Paths::new("/nonexistent/stub-sudo", &target.display().to_string());
+
+        // An organisation's file: refused and left, whatever the request said.
+        let (dir, foreign) = installed_file(r#"{"allowManagedHooksOnly":true,"org":"mdm"}"#, 0o644);
+        let refusal = Elevator::refuse_foreign_delete(&paths_for(&foreign)).expect("refused");
+        assert!(matches!(refusal, ElevationOutcome::Cancelled(_)), "{refusal:?}");
+        assert!(foreign.exists());
+
+        // This build's own document: the delete may proceed.
+        let (_own_dir, own) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        assert!(Elevator::refuse_foreign_delete(&paths_for(&own)).is_none());
+
+        // Already absent: nothing to delete, so not a refusal.
+        assert!(Elevator::refuse_foreign_delete(&paths_for(&dir.path().join("absent.json"))).is_none());
+
+        // A symlink to this build's document is not trusted.
+        let (link_dir, real) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        let link = link_dir.path().join("link.json");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        assert!(Elevator::refuse_foreign_delete(&paths_for(&link)).is_some());
     }
 
     #[test]
