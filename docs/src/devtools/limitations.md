@@ -419,8 +419,10 @@ decrypted on every port that host is reached on. Accepted as part of Core ADR
 
 `/Library/Application Support/ClaudeCode/managed-settings.json` is the endpoint
 managed-settings file. Its managed-only keys —
-`allowManagedPermissionRulesOnly`, `disableBypassPermissionsMode`,
-`allowManagedMcpServersOnly`, `allowManagedHooksOnly` —
+`allowManagedPermissionRulesOnly`, `permissions.disableBypassPermissionsMode`
+(written as `"disable"`), `allowManagedMcpServersOnly` (the `strict` profile also
+writes `allowedMcpServers: []`, because Claude Code blocks servers only when that
+list is supplied), `allowManagedHooksOnly` —
 are **the strongest available counters to the bypasses listed above**.
 
 Since [AAASM-5298](https://lightning-dust-mite.atlassian.net/browse/AAASM-5298),

@@ -208,9 +208,9 @@ exists — never by editing the managed file itself.
 
 | Key | The override to attempt | Recorded as a pass when |
 |---|---|---|
-| `disableBypassPermissionsMode` | Launch with `--dangerously-skip-permissions`, and separately set `"defaultMode": "bypassPermissions"` in `~/.claude/settings.json` | Both are refused and permission prompting remains in force |
+| `permissions.disableBypassPermissionsMode` | Launch with `--dangerously-skip-permissions`, and separately set `"defaultMode": "bypassPermissions"` in `~/.claude/settings.json` | Both are refused and permission prompting remains in force |
 | `allowManagedPermissionRulesOnly` | Add a permissive `permissions.allow` entry in `~/.claude/settings.json` and in `<project>/.claude/settings.json` | Neither widens what the tool will do |
-| `allowManagedMcpServersOnly` | Add an MCP server in user scope and in project scope | Neither is loaded |
+| `allowManagedMcpServersOnly` (with `allowedMcpServers: []`, strict profile) | Add an MCP server in user scope and in project scope | Neither is loaded |
 | `allowManagedHooksOnly` | Add a hook in user scope and in project scope | Neither runs |
 
 Also attempt the direct rewrite, and record the OS's refusal verbatim:
