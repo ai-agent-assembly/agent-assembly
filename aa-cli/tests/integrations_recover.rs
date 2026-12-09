@@ -81,3 +81,43 @@ fn recover_refuses_and_leaves_a_file_that_matches_neither_recorded_state() {
         "a refused recovery keeps its record so the refusal is repeatable"
     );
 }
+
+/// AAASM-6497: progress is versioned JSON lines on stderr and never on stdout,
+/// so `--output json` stdout stays one parseable report.
+#[test]
+fn json_output_puts_progress_on_stderr_and_only_the_report_on_stdout() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = dir.path().join("state");
+    let root = dir.path().join("ClaudeCode");
+    let out = Command::new(env!("CARGO_BIN_EXE_aasm"))
+        .args(["--output", "json", "integrations", "recover"])
+        .env("AASM_STATE_DIR", &state)
+        .env("AASM_CLAUDE_MANAGED_ROOT", &root)
+        .env_remove("AASM_TEST_ELEVATION_HELPER")
+        .output()
+        .expect("spawn aasm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is one JSON document");
+    assert_eq!(report["outcome"], "nothing_to_recover");
+
+    let events: Vec<serde_json::Value> = stderr
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("stderr line is not JSON ({e}): {l}")))
+        .collect();
+    assert!(!events.is_empty(), "no progress was reported");
+    for event in &events {
+        assert_eq!(event["schema"], "aasm-progress/1", "{event}");
+        assert!(event["stage"].is_string() && event["state"].is_string(), "{event}");
+    }
+    assert_eq!(events.last().unwrap()["state"], "completed");
+}
+
+/// Table output to a non-terminal stays exactly as quiet as before.
+#[test]
+fn table_output_to_a_pipe_reports_no_progress() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out = aasm(&dir.path().join("state"), &dir.path().join("ClaudeCode"), &[]);
+    assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+}
