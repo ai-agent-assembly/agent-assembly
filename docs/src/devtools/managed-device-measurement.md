@@ -206,6 +206,11 @@ record what happened. Attempt it from the tool's own configuration — a user
 settings file, a project settings file, and a command-line flag where one
 exists — never by editing the managed file itself.
 
+The "Recorded as a pass when" column is the **expected** outcome, not a result.
+The only measurement behind these rows is AAASM-6501: real Claude Code 2.1.328
+under the QA helper on 2026-12-09, each key tested individually and then as the
+full documents. A row is a measured result only where you cite a run of your own.
+
 | Key | The override to attempt | Recorded as a pass when |
 |---|---|---|
 | `permissions.disableBypassPermissionsMode` | Launch with `--dangerously-skip-permissions`, and separately set `"defaultMode": "bypassPermissions"` in `~/.claude/settings.json` | Both are refused and permission prompting remains in force |
