@@ -89,7 +89,14 @@ Existing capability (audited 2026-12-09):
    `ROLLING_BACK`, `COMPLETED`, shows stage and elapsed time, never fabricates a
    percentage, writes prompts to the controlling terminal, and offers a versioned
    JSON-lines form for non-interactive use (AAASM-6497).
-6. **Security guarantees are not relaxed to make tests easy.** Release builds
+6. **Native GUI authorization is accepted once per implementation, not per commit.**
+   J79 Run A (functional governance, helper-assisted, fully automated) is separate
+   from Run B (`--admin-auth gui`, a real native dialog observed once). The Run B
+   record is bound to the git blob hashes of the files that implement the GUI path;
+   later commits that leave those files byte-identical reuse it, and a change to any
+   of them invalidates it. Helper-based runs are never recorded as native
+   authorization evidence. No GUI automation framework is built for Run B.
+7. **Security guarantees are not relaxed to make tests easy.** Release builds
    keep the elevation seam compiled out; test-only redirects stay `debug_assertions`
    only. A simulated filesystem or mocked installer is accepted only where the
    criterion does not depend on operating-system behavior.
