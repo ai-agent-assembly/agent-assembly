@@ -769,7 +769,7 @@ impl ManagedSettingsInstaller {
             path: path.display().to_string(),
             detail: e.to_string(),
         })?;
-        std::fs::write(&path, body).map_err(|e| io_error(&path, &e))
+        write_atomic(&path, body.as_bytes())
     }
 
     /// Read what is currently at the managed path, if anything.
@@ -935,7 +935,7 @@ impl ManagedSettingsInstaller {
         let backup = match self.current()? {
             Some(prior) => {
                 let path = self.backup_path();
-                std::fs::write(&path, &prior).map_err(|e| io_error(&path, &e))?;
+                write_atomic(&path, prior.as_bytes())?;
                 Some(path)
             }
             None => {
@@ -950,7 +950,7 @@ impl ManagedSettingsInstaller {
         };
 
         let staged = self.staged_path();
-        std::fs::write(&staged, &disclosure.proposed).map_err(|e| io_error(&staged, &e))?;
+        write_atomic(&staged, disclosure.proposed.as_bytes())?;
         set_mode(&staged, 0o644)?;
 
         if let Err(refused) = self
@@ -965,7 +965,7 @@ impl ManagedSettingsInstaller {
             let _ = std::fs::remove_file(&staged);
             match prior_backup_bytes {
                 Some(bytes) => {
-                    let _ = std::fs::write(self.backup_path(), bytes);
+                    let _ = write_atomic(&self.backup_path(), &bytes);
                 }
                 None => {
                     let _ = std::fs::remove_file(self.backup_path());
@@ -1118,7 +1118,7 @@ impl ManagedSettingsInstaller {
                     self.authority.availability().require(&self.target)?;
                     let staged = self.staged_path();
                     self.ensure_work_dir()?;
-                    std::fs::write(&staged, &prior).map_err(|e| io_error(&staged, &e))?;
+                    write_atomic(&staged, prior.as_bytes())?;
                     set_mode(&staged, 0o644)?;
                     let placed =
                         self.authority
@@ -1326,6 +1326,43 @@ fn line_diff(current: &str, proposed: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Write `body` to `path` so that no reader, and no crash, ever sees a partial
+/// file: a sibling temporary is written and fsynced, then renamed over `path`,
+/// then the directory is fsynced so the rename itself survives power loss.
+///
+/// The temporary lives beside `path` because `rename` is atomic only within one
+/// filesystem. On any failure it is removed, so a failed write leaves `path`
+/// exactly as it was and no `.tmp` litter.
+fn write_atomic(path: &Path, body: &[u8]) -> Result<(), ManagedSettingsError> {
+    use std::io::Write as _;
+    let parent = path.parent().unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = parent.join(format!(".{name}.tmp.{}", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp)?;
+        file.write_all(body)?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io_error(path, &e));
+    }
+    // Best effort: some filesystems cannot fsync a directory, and the rename has
+    // already happened by here.
+    if let Ok(dir) = std::fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
 }
 
 /// Who owns `path`, when the platform reports owners.
@@ -1557,6 +1594,33 @@ mod tests {
 
     fn document() -> String {
         managed_settings_document(ProtectionProfile::Recommended).expect("document")
+    }
+
+    #[test]
+    fn an_atomic_write_replaces_whole_or_not_at_all_and_leaves_no_temporary() {
+        let host = Host::new();
+        let path = host.work.join("record.json");
+        write_atomic(&path, b"first").expect("first write");
+        write_atomic(&path, b"second").expect("replace");
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+
+        // A destination that cannot be replaced (a directory) fails, keeps what
+        // was there, and removes its temporary.
+        let blocked = host.work.join("blocked");
+        std::fs::create_dir(&blocked).expect("dir");
+        write_atomic(&blocked, b"x").expect_err("a directory cannot be replaced by a file");
+        assert!(blocked.is_dir());
+
+        let mut names: Vec<_> = std::fs::read_dir(&host.work)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["blocked", "record.json"],
+            "no partial or temporary file may remain"
+        );
     }
 
     #[test]
