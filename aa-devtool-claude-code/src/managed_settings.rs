@@ -134,8 +134,6 @@ const BACKUP_FILE: &str = "managed-settings.backup.json";
 const RECORD_FILE: &str = "managed-settings.install.json";
 /// The file name of the intent record, inside Agent Assembly's own state.
 const INTENT_FILE: &str = "managed-settings.intent.json";
-/// The file whose exclusive `flock` serializes install, removal and recovery.
-const LOCK_FILE: &str = "managed-settings.lock";
 
 /// Why a privileged managed-settings operation could not complete.
 ///
@@ -852,11 +850,11 @@ enum OwnerProbe {
     Unreadable,
 }
 
-/// Holds the exclusive `flock` on [`LOCK_FILE`]; released when dropped, which
-/// the kernel also does when the holding process dies.
+/// Holds the exclusive `flock` on the work directory; released when dropped,
+/// which the kernel also does when the holding process dies.
 #[derive(Debug)]
 struct OperationLock {
-    _file: std::fs::File,
+    _dir: std::fs::File,
 }
 
 impl ManagedSettingsInstaller {
@@ -927,45 +925,42 @@ impl ManagedSettingsInstaller {
     #[inline(always)]
     fn crash_point(&self, _step: &'static str) {}
 
-    fn lock_path(&self) -> PathBuf {
-        self.work_dir.join(LOCK_FILE)
-    }
-
     /// Take the exclusive operation lock, or refuse.
     ///
     /// The intent record is unauthenticated and a pid check can fail open, so
     /// whether another install, removal or recovery is in flight is decided by
-    /// a kernel lock instead: it is held for the whole operation and released
-    /// by the kernel if the holder dies. `create_dir` is true only for an
-    /// install; every other operation on a host with no state directory has
-    /// nothing in flight and returns `None` without creating one.
+    /// a kernel lock instead: an exclusive `flock` on the work directory
+    /// itself, held for the whole operation and released by the kernel if the
+    /// holder dies. Locking the directory rather than a file inside it keeps
+    /// the state directory free of a permanent extra file that every "nothing
+    /// left behind" check would have to know about. `create_dir` is true only
+    /// for an install; every other operation on a host with no state directory
+    /// has nothing in flight and returns `None` without creating one.
     fn lock_operations(&self, create_dir: bool) -> Result<Option<OperationLock>, ManagedSettingsError> {
         if create_dir {
             self.ensure_work_dir()?;
         } else if !self.work_dir.exists() {
             return Ok(None);
         }
-        let path = self.lock_path();
         let refuse = |detail: String| ManagedSettingsError::RecoveryRefused {
             path: self.target.display().to_string(),
             detail,
         };
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(|e| refuse(format!("cannot open the operation lock {}: {e}", path.display())))?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(OperationLock { _file: file })),
-            Err(std::fs::TryLockError::WouldBlock) => Err(refuse(format!(
-                "another aasm process holds the operation lock {}; wait for it to finish",
-                path.display()
+        let dir = std::fs::File::open(&self.work_dir).map_err(|e| {
+            refuse(format!(
+                "cannot open the state directory {} to lock it: {e}",
+                self.work_dir.display()
+            ))
+        })?;
+        match try_flock_exclusive(&dir) {
+            Ok(true) => Ok(Some(OperationLock { _dir: dir })),
+            Ok(false) => Err(refuse(format!(
+                "another aasm process holds the operation lock on {}; wait for it to finish",
+                self.work_dir.display()
             ))),
-            Err(std::fs::TryLockError::Error(e)) => Err(refuse(format!(
-                "cannot take the operation lock {}: {e}; nothing was changed",
-                path.display()
+            Err(e) => Err(refuse(format!(
+                "cannot take the operation lock on {}: {e}; nothing was changed",
+                self.work_dir.display()
             ))),
         }
     }
@@ -1975,6 +1970,31 @@ fn probe_process(pid: u32) -> OwnerProbe {
     }
 }
 
+/// Try for an exclusive, non-blocking `flock` on `file`: `Ok(false)` when
+/// another open file description holds it.
+#[cfg(unix)]
+fn try_flock_exclusive(file: &std::fs::File) -> std::io::Result<bool> {
+    use std::os::unix::io::AsRawFd as _;
+    // SAFETY: `flock` takes a descriptor owned by `file`, which outlives the call.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(true);
+    }
+    let error = std::io::Error::last_os_error();
+    if error.kind() == std::io::ErrorKind::WouldBlock {
+        Ok(false)
+    } else {
+        Err(error)
+    }
+}
+
+#[cfg(not(unix))]
+fn try_flock_exclusive(_file: &std::fs::File) -> std::io::Result<bool> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "no advisory file locking on this platform",
+    ))
+}
+
 /// Read `path` only if it is a regular file, opened without following a symlink,
 /// owned by `owner_uid` and not writable by anyone else. `None` for every other
 /// case, including absence.
@@ -2298,7 +2318,6 @@ mod tests {
         let mut names: Vec<_> = std::fs::read_dir(&host.work)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|name| name != LOCK_FILE)
             .collect();
         names.sort();
         assert_eq!(
@@ -3074,14 +3093,8 @@ mod tests {
 
         // A held lock refuses regardless of what the record says.
         intent_for(None);
-        let held = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(host.work.join(LOCK_FILE))
-            .unwrap();
-        held.lock().unwrap();
+        let held = std::fs::File::open(&host.work).unwrap();
+        assert!(try_flock_exclusive(&held).unwrap());
         let err = readable.recover().expect_err("lock held elsewhere");
         assert!(err.to_string().contains("operation lock"), "{err}");
         assert!(host.work.join(INTENT_FILE).exists());
