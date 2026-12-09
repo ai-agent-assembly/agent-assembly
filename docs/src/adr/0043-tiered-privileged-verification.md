@@ -1,6 +1,6 @@
 # ADR 0043: Tiered Privileged Verification and Transactional Host Mutation
 
-- Status: Proposed (founder authorized the redesign on 2026-12-09; this record needs independent review before it is Accepted)
+- Status: Proposed (founder authorized the redesign and simplified it on 2026-12-09; this record needs independent review before it is Accepted)
 - Date: 2026-12-09
 - Ticket: AAASM-6499 (privileged QA automation). Related: AAASM-6493, AAASM-6497, AAASM-6498, AAASM-6500. Builds on ADR 0035; amends nothing in it.
 
@@ -42,13 +42,21 @@ Existing capability (audited 2026-12-09):
    - T4 minimal real-host acceptance, only for behavior that needs native
      authorization UI (for example the `--admin-auth gui` dialog). It runs from
      a transactional script that is safe to interrupt (decision 4).
-2. **Privilege lives in the guest, never on the shared host.** The guest image
-   carries narrowly scoped test authority provisioned at image build time. The
-   host administrator password is never stored, transmitted, requested through
-   chat or embedded, and passwordless `sudo` is never granted on the shared host.
-   The guest is reset to a clean snapshot between runs. No paid infrastructure
-   is used without approval.
-3. **Evidence names its platform; unobserved is never PASS.**
+2. **Simplest privileged path first; a guest is optional.** Founder directive
+   2026-12-09: no dedicated macOS VM is required, and no new QA framework. Routine
+   privileged verification on the development host uses one minimal root-owned QA
+   helper installed once by the owner (`qa-orchestrator/qa-helper`): fixed target
+   path, allowlisted JSON keys, sha-pinned `sudoers` drop-in with `NOPASSWD`,
+   `NOSETENV` and three fixed commands, a journal written before the mutation, a
+   900 s maximum lease enforced by a 60 s launchd reaper (so a killed driver cannot
+   leave the file installed), and an audit log. It never overwrites a managed file
+   it did not create and removes only on a digest match. The host administrator
+   password is never stored or transmitted and no unrestricted root access is
+   granted. A disposable guest is used only where it is already operational at low
+   cost. The helper replaces the product's `sudo` prompt, so runs that use it are
+   test automation, never evidence of the product's native authorization path;
+   that path keeps its real-`sudo` run and the T4 acceptance.
+3. **Evidence names its platform and mechanism; unobserved is never PASS.**
    - A Linux guest can give real root-boundary and real Claude Code evidence for
      the platform-independent semantics of the managed-only keys. It does not
      prove the macOS path `/Library/Application Support/ClaudeCode`.
