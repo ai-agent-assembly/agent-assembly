@@ -1314,7 +1314,11 @@ impl Elevator {
         }
         asking.emit();
         match run_until(&auth_argv(&paths.sudo, &paths.target, verb), None, self.deadline) {
-            Ok(ran) if ran.timed_out => Some(self.timed_out("authorization")),
+            Ok(ran) if ran.timed_out => {
+                // A killed `sudo -v` may already have written its timestamp.
+                self.authenticated_with = Some(paths.sudo.clone());
+                Some(self.timed_out("authorization"))
+            }
             Ok(ran) if ran.success => {
                 progress::event("authorization", OperationState::Completed).emit();
                 self.authenticated_with = Some(paths.sudo.clone());
@@ -1466,7 +1470,8 @@ impl Elevator {
             .next_action("re-run the command and answer the prompt sooner")
             .emit();
         ElevationOutcome::Cancelled(format!(
-            "{doing} did not finish within the authorization budget ({}s) and sudo was stopped; nothing further was changed",
+            "{doing} did not finish within the authorization budget ({}s) and sudo was stopped; the runtime has \
+             stopped waiting; nothing further was changed",
             self.budget.as_secs()
         ))
     }
