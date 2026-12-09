@@ -89,8 +89,10 @@ pub const MANAGED_SETTINGS_PATH: &str = "/Library/Application Support/ClaudeCode
 ///
 /// An entry with a `.` names a key nested under a top-level object: Claude Code
 /// documents `disableBypassPermissionsMode` under `permissions`, as the string
-/// `"disable"`. A top-level boolean of that name is not a documented key and was
-/// measured not to block `--permission-mode bypassPermissions` (AAASM-6501).
+/// `"disable"`. A top-level boolean of that name is not a documented key; with
+/// real Claude Code 2.1.328 under the QA helper on 2026-12-09 it did not block
+/// `--permission-mode bypassPermissions`, tested as a single key and then in the
+/// full documents (AAASM-6501).
 pub const MANAGED_ONLY_KEYS: [&str; 4] = [
     "allowManagedHooksOnly",
     "allowManagedMcpServersOnly",
@@ -100,7 +102,9 @@ pub const MANAGED_ONLY_KEYS: [&str; 4] = [
 
 /// Top-level keys this integration is willing to write to the managed surface.
 ///
-/// An allowlist rather than a denylist: the file is root-owned and
+/// A key allowlist rather than a denylist (the values of the keys that carry
+/// permissions or MCP servers are additionally pinned by
+/// [`validate_managed_document`]): the file is root-owned and
 /// world-readable, and a key this build does not understand is a key this build
 /// cannot promise is safe to put there.
 const WRITABLE_KEYS: [&str; 8] = [
@@ -130,6 +134,8 @@ const BACKUP_FILE: &str = "managed-settings.backup.json";
 const RECORD_FILE: &str = "managed-settings.install.json";
 /// The file name of the intent record, inside Agent Assembly's own state.
 const INTENT_FILE: &str = "managed-settings.intent.json";
+/// The file whose exclusive `flock` serializes install, removal and recovery.
+const LOCK_FILE: &str = "managed-settings.lock";
 
 /// Why a privileged managed-settings operation could not complete.
 ///
@@ -828,6 +834,29 @@ pub struct ManagedSettingsInstaller {
     /// Test seam: panic (simulating a crash with no cleanup) at this named step.
     #[cfg(test)]
     crash_at: Option<&'static str>,
+    /// Test seam: stands in for `ps` when asking whether an operation's owner
+    /// is still running.
+    #[cfg(test)]
+    owner_probe: Option<fn(u32) -> OwnerProbe>,
+}
+
+/// What asking the system about another process' liveness came back with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OwnerProbe {
+    /// The process exists and started at this time (`ps` `lstart`).
+    Running(String),
+    /// `ps` ran and reports no such process.
+    NotRunning,
+    /// `ps` could not be run or gave an answer that is neither of the above. An
+    /// unreadable answer is never evidence the owner is gone.
+    Unreadable,
+}
+
+/// Holds the exclusive `flock` on [`LOCK_FILE`]; released when dropped, which
+/// the kernel also does when the holding process dies.
+#[derive(Debug)]
+struct OperationLock {
+    _file: std::fs::File,
 }
 
 impl ManagedSettingsInstaller {
@@ -845,6 +874,8 @@ impl ManagedSettingsInstaller {
             expected_owner_uid: 0,
             #[cfg(test)]
             crash_at: None,
+            #[cfg(test)]
+            owner_probe: None,
         }
     }
 
@@ -895,6 +926,74 @@ impl ManagedSettingsInstaller {
     #[cfg(not(test))]
     #[inline(always)]
     fn crash_point(&self, _step: &'static str) {}
+
+    fn lock_path(&self) -> PathBuf {
+        self.work_dir.join(LOCK_FILE)
+    }
+
+    /// Take the exclusive operation lock, or refuse.
+    ///
+    /// The intent record is unauthenticated and a pid check can fail open, so
+    /// whether another install, removal or recovery is in flight is decided by
+    /// a kernel lock instead: it is held for the whole operation and released
+    /// by the kernel if the holder dies. `create_dir` is true only for an
+    /// install; every other operation on a host with no state directory has
+    /// nothing in flight and returns `None` without creating one.
+    fn lock_operations(&self, create_dir: bool) -> Result<Option<OperationLock>, ManagedSettingsError> {
+        if create_dir {
+            self.ensure_work_dir()?;
+        } else if !self.work_dir.exists() {
+            return Ok(None);
+        }
+        let path = self.lock_path();
+        let refuse = |detail: String| ManagedSettingsError::RecoveryRefused {
+            path: self.target.display().to_string(),
+            detail,
+        };
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| refuse(format!("cannot open the operation lock {}: {e}", path.display())))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(OperationLock { _file: file })),
+            Err(std::fs::TryLockError::WouldBlock) => Err(refuse(format!(
+                "another aasm process holds the operation lock {}; wait for it to finish",
+                path.display()
+            ))),
+            Err(std::fs::TryLockError::Error(e)) => Err(refuse(format!(
+                "cannot take the operation lock {}: {e}; nothing was changed",
+                path.display()
+            ))),
+        }
+    }
+
+    fn probe_owner(&self, pid: u32) -> OwnerProbe {
+        #[cfg(test)]
+        if let Some(probe) = self.owner_probe {
+            return probe(pid);
+        }
+        probe_process(pid)
+    }
+
+    /// Whether the managed file now on disk is, byte for byte, one of the two
+    /// documents this build writes, a regular file (no symlink followed) owned
+    /// by the expected principal that nobody else can write.
+    ///
+    /// The intent record and backup live in a directory the invoking user can
+    /// write, so they are hints about what to do, never authority to delete or
+    /// overwrite a file. A privileged delete or restore is only ever applied to
+    /// a document that is provably this build's own.
+    fn on_disk_is_own_document(&self) -> bool {
+        let Some(raw) = read_regular_no_follow(&self.target, self.expected_owner_uid) else {
+            return false;
+        };
+        [ProtectionProfile::Recommended, ProtectionProfile::Strict]
+            .into_iter()
+            .any(|profile| managed_settings_document(profile).is_ok_and(|doc| doc == raw))
+    }
 
     fn read_intent(&self) -> Result<Option<IntentRecord>, ManagedSettingsError> {
         let path = self.intent_path();
@@ -1077,6 +1176,11 @@ impl ManagedSettingsInstaller {
     /// success: an error here means nothing was installed, or what was installed
     /// was rolled back.
     pub fn install(&self, disclosure: &ConsentDisclosure) -> Result<ManagedInstallOutcome, ManagedSettingsError> {
+        let _lock = self.lock_operations(true)?;
+        self.install_locked(disclosure)
+    }
+
+    fn install_locked(&self, disclosure: &ConsentDisclosure) -> Result<ManagedInstallOutcome, ManagedSettingsError> {
         if disclosure.target != self.target {
             return Err(ManagedSettingsError::ConsentStale {
                 detail: format!(
@@ -1169,12 +1273,24 @@ impl ManagedSettingsInstaller {
             .authority
             .install_file_for(&self.target, &staged, ElevationPurpose::PlaceReviewed)
         {
+            // An error from the authority is not proof that nothing was placed:
+            // a killed `sudo` or `osascript` can still finish the privileged
+            // step. Look at the target before cleaning up. Only when it still
+            // holds exactly what it held before is "nothing was placed" a fact;
+            // otherwise the intent, the backup and the bookkeeping stay, so
+            // `recover` reconciles the host from what is actually there.
+            let _ = std::fs::remove_file(&staged);
+            let unchanged = self
+                .current()
+                .is_ok_and(|now| now.as_deref().map(sha256_hex) == pre.as_deref().map(sha256_hex));
+            if !unchanged {
+                return Err(refused);
+            }
             // Nothing was placed, so nothing this attempt created may outlive
-            // it: the staged copy and the backup taken moments ago. Leaving
-            // them behind on a denied or cancelled prompt made every refused
+            // it: the backup taken moments ago. Leaving
+            // it behind on a denied or cancelled prompt made every refused
             // install litter the state directory with a copy of the document.
             // A backup an earlier install recorded is put back byte for byte.
-            let _ = std::fs::remove_file(&staged);
             match prior_backup_bytes {
                 Some(bytes) => {
                     let _ = write_atomic(&self.backup_path(), &bytes);
@@ -1308,6 +1424,7 @@ impl ManagedSettingsInstaller {
     /// installed, because an attestation about a file this integration did not
     /// install would attribute someone else's policy to Agent Assembly.
     pub fn verify_recorded(&self) -> Result<ManagedSettingsAttestation, ManagedSettingsError> {
+        let _lock = self.lock_operations(false)?;
         self.reconcile(false)?;
         let record = self
             .read_record()
@@ -1328,6 +1445,7 @@ impl ManagedSettingsInstaller {
     /// [`ManagedSettingsError::ReadBackMismatch`] when the host does not end up
     /// in the state the rollback intended.
     pub fn rollback(&self) -> Result<ManagedRollbackOutcome, ManagedSettingsError> {
+        let _lock = self.lock_operations(false)?;
         self.reconcile(true)?;
         let Some(record) = self.read_record() else {
             return Ok(ManagedRollbackOutcome::NothingToDo);
@@ -1434,6 +1552,7 @@ impl ManagedSettingsInstaller {
     /// interrupted operation's owner is still running; the authority's errors
     /// when an undo needs authorization that is not granted.
     pub fn recover(&self) -> Result<ManagedRecoveryOutcome, ManagedSettingsError> {
+        let _lock = self.lock_operations(false)?;
         self.reconcile_outcome(true)
     }
 
@@ -1455,14 +1574,28 @@ impl ManagedSettingsInstaller {
                 intent.target.display()
             )));
         }
-        if intent.owner_pid != std::process::id()
-            && process_started(intent.owner_pid).is_some()
-            && process_started(intent.owner_pid) == intent.owner_started
-        {
-            return Err(refuse(format!(
-                "process {} is still running the operation it recorded; wait for it to finish",
-                intent.owner_pid
-            )));
+        // The operation lock held by the caller already excludes any live
+        // operation, in this process or another; this probe additionally
+        // refuses an owner that is demonstrably still running, and refuses
+        // when it cannot tell, rather than treating "unknown" as "dead". A
+        // pid equal to our own is covered by the lock, not by `ps`.
+        if intent.owner_pid != std::process::id() {
+            match (self.probe_owner(intent.owner_pid), &intent.owner_started) {
+                (OwnerProbe::Running(started), Some(recorded)) if &started == recorded => {
+                    return Err(refuse(format!(
+                        "process {} is still running the operation it recorded; wait for it to finish",
+                        intent.owner_pid
+                    )));
+                }
+                (OwnerProbe::Unreadable, Some(_)) => {
+                    return Err(refuse(format!(
+                        "cannot tell whether process {} (which recorded this operation) is still running, because \
+                         `ps` could not be read; refusing rather than assuming it is gone",
+                        intent.owner_pid
+                    )));
+                }
+                _ => {}
+            }
         }
 
         let now = self.current()?.as_deref().map(sha256_hex);
@@ -1517,6 +1650,20 @@ impl ManagedSettingsInstaller {
 
     /// Put the managed file back to what it was before an interrupted install.
     fn undo_install(&self, intent: &IntentRecord) -> Result<(), ManagedSettingsError> {
+        // The intent and backup are unauthenticated hints. Whatever they say,
+        // a privileged delete or restore is only applied to a file that is
+        // provably this build's own document; a forged record that points at
+        // an organisation's or MDM's file therefore cannot make root remove or
+        // replace it.
+        if !self.on_disk_is_own_document() {
+            return Err(ManagedSettingsError::RecoveryRefused {
+                path: self.target.display().to_string(),
+                detail: "the file now there is not, byte for byte, one of the documents this build writes (or is \
+                         not a root-owned regular file nobody else can write), so it is not provably Agent \
+                         Assembly's; it was left alone and nothing was deleted or replaced"
+                    .to_string(),
+            });
+        }
         self.authority.availability().require(&self.target)?;
         let mismatch = |detail: &str| ManagedSettingsError::ReadBackMismatch {
             path: self.target.display().to_string(),
@@ -1627,8 +1774,10 @@ pub fn managed_settings_document(profile: ProtectionProfile) -> Result<String, A
     });
     if strict {
         // Claude Code only blocks servers when `allowedMcpServers` is supplied;
-        // with `allowManagedMcpServersOnly` alone nothing is blocked. An empty
-        // list allows none.
+        // with `allowManagedMcpServersOnly` alone nothing is blocked. Evidence:
+        // AAASM-6501, real Claude Code 2.1.328 under the QA helper on
+        // 2026-12-09, keys tested individually and then as the full documents.
+        // An empty list allows none.
         doc["allowedMcpServers"] = serde_json::json!([]);
     }
     serde_json::to_string_pretty(&doc).map_err(|e| AdapterError::SettingsGenerationFailed(e.to_string()))
@@ -1675,9 +1824,34 @@ pub fn validate_managed_document(raw: &str) -> Result<(), ManagedSettingsError> 
             _ => {}
         }
     }
-    if let Some(list) = object.get("allowedMcpServers") {
-        if !list.is_array() {
-            return Err(invalid("\"allowedMcpServers\" must be an array".to_string()));
+    // Values, not just key names: a document that names only allowed keys can
+    // still widen what Claude Code does (`defaultMode: "bypassPermissions"`,
+    // `allow: ["Bash(*)"]`, a populated MCP server list). This build only ever
+    // writes the restrictive values below, so only those are accepted.
+    if let Some(value) = object.get("permissionMode") {
+        require_mode(value, "permissionMode").map_err(invalid)?;
+    }
+    for key in ["allowedMcpServers", "enabledMcpjsonServers", "disabledMcpjsonServers"] {
+        if let Some(value) = object.get(key) {
+            require_empty_array(value, key).map_err(invalid)?;
+        }
+    }
+    if let Some(permissions) = object.get("permissions") {
+        let permissions = permissions
+            .as_object()
+            .ok_or_else(|| invalid("\"permissions\" must be an object".to_string()))?;
+        for (key, value) in permissions {
+            let name = format!("permissions.{key}");
+            match key.as_str() {
+                "defaultMode" => require_mode(value, &name).map_err(invalid)?,
+                "allow" | "deny" => require_empty_array(value, &name).map_err(invalid)?,
+                "disableBypassPermissionsMode" => {}
+                _ => {
+                    return Err(invalid(format!(
+                        "{name:?} is not a key this build knows how to write to the managed surface"
+                    )))
+                }
+            }
         }
     }
 
@@ -1690,6 +1864,25 @@ pub fn validate_managed_document(raw: &str) -> Result<(), ManagedSettingsError> 
     }
 
     Ok(())
+}
+
+/// The only permission modes this build writes: neither bypasses a prompt.
+const SAFE_PERMISSION_MODES: [&str; 2] = ["plan", "default"];
+
+fn require_mode(value: &serde_json::Value, name: &str) -> Result<(), String> {
+    match value.as_str() {
+        Some(mode) if SAFE_PERMISSION_MODES.contains(&mode) => Ok(()),
+        _ => Err(format!("{name:?} must be one of \"plan\" or \"default\"")),
+    }
+}
+
+fn require_empty_array(value: &serde_json::Value, name: &str) -> Result<(), String> {
+    match value.as_array() {
+        Some(list) if list.is_empty() => Ok(()),
+        _ => Err(format!(
+            "{name:?} must be an empty array: this build writes no allow rule and no server entry"
+        )),
+    }
 }
 
 /// The documented nested location of the bypass lock.
@@ -1754,12 +1947,58 @@ fn line_diff(current: &str, proposed: &str) -> Vec<String> {
 /// Paired with the pid in the intent record so a recycled pid is not mistaken
 /// for the operation's owner.
 fn process_started(pid: u32) -> Option<String> {
-    let out = std::process::Command::new("/bin/ps")
+    match probe_process(pid) {
+        OwnerProbe::Running(started) => Some(started),
+        OwnerProbe::NotRunning | OwnerProbe::Unreadable => None,
+    }
+}
+
+/// Ask `ps` about `pid`, distinguishing "no such process" from "could not ask".
+///
+/// `lstart` has one-second resolution, so a recycled pid within the same second
+/// is indistinguishable here; the operation lock, not this probe, is what
+/// guarantees exclusion.
+fn probe_process(pid: u32) -> OwnerProbe {
+    let Ok(out) = std::process::Command::new("/bin/ps")
         .args(["-o", "lstart=", "-p", &pid.to_string()])
         .output()
-        .ok()?;
+    else {
+        return OwnerProbe::Unreadable;
+    };
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && !text.is_empty()).then_some(text)
+    if out.status.success() && !text.is_empty() {
+        OwnerProbe::Running(text)
+    } else if out.status.code() == Some(1) && text.is_empty() && out.stderr.is_empty() {
+        OwnerProbe::NotRunning
+    } else {
+        OwnerProbe::Unreadable
+    }
+}
+
+/// Read `path` only if it is a regular file, opened without following a symlink,
+/// owned by `owner_uid` and not writable by anyone else. `None` for every other
+/// case, including absence.
+#[cfg(unix)]
+fn read_regular_no_follow(path: &Path, owner_uid: u32) -> Option<String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.uid() != owner_uid || meta.mode() & 0o022 != 0 || meta.len() > 64 * 1024 {
+        return None;
+    }
+    let mut body = String::new();
+    (&file).take(64 * 1024).read_to_string(&mut body).ok()?;
+    Some(body)
+}
+
+#[cfg(not(unix))]
+fn read_regular_no_follow(_path: &Path, _owner_uid: u32) -> Option<String> {
+    None
 }
 
 /// Write `body` to `path` so that no reader, and no crash, ever sees a partial
@@ -1857,6 +2096,9 @@ pub mod testing {
         /// case, which no honest authority produces and every product has to
         /// survive.
         GrantButCorrupt(String),
+        /// Perform the placement, then report an error anyway — a killed
+        /// `sudo`/`osascript` whose privileged step still completed.
+        PlaceThenFail,
     }
 
     /// An authority that never elevates anything.
@@ -1943,6 +2185,14 @@ pub mod testing {
                     self.place(target, &body)
                 }
                 FakeBehaviour::GrantButCorrupt(body) => self.place(target, body),
+                FakeBehaviour::PlaceThenFail => {
+                    let body = std::fs::read_to_string(staged).map_err(|e| io_error(staged, &e))?;
+                    self.place(target, &body)?;
+                    Err(ManagedSettingsError::PermissionRequired {
+                        path: target.display().to_string(),
+                        detail: "the authorization helper was killed after it had placed the file".to_string(),
+                    })
+                }
                 FakeBehaviour::Deny => Err(ManagedSettingsError::PermissionRequired {
                     path: target.display().to_string(),
                     detail: "the user cancelled the authorization prompt".to_string(),
@@ -2048,6 +2298,7 @@ mod tests {
         let mut names: Vec<_> = std::fs::read_dir(&host.work)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name != LOCK_FILE)
             .collect();
         names.sort();
         assert_eq!(
@@ -2253,6 +2504,39 @@ mod tests {
         );
         validate_managed_document(r#"{"permissions":{"disableBypassPermissionsMode":true}}"#)
             .expect_err("must be the string");
+    }
+
+    #[test]
+    fn values_that_widen_what_claude_code_does_are_refused() {
+        for (raw, needle) in [
+            (
+                r#"{"allowManagedHooksOnly":true,"permissions":{"defaultMode":"bypassPermissions"}}"#,
+                "permissions.defaultMode",
+            ),
+            (
+                r#"{"allowManagedHooksOnly":true,"permissions":{"allow":["Bash(*)"]}}"#,
+                "permissions.allow",
+            ),
+            (
+                r#"{"allowManagedHooksOnly":true,"permissions":{"deny":["Bash(*)"]}}"#,
+                "permissions.deny",
+            ),
+            (
+                r#"{"allowManagedHooksOnly":true,"allowedMcpServers":[{"serverName":"x"}]}"#,
+                "allowedMcpServers",
+            ),
+            (
+                r#"{"allowManagedHooksOnly":true,"permissionMode":"bypassPermissions"}"#,
+                "permissionMode",
+            ),
+            (r#"{"allowManagedHooksOnly":"yes"}"#, "allowManagedHooksOnly"),
+        ] {
+            let err = validate_managed_document(raw).expect_err(raw);
+            assert!(
+                matches!(&err, ManagedSettingsError::SchemaInvalid { detail } if detail.contains(needle)),
+                "{raw}: {err}"
+            );
+        }
     }
 
     #[test]
@@ -2666,6 +2950,143 @@ mod tests {
         std::fs::write(&host.target, theirs).unwrap();
         installer.recover().expect_err("refused");
         assert_eq!(std::fs::read_to_string(&host.target).unwrap(), theirs);
+    }
+
+    impl ManagedSettingsInstaller {
+        fn probing_owner_with(mut self, probe: fn(u32) -> OwnerProbe) -> Self {
+            self.owner_probe = Some(probe);
+            self
+        }
+    }
+
+    fn owner_gone(_pid: u32) -> OwnerProbe {
+        OwnerProbe::NotRunning
+    }
+
+    fn ps_unreadable(_pid: u32) -> OwnerProbe {
+        OwnerProbe::Unreadable
+    }
+
+    /// A recovery record as a same-uid process could forge it: the work
+    /// directory is the invoking user's, so nothing authenticates the record.
+    fn forged_install_intent(
+        installer: &ManagedSettingsInstaller,
+        pre: Option<&str>,
+        backup: Option<PathBuf>,
+        intended: &str,
+    ) {
+        installer
+            .write_intent(&IntentRecord {
+                operation: IntentOperation::Install,
+                owner_pid: 4_000_000,
+                owner_started: None,
+                target: installer.target.clone(),
+                pre_sha256: pre.map(sha256_hex),
+                backup,
+                intended_sha256: Some(sha256_hex(intended)),
+                created_at_unix_secs: 0,
+                prior_record: None,
+                prior_backup: None,
+            })
+            .expect("forge intent");
+    }
+
+    #[test]
+    fn a_forged_intent_cannot_make_recovery_delete_a_file_this_build_did_not_write() {
+        let host = Host::new();
+        let theirs = r#"{"allowManagedHooksOnly":true,"permissions":{"allow":["mdm-owned"]}}"#;
+        host.preexisting(theirs);
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone()).probing_owner_with(owner_gone);
+        forged_install_intent(&installer, None, None, theirs);
+
+        let err = installer.recover().expect_err("must refuse");
+        assert!(matches!(err, ManagedSettingsError::RecoveryRefused { .. }), "{err}");
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), theirs);
+        assert!(authority.calls().is_empty(), "{:?}", authority.calls());
+    }
+
+    #[test]
+    fn a_forged_backup_cannot_make_recovery_overwrite_a_file_this_build_did_not_write() {
+        let host = Host::new();
+        let theirs = r#"{"allowManagedHooksOnly":true,"permissions":{"allow":["mdm-owned"]}}"#;
+        host.preexisting(theirs);
+        let backup = host.work.join(BACKUP_FILE);
+        std::fs::write(&backup, document()).unwrap();
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone()).probing_owner_with(owner_gone);
+        forged_install_intent(&installer, Some(&document()), Some(backup), theirs);
+
+        let err = installer.recover().expect_err("must refuse");
+        assert!(matches!(err, ManagedSettingsError::RecoveryRefused { .. }), "{err}");
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), theirs);
+        assert!(authority.calls().is_empty(), "{:?}", authority.calls());
+    }
+
+    #[test]
+    fn an_authority_error_after_the_target_changed_keeps_the_intent_for_recovery() {
+        let host = Host::new();
+        let failing = host.installer(Arc::new(FakeAuthority::new(FakeBehaviour::PlaceThenFail)));
+        let disclosure = failing.disclose(&document()).expect("disclosure");
+        failing
+            .install(&disclosure)
+            .expect_err("the authority reported an error");
+
+        assert!(host.target.exists(), "the privileged step completed");
+        assert!(
+            host.work.join(INTENT_FILE).exists(),
+            "the intent must outlive an error that did not leave the host unchanged"
+        );
+        let installer = host.installer(FakeAuthority::granting());
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::RolledBack);
+        assert!(!host.target.exists());
+    }
+
+    #[test]
+    fn recovery_refuses_when_the_owner_cannot_be_probed_or_the_lock_is_held() {
+        let host = Host::new();
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone()).probing_owner_with(ps_unreadable);
+        let intent_for = |started: Option<&str>| {
+            installer
+                .write_intent(&IntentRecord {
+                    operation: IntentOperation::Install,
+                    owner_pid: 4_000_000,
+                    owner_started: started.map(str::to_string),
+                    target: installer.target.clone(),
+                    pre_sha256: None,
+                    backup: None,
+                    intended_sha256: Some(sha256_hex("x")),
+                    created_at_unix_secs: 0,
+                    prior_record: None,
+                    prior_backup: None,
+                })
+                .expect("intent")
+        };
+        intent_for(Some("Mon Jan  1 00:00:00 2024"));
+        let err = installer.recover().expect_err("unknown liveness is not death");
+        assert!(err.to_string().contains("`ps` could not be read"), "{err}");
+        assert!(host.work.join(INTENT_FILE).exists());
+
+        // The same intent is reconciled once the probe can answer.
+        let readable = host.installer(authority.clone()).probing_owner_with(owner_gone);
+        assert_eq!(readable.recover().unwrap(), ManagedRecoveryOutcome::Cleared);
+
+        // A held lock refuses regardless of what the record says.
+        intent_for(None);
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(host.work.join(LOCK_FILE))
+            .unwrap();
+        held.lock().unwrap();
+        let err = readable.recover().expect_err("lock held elsewhere");
+        assert!(err.to_string().contains("operation lock"), "{err}");
+        assert!(host.work.join(INTENT_FILE).exists());
+        drop(held);
+        assert_eq!(readable.recover().unwrap(), ManagedRecoveryOutcome::Cleared);
     }
 
     #[test]
