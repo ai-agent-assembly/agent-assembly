@@ -3320,7 +3320,7 @@ esac
     fn hanging_sudo(dir: &Path) -> String {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join("sudo");
-        std::fs::write(&path, "#!/bin/sh\nsleep 60\n").expect("write stub");
+        std::fs::write(&path, "#!/bin/sh\n[ \"$1\" = \"-k\" ] && exit 0\nsleep 60\n").expect("write stub");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         path.to_string_lossy().into_owned()
     }
