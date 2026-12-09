@@ -8,7 +8,7 @@
 //! macOS endpoint managed-settings file does not: it is root-owned, it sits
 //! above every other settings scope in Claude Code's precedence order, and its
 //! managed-only keys (`allowManagedPermissionRulesOnly`,
-//! `disableBypassPermissionsMode`, `allowManagedMcpServersOnly`,
+//! `permissions.disableBypassPermissionsMode`, `allowManagedMcpServersOnly`,
 //! `allowManagedHooksOnly`) are the only levers that a user cannot turn off from
 //! their own configuration. That is exactly why it is the only surface that can
 //! carry a bypass-resistance claim, and exactly why writing it needs
@@ -86,11 +86,16 @@ pub const MANAGED_SETTINGS_PATH: &str = "/Library/Application Support/ClaudeCode
 /// that carries none of them is a settings file at a privileged path — an
 /// elevation with no enforcement purpose — and
 /// [`validate_managed_document`] refuses it.
+///
+/// An entry with a `.` names a key nested under a top-level object: Claude Code
+/// documents `disableBypassPermissionsMode` under `permissions`, as the string
+/// `"disable"`. A top-level boolean of that name is not a documented key and was
+/// measured not to block `--permission-mode bypassPermissions` (AAASM-6501).
 pub const MANAGED_ONLY_KEYS: [&str; 4] = [
     "allowManagedHooksOnly",
     "allowManagedMcpServersOnly",
     "allowManagedPermissionRulesOnly",
-    "disableBypassPermissionsMode",
+    "permissions.disableBypassPermissionsMode",
 ];
 
 /// Top-level keys this integration is willing to write to the managed surface.
@@ -102,7 +107,7 @@ const WRITABLE_KEYS: [&str; 8] = [
     "allowManagedHooksOnly",
     "allowManagedMcpServersOnly",
     "allowManagedPermissionRulesOnly",
-    "disableBypassPermissionsMode",
+    "allowedMcpServers",
     "disabledMcpjsonServers",
     "enabledMcpjsonServers",
     "permissionMode",
@@ -1183,11 +1188,7 @@ pub fn managed_settings_document(profile: ProtectionProfile) -> Result<String, A
         }
     };
 
-    let doc = serde_json::json!({
-        // The bypass this closes is `--dangerously-skip-permissions` and
-        // `defaultMode: "bypassPermissions"`, which no user- or project-scoped
-        // setting can counter.
-        "disableBypassPermissionsMode": true,
+    let mut doc = serde_json::json!({
         // Managed permission rules become the only ones in effect, so a user
         // cannot widen them from their own settings file.
         "allowManagedPermissionRulesOnly": true,
@@ -1197,9 +1198,18 @@ pub fn managed_settings_document(profile: ProtectionProfile) -> Result<String, A
             "allow": [],
             "deny": [],
             "defaultMode": default_mode,
+            // The documented shape: nested under `permissions`, the string
+            // "disable". A top-level boolean is not a documented key.
+            "disableBypassPermissionsMode": "disable",
         },
         "permissionMode": default_mode,
     });
+    if strict {
+        // Claude Code only blocks servers when `allowedMcpServers` is supplied;
+        // with `allowManagedMcpServersOnly` alone nothing is blocked. An empty
+        // list allows none.
+        doc["allowedMcpServers"] = serde_json::json!([]);
+    }
     serde_json::to_string_pretty(&doc).map_err(|e| AdapterError::SettingsGenerationFailed(e.to_string()))
 }
 
@@ -1232,10 +1242,21 @@ pub fn validate_managed_document(raw: &str) -> Result<(), ManagedSettingsError> 
     }
 
     for key in MANAGED_ONLY_KEYS {
-        if let Some(value) = object.get(key) {
-            if !value.is_boolean() {
+        match managed_key_value(object, key) {
+            Some(value) if key == BYPASS_KEY => {
+                if value.as_str() != Some("disable") {
+                    return Err(invalid(format!("{key:?} must be the string \"disable\"")));
+                }
+            }
+            Some(value) if !value.is_boolean() => {
                 return Err(invalid(format!("{key:?} must be a boolean")));
             }
+            _ => {}
+        }
+    }
+    if let Some(list) = object.get("allowedMcpServers") {
+        if !list.is_array() {
+            return Err(invalid("\"allowedMcpServers\" must be an array".to_string()));
         }
     }
 
@@ -1250,6 +1271,20 @@ pub fn validate_managed_document(raw: &str) -> Result<(), ManagedSettingsError> 
     Ok(())
 }
 
+/// The documented nested location of the bypass lock.
+const BYPASS_KEY: &str = "permissions.disableBypassPermissionsMode";
+
+/// Look up a managed-only key, following one `parent.child` level of nesting.
+fn managed_key_value<'a>(
+    object: &'a serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Option<&'a serde_json::Value> {
+    match key.split_once('.') {
+        Some((parent, child)) => object.get(parent)?.as_object()?.get(child),
+        None => object.get(key),
+    }
+}
+
 /// Which managed-only keys a document actually carries.
 fn present_managed_only_keys(raw: &str) -> Vec<String> {
     let Ok(serde_json::Value::Object(object)) = serde_json::from_str::<serde_json::Value>(raw) else {
@@ -1257,7 +1292,7 @@ fn present_managed_only_keys(raw: &str) -> Vec<String> {
     };
     MANAGED_ONLY_KEYS
         .iter()
-        .filter(|key| object.contains_key(**key))
+        .filter(|key| managed_key_value(&object, key).is_some())
         .map(|key| (*key).to_string())
         .collect()
 }
@@ -1651,7 +1686,7 @@ mod tests {
     #[test]
     fn credential_bearing_keys_are_refused_at_a_root_owned_path() {
         for key in ["env", "apiKeyHelper"] {
-            let raw = format!(r#"{{"disableBypassPermissionsMode":true,"{key}":{{}}}}"#);
+            let raw = format!(r#"{{"allowManagedHooksOnly":true,"{key}":{{}}}}"#);
             let err = validate_managed_document(&raw).expect_err("refused");
             assert!(
                 matches!(&err, ManagedSettingsError::SchemaInvalid { detail } if detail.contains(key)),
@@ -1662,8 +1697,7 @@ mod tests {
 
     #[test]
     fn an_unknown_key_is_refused_rather_than_written() {
-        let err =
-            validate_managed_document(r#"{"disableBypassPermissionsMode":true,"whatIsThis":1}"#).expect_err("refused");
+        let err = validate_managed_document(r#"{"allowManagedHooksOnly":true,"whatIsThis":1}"#).expect_err("refused");
         assert!(
             matches!(&err, ManagedSettingsError::SchemaInvalid { detail } if detail.contains("whatIsThis")),
             "{err}"
@@ -1683,6 +1717,44 @@ mod tests {
             validate_managed_document(&doc).expect("the document this build writes must be one it accepts");
             assert!(doc.contains("disableBypassPermissionsMode"), "{doc}");
         }
+    }
+
+    #[test]
+    fn bypass_lock_uses_the_documented_nested_string_shape() {
+        for profile in [ProtectionProfile::Recommended, ProtectionProfile::Strict] {
+            let doc: serde_json::Value =
+                serde_json::from_str(&managed_settings_document(profile).expect("document")).expect("json");
+            assert_eq!(doc["permissions"]["disableBypassPermissionsMode"], "disable");
+            assert!(
+                doc.get("disableBypassPermissionsMode").is_none(),
+                "no top-level boolean"
+            );
+        }
+    }
+
+    #[test]
+    fn only_strict_supplies_the_empty_mcp_allowlist() {
+        let strict: serde_json::Value =
+            serde_json::from_str(&managed_settings_document(ProtectionProfile::Strict).expect("document")).unwrap();
+        assert_eq!(strict["allowManagedMcpServersOnly"], true);
+        assert_eq!(strict["allowedMcpServers"], serde_json::json!([]));
+        let recommended: serde_json::Value =
+            serde_json::from_str(&managed_settings_document(ProtectionProfile::Recommended).expect("document"))
+                .unwrap();
+        assert_eq!(recommended["allowManagedMcpServersOnly"], false);
+        assert!(recommended.get("allowedMcpServers").is_none());
+    }
+
+    #[test]
+    fn the_undocumented_top_level_bypass_boolean_is_refused() {
+        let err = validate_managed_document(r#"{"allowManagedHooksOnly":true,"disableBypassPermissionsMode":true}"#)
+            .expect_err("refused");
+        assert!(
+            matches!(&err, ManagedSettingsError::SchemaInvalid { detail } if detail.contains("disableBypassPermissionsMode")),
+            "{err}"
+        );
+        validate_managed_document(r#"{"permissions":{"disableBypassPermissionsMode":true}}"#)
+            .expect_err("must be the string");
     }
 
     #[test]
@@ -1719,7 +1791,7 @@ mod tests {
         assert!(outcome
             .attestation
             .managed_only_keys
-            .contains(&"disableBypassPermissionsMode".to_string()));
+            .contains(&"permissions.disableBypassPermissionsMode".to_string()));
 
         // Reapplying changes nothing and asks for no authorization.
         let before = authority.calls().len();
@@ -1804,7 +1876,7 @@ mod tests {
     #[test]
     fn a_managed_file_agent_assembly_did_not_write_is_refused() {
         let host = Host::new();
-        host.preexisting(r#"{"disableBypassPermissionsMode":true,"permissions":{"deny":["Bash"]}}"#);
+        host.preexisting(r#"{"permissions":{"disableBypassPermissionsMode":"disable","deny":["Bash"]}}"#);
         let installer = host.installer(FakeAuthority::granting());
         let doc = document();
 
@@ -1928,7 +2000,7 @@ mod tests {
         let doc = document();
         let disclosure = installer.disclose(&doc).expect("disclosure");
 
-        host.preexisting(r#"{"disableBypassPermissionsMode":true}"#);
+        host.preexisting(r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#);
 
         let err = installer.install(&disclosure).expect_err("stale");
         assert!(matches!(err, ManagedSettingsError::ConsentStale { .. }), "{err}");
