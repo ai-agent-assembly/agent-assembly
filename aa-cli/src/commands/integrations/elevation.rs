@@ -1384,6 +1384,11 @@ impl Elevator {
         }
         let created_dir = !existed;
         let outcome = self.write_and_install(paths, body);
+        if outcome != O::Completed {
+            progress::event("rollback", OperationState::RollingBack)
+                .detail("removing what this attempt left in the managed directory")
+                .emit();
+        }
         // The temporary goes on every path, success included; a leftover is
         // reported, never papered over.
         let _ = run_until(&remove_argv(&paths.sudo, &paths.tmp), None, cleanup_deadline());

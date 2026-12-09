@@ -29,6 +29,7 @@ use clap::Args;
 use crate::output::OutputFormat;
 
 use super::model::{RuntimeInfo, VerifyReport};
+use super::progress::{self, OperationState};
 use super::render::emit;
 use super::session::SessionOptions;
 use super::target::Target;
@@ -48,11 +49,13 @@ pub fn run(args: VerifyArgs, options: SessionOptions, output: OutputFormat) -> E
         let target = Target::here()?;
         resolve_tool(&mut session, &args.tool, true).await?;
         let runtime = RuntimeInfo::from_session(&session);
+        progress::event("verify", OperationState::Running).emit();
         let view = session
             .client
             .verify(&args.tool, target.as_request())
             .await
             .map_err(verb_failure)?;
+        progress::event("verify", OperationState::Completed).emit();
         let report = VerifyReport::from_view(runtime, &args.tool, &view);
 
         let outcome = if report.established_protection() {

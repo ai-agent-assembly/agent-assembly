@@ -304,8 +304,18 @@ where
         }
     };
     match runtime.block_on(body) {
-        Ok(outcome) => outcome.into(),
+        Ok(outcome) => {
+            let state = if outcome == Outcome::Success {
+                progress::OperationState::Completed
+            } else {
+                progress::OperationState::Failed
+            };
+            progress::event("done", state).detail(outcome.as_str()).emit();
+            outcome.into()
+        }
         Err(failure) => {
+            let state = progress::OperationState::Failed;
+            progress::event("done", state).detail(failure.outcome.as_str()).emit();
             report_failure(&failure);
             failure.outcome.into()
         }
@@ -380,6 +390,18 @@ pub(crate) fn verb_failure(error: aa_runtime::devint::ClientError) -> Failure {
             format!("the Agent Assembly runtime stopped mid-command ({})", path.display()),
             "re-run the command; aasm will start the runtime again",
         ),
+        timed_out @ ClientError::TimedOut { .. } => {
+            progress::event("request", progress::OperationState::TimedOut)
+                .detail(timed_out.to_string())
+                .next_action("run `aasm integrations status <tool>` to see what is in place")
+                .emit();
+            Failure::new(
+                Outcome::RuntimeUnavailable,
+                timed_out.to_string(),
+                "check the Agent Assembly runtime's log, then re-run; the host may be partly changed, so run \
+             `aasm integrations status <tool>` first",
+            )
+        }
         other => Failure::new(
             Outcome::InternalError,
             other.to_string(),

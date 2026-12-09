@@ -31,6 +31,7 @@ use crate::output::OutputFormat;
 
 use super::elevation::{self, AdminAuthArg, Elevator, LocalBroker, Mode};
 use super::exit::Outcome;
+use super::progress::{self, OperationState};
 use super::session::Failure;
 
 /// `aasm integrations recover` arguments.
@@ -111,9 +112,18 @@ pub fn run(args: RecoverArgs, output: OutputFormat) -> ExitCode {
         return failure.outcome.into();
     };
 
+    progress::event("recover", OperationState::Running).emit();
     match installer.recover() {
         Ok(outcome) => {
             let (token, text) = describe(&outcome);
+            if matches!(outcome, ManagedRecoveryOutcome::RolledBack) {
+                progress::event("rollback", OperationState::RollingBack)
+                    .detail(text)
+                    .emit();
+            }
+            progress::event("recover", OperationState::Completed)
+                .detail(token)
+                .emit();
             match output {
                 OutputFormat::Table => println!("recover: {token}: {text}"),
                 _ => println!("{}", serde_json::json!({ "outcome": token, "detail": text })),
@@ -122,6 +132,9 @@ pub fn run(args: RecoverArgs, output: OutputFormat) -> ExitCode {
         }
         Err(error) => {
             let failure = failure(&error);
+            progress::event("recover", OperationState::Failed)
+                .detail(failure.detail.clone())
+                .emit();
             eprintln!("error: {failure}");
             failure.outcome.into()
         }

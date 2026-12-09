@@ -38,6 +38,7 @@ use aa_core::integration::sha256_hex;
 use super::elevation::{self, AdminAuthArg, Elevator, Mode};
 use super::model::InstallReport;
 use super::plan::PlanArgs;
+use super::progress::{self, OperationState};
 use super::render::{emit, Report};
 use super::session::Failure;
 use super::session::SessionOptions;
@@ -269,12 +270,16 @@ pub fn run(args: InstallArgs, options: SessionOptions, output: OutputFormat) -> 
         } else {
             ""
         });
+        progress::event("apply", OperationState::Running)
+            .detail("placing the integration and reading it back")
+            .emit();
         let applied = session
             .client
             .apply(&args.tool, &plan.plan_id, target.as_request())
             .await
             .map_err(|e| elevation::failure_after(verb_failure(e), &record))?;
 
+        progress::event("apply", OperationState::Completed).emit();
         // Read through the negotiated connection, which is where the DI-API
         // version gate lives. An older runtime states no outcome, and this
         // command reports that rather than guessing one (AAASM-5674).
