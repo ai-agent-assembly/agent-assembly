@@ -128,6 +128,8 @@ const STAGED_FILE: &str = "managed-settings.staged.json";
 const BACKUP_FILE: &str = "managed-settings.backup.json";
 /// The file name of the install record, inside Agent Assembly's own state.
 const RECORD_FILE: &str = "managed-settings.install.json";
+/// The file name of the intent record, inside Agent Assembly's own state.
+const INTENT_FILE: &str = "managed-settings.intent.json";
 
 /// Why a privileged managed-settings operation could not complete.
 ///
@@ -197,6 +199,18 @@ pub enum ManagedSettingsError {
         /// The surface that holds no Agent Assembly install.
         path: String,
     },
+    /// An interrupted install or removal cannot be reconciled safely.
+    ///
+    /// The managed file matches neither the state before the interrupted
+    /// operation nor the state it was heading for, so someone else changed it.
+    /// Nothing was touched.
+    #[error("cannot recover the interrupted operation on {path}: {detail}")]
+    RecoveryRefused {
+        /// The managed file, left alone.
+        path: String,
+        /// Exactly why.
+        detail: String,
+    },
     /// An unprivileged filesystem operation failed.
     #[error("{path}: {detail}")]
     Io {
@@ -222,6 +236,7 @@ impl ManagedSettingsError {
             Self::ReadBackMismatch { .. } => "Read-back verification failed",
             Self::SchemaInvalid { .. } => "Refused: invalid managed-settings document",
             Self::ConsentStale { .. } => "Refused: the host changed after the disclosure",
+            Self::RecoveryRefused { .. } => "Recovery refused",
             Self::Io { .. } => "Failed",
         }
     }
@@ -686,6 +701,58 @@ struct InstallRecord {
     installed_at_unix_secs: u64,
 }
 
+/// What an interrupted operation was, and so which end states are safe.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum IntentOperation {
+    Install,
+    Remove,
+}
+
+/// Written durably *before* the first privileged mutation and deleted only after
+/// the final read-back, so a crash anywhere between leaves a record that says
+/// what was being attempted and what the host looked like before.
+///
+/// Without it a crash after the root-owned placement but before
+/// [`InstallRecord`] left a managed file that nothing described, which
+/// `rollback` could never remove.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+struct IntentRecord {
+    operation: IntentOperation,
+    owner_pid: u32,
+    /// `ps` start time of the owner, so a recycled pid is not mistaken for it.
+    owner_started: Option<String>,
+    target: PathBuf,
+    /// Digest of the target before the operation; `None` = there was no file.
+    pre_sha256: Option<String>,
+    backup: Option<PathBuf>,
+    /// Digest of what the operation places; `None` for a removal that deletes.
+    intended_sha256: Option<String>,
+    created_at_unix_secs: u64,
+    /// The install record and backup contents as they were, so abandoning the
+    /// operation puts the bookkeeping back too.
+    prior_record: Option<InstallRecord>,
+    prior_backup: Option<String>,
+}
+
+/// What reconciling an interrupted operation did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ManagedRecoveryOutcome {
+    /// No interrupted operation was recorded.
+    NothingToRecover,
+    /// The host never left its prior state; only the record was cleared.
+    Cleared,
+    /// The operation had in fact completed; only the record was cleared.
+    Completed,
+    /// A half-done install was undone: prior bytes restored, or the file deleted
+    /// when there was none.
+    RolledBack,
+    /// A half-done removal had already reached its end state; its bookkeeping
+    /// was finished.
+    RolledForward,
+}
+
 /// Installs, verifies and reverses the endpoint-managed settings file.
 ///
 /// Unprivileged itself; holds one [`PrivilegedFileAuthority`] and calls it for
@@ -696,6 +763,9 @@ pub struct ManagedSettingsInstaller {
     work_dir: PathBuf,
     authority: Arc<dyn PrivilegedFileAuthority>,
     expected_owner_uid: u32,
+    /// Test seam: panic (simulating a crash with no cleanup) at this named step.
+    #[cfg(test)]
+    crash_at: Option<&'static str>,
 }
 
 impl ManagedSettingsInstaller {
@@ -711,6 +781,8 @@ impl ManagedSettingsInstaller {
             work_dir: work_dir.into(),
             authority,
             expected_owner_uid: 0,
+            #[cfg(test)]
+            crash_at: None,
         }
     }
 
@@ -745,6 +817,73 @@ impl ManagedSettingsInstaller {
 
     fn record_path(&self) -> PathBuf {
         self.work_dir.join(RECORD_FILE)
+    }
+
+    fn intent_path(&self) -> PathBuf {
+        self.work_dir.join(INTENT_FILE)
+    }
+
+    #[cfg(test)]
+    fn crash_point(&self, step: &'static str) {
+        if self.crash_at == Some(step) {
+            panic!("simulated crash at {step}");
+        }
+    }
+
+    #[cfg(not(test))]
+    #[inline(always)]
+    fn crash_point(&self, _step: &'static str) {}
+
+    fn read_intent(&self) -> Result<Option<IntentRecord>, ManagedSettingsError> {
+        let path = self.intent_path();
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(io_error(&path, &e)),
+        };
+        serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|e| ManagedSettingsError::RecoveryRefused {
+                path: self.target.display().to_string(),
+                detail: format!(
+                    "the intent record {} is unreadable ({e}); the managed file was left alone",
+                    path.display()
+                ),
+            })
+    }
+
+    fn write_intent(&self, intent: &IntentRecord) -> Result<(), ManagedSettingsError> {
+        let path = self.intent_path();
+        let body = serde_json::to_string_pretty(intent).map_err(|e| ManagedSettingsError::Io {
+            path: path.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        write_atomic(&path, body.as_bytes())
+    }
+
+    fn clear_intent(&self) {
+        let _ = std::fs::remove_file(self.intent_path());
+    }
+
+    fn new_intent(
+        &self,
+        operation: IntentOperation,
+        pre_sha256: Option<String>,
+        backup: Option<PathBuf>,
+        intended_sha256: Option<String>,
+    ) -> IntentRecord {
+        IntentRecord {
+            operation,
+            owner_pid: std::process::id(),
+            owner_started: process_started(std::process::id()),
+            target: self.target.clone(),
+            pre_sha256,
+            backup,
+            intended_sha256,
+            created_at_unix_secs: aa_devtool_contract::now_unix_secs(),
+            prior_record: self.read_record(),
+            prior_backup: std::fs::read_to_string(self.backup_path()).ok(),
+        }
     }
 
     /// Create the work directory owner-only.
@@ -814,6 +953,7 @@ impl ManagedSettingsInstaller {
     /// [`ManagedSettingsError::Io`] when the current file cannot be read.
     pub fn disclose(&self, proposed: &str) -> Result<ConsentDisclosure, ManagedSettingsError> {
         validate_managed_document(proposed)?;
+        self.reconcile(false)?;
         let existing = self.classify_existing()?;
         let current = self.current()?.unwrap_or_default();
 
@@ -885,6 +1025,7 @@ impl ManagedSettingsInstaller {
             });
         }
         validate_managed_document(&disclosure.proposed)?;
+        self.reconcile(true)?;
         if sha256_hex(&disclosure.proposed) != disclosure.proposed_sha256 {
             return Err(ManagedSettingsError::ConsentStale {
                 detail: "the disclosed content does not match its own digest".to_string(),
@@ -929,6 +1070,14 @@ impl ManagedSettingsInstaller {
         self.authority.availability().require(&self.target)?;
 
         self.ensure_work_dir()?;
+        let pre = self.current()?;
+        self.write_intent(&self.new_intent(
+            IntentOperation::Install,
+            pre.as_deref().map(sha256_hex),
+            pre.as_ref().map(|_| self.backup_path()),
+            Some(disclosure.proposed_sha256.clone()),
+        ))?;
+        self.crash_point("after_intent");
         // What the backup path held before this attempt touched it, so a refused
         // authorization can put exactly that back (or remove what it created).
         let prior_backup_bytes = std::fs::read(self.backup_path()).ok();
@@ -952,6 +1101,7 @@ impl ManagedSettingsInstaller {
         let staged = self.staged_path();
         write_atomic(&staged, disclosure.proposed.as_bytes())?;
         set_mode(&staged, 0o644)?;
+        self.crash_point("after_stage");
 
         if let Err(refused) = self
             .authority
@@ -971,18 +1121,23 @@ impl ManagedSettingsInstaller {
                     let _ = std::fs::remove_file(self.backup_path());
                 }
             }
+            self.clear_intent();
             return Err(refused);
         }
+        self.crash_point("after_place");
         let _ = std::fs::remove_file(&staged);
 
         match self.verify_read_back(&disclosure.proposed_sha256) {
             Ok(attestation) => {
+                self.crash_point("before_record");
                 self.write_record(&InstallRecord {
                     target: self.target.clone(),
                     installed_sha256: disclosure.proposed_sha256.clone(),
                     backup: backup.clone(),
                     installed_at_unix_secs: aa_devtool_contract::now_unix_secs(),
                 })?;
+                self.crash_point("after_record");
+                self.clear_intent();
                 Ok(ManagedInstallOutcome {
                     attestation,
                     mutated: true,
@@ -1005,6 +1160,11 @@ impl ManagedSettingsInstaller {
                     None => self.authority.delete_file(&self.target).is_ok(),
                 };
                 let _ = std::fs::remove_file(&staged);
+                // Only a restore that worked retires the intent; otherwise it is
+                // what lets `recover` finish the job.
+                if restore {
+                    self.clear_intent();
+                }
                 let detail = match (&mismatch, restore) {
                     (ManagedSettingsError::ReadBackMismatch { detail, .. }, true) => {
                         format!("{detail}; the previous state was restored")
@@ -1086,6 +1246,7 @@ impl ManagedSettingsInstaller {
     /// installed, because an attestation about a file this integration did not
     /// install would attribute someone else's policy to Agent Assembly.
     pub fn verify_recorded(&self) -> Result<ManagedSettingsAttestation, ManagedSettingsError> {
+        self.reconcile(false)?;
         let record = self
             .read_record()
             .ok_or_else(|| ManagedSettingsError::NothingInstalled {
@@ -1105,10 +1266,33 @@ impl ManagedSettingsInstaller {
     /// [`ManagedSettingsError::ReadBackMismatch`] when the host does not end up
     /// in the state the rollback intended.
     pub fn rollback(&self) -> Result<ManagedRollbackOutcome, ManagedSettingsError> {
+        self.reconcile(true)?;
         let Some(record) = self.read_record() else {
             return Ok(ManagedRollbackOutcome::NothingToDo);
         };
 
+        let pre = self.current()?;
+        let restore_sha = match &record.backup {
+            Some(backup) if backup.exists() => std::fs::read_to_string(backup).ok().map(|b| sha256_hex(&b)),
+            _ => None,
+        };
+        self.write_intent(&self.new_intent(
+            IntentOperation::Remove,
+            pre.as_deref().map(sha256_hex),
+            record.backup.clone(),
+            restore_sha,
+        ))?;
+        self.crash_point("remove_after_intent");
+        let result = self.rollback_recorded(&record);
+        if result.is_err() && self.current()?.as_deref().map(sha256_hex) == pre.as_deref().map(sha256_hex) {
+            // Nothing changed (refused authorization, say): do not leave an
+            // intent behind for an operation that never started.
+            self.clear_intent();
+        }
+        result
+    }
+
+    fn rollback_recorded(&self, record: &InstallRecord) -> Result<ManagedRollbackOutcome, ManagedSettingsError> {
         let outcome = match &record.backup {
             Some(backup) if backup.exists() => {
                 let prior = std::fs::read_to_string(backup).map_err(|e| io_error(backup, &e))?;
@@ -1152,15 +1336,190 @@ impl ManagedSettingsInstaller {
             }
         };
 
-        let record_path = self.record_path();
-        if record_path.exists() {
-            std::fs::remove_file(&record_path).map_err(|e| io_error(&record_path, &e))?;
-        }
-        let backup_path = self.backup_path();
-        if backup_path.exists() {
-            std::fs::remove_file(&backup_path).map_err(|e| io_error(&backup_path, &e))?;
-        }
+        self.crash_point("remove_after_mutation");
+        self.finish_removal_bookkeeping()?;
+        self.clear_intent();
         Ok(outcome)
+    }
+
+    fn finish_removal_bookkeeping(&self) -> Result<(), ManagedSettingsError> {
+        for path in [self.record_path(), self.backup_path()] {
+            if path.exists() {
+                std::fs::remove_file(&path).map_err(|e| io_error(&path, &e))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Reconcile an install or removal that was interrupted (a crash, a killed
+    /// terminal, a reboot while `sudo` ran).
+    ///
+    /// Decided by what is *actually at the managed path*, never by assumption:
+    ///
+    /// * it holds what the interrupted install was placing, and no install
+    ///   record vouches for it: undone — the backed-up bytes restored, or the
+    ///   file deleted when there was none;
+    /// * it still holds what it held before: the record is cleared;
+    /// * it holds neither: another owner changed it, so it is **left alone** and
+    ///   the refusal says why. Nothing this record did not describe is
+    ///   overwritten or removed.
+    ///
+    /// Idempotent: a second call finds no intent and does nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ManagedSettingsError::RecoveryRefused`] as above, or while the
+    /// interrupted operation's owner is still running; the authority's errors
+    /// when an undo needs authorization that is not granted.
+    pub fn recover(&self) -> Result<ManagedRecoveryOutcome, ManagedSettingsError> {
+        self.reconcile_outcome(true)
+    }
+
+    fn reconcile(&self, may_elevate: bool) -> Result<(), ManagedSettingsError> {
+        self.reconcile_outcome(may_elevate).map(|_| ())
+    }
+
+    fn reconcile_outcome(&self, may_elevate: bool) -> Result<ManagedRecoveryOutcome, ManagedSettingsError> {
+        let Some(intent) = self.read_intent()? else {
+            return Ok(ManagedRecoveryOutcome::NothingToRecover);
+        };
+        let refuse = |detail: String| ManagedSettingsError::RecoveryRefused {
+            path: self.target.display().to_string(),
+            detail,
+        };
+        if intent.target != self.target {
+            return Err(refuse(format!(
+                "the intent record is for {}, not this installer's target",
+                intent.target.display()
+            )));
+        }
+        if intent.owner_pid != std::process::id()
+            && process_started(intent.owner_pid).is_some()
+            && process_started(intent.owner_pid) == intent.owner_started
+        {
+            return Err(refuse(format!(
+                "process {} is still running the operation it recorded; wait for it to finish",
+                intent.owner_pid
+            )));
+        }
+
+        let now = self.current()?.as_deref().map(sha256_hex);
+        let describe = |d: &Option<String>| d.as_deref().map_or("no file".to_string(), |s| format!("sha256:{s}"));
+
+        if now == intent.pre_sha256 {
+            self.restore_bookkeeping(&intent)?;
+            self.clear_intent();
+            return Ok(ManagedRecoveryOutcome::Cleared);
+        }
+        if now != intent.intended_sha256 {
+            return Err(refuse(format!(
+                "the file is {}, which is neither what it was before the interrupted {} ({}) nor what that                  operation was writing ({}); it was changed by someone else and was left alone",
+                describe(&now),
+                match intent.operation {
+                    IntentOperation::Install => "install",
+                    IntentOperation::Remove => "removal",
+                },
+                describe(&intent.pre_sha256),
+                describe(&intent.intended_sha256),
+            )));
+        }
+
+        match intent.operation {
+            IntentOperation::Remove => {
+                self.finish_removal_bookkeeping()?;
+                self.clear_intent();
+                Ok(ManagedRecoveryOutcome::RolledForward)
+            }
+            IntentOperation::Install => {
+                let vouched = self.read_record().is_some_and(|r| {
+                    r.target == self.target && Some(&r.installed_sha256) == intent.intended_sha256.as_ref()
+                });
+                if vouched {
+                    self.clear_intent();
+                    return Ok(ManagedRecoveryOutcome::Completed);
+                }
+                if !may_elevate {
+                    return Err(refuse(
+                        "an install was interrupted after it placed the managed file; run `aasm integrations \
+                         recover` to undo it"
+                            .to_string(),
+                    ));
+                }
+                self.undo_install(&intent)?;
+                self.restore_bookkeeping(&intent)?;
+                self.clear_intent();
+                Ok(ManagedRecoveryOutcome::RolledBack)
+            }
+        }
+    }
+
+    /// Put the managed file back to what it was before an interrupted install.
+    fn undo_install(&self, intent: &IntentRecord) -> Result<(), ManagedSettingsError> {
+        self.authority.availability().require(&self.target)?;
+        let mismatch = |detail: &str| ManagedSettingsError::ReadBackMismatch {
+            path: self.target.display().to_string(),
+            detail: detail.to_string(),
+        };
+        match &intent.pre_sha256 {
+            Some(pre) => {
+                let backup = intent
+                    .backup
+                    .as_ref()
+                    .ok_or_else(|| ManagedSettingsError::RecoveryRefused {
+                        path: self.target.display().to_string(),
+                        detail: "the intent record names no backup to restore from".to_string(),
+                    })?;
+                let bytes = std::fs::read_to_string(backup).map_err(|e| io_error(backup, &e))?;
+                if &sha256_hex(&bytes) != pre {
+                    return Err(ManagedSettingsError::RecoveryRefused {
+                        path: self.target.display().to_string(),
+                        detail: format!(
+                            "the backup {} no longer matches the recorded pre-install digest; refusing to place it",
+                            backup.display()
+                        ),
+                    });
+                }
+                self.ensure_work_dir()?;
+                let staged = self.staged_path();
+                write_atomic(&staged, bytes.as_bytes())?;
+                set_mode(&staged, 0o644)?;
+                let placed = self
+                    .authority
+                    .install_file_for(&self.target, &staged, ElevationPurpose::RestoreBackup);
+                let _ = std::fs::remove_file(&staged);
+                placed?;
+                if self.current()?.as_deref().map(sha256_hex).as_ref() != Some(pre) {
+                    return Err(mismatch("the prior file was not what was there after the restore"));
+                }
+            }
+            None => {
+                self.authority.delete_file(&self.target)?;
+                if self.current()?.is_some() {
+                    return Err(mismatch("the managed-settings file is still there after removal"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Put the install record, backup and staged copy back as the interrupted
+    /// operation found them.
+    fn restore_bookkeeping(&self, intent: &IntentRecord) -> Result<(), ManagedSettingsError> {
+        let _ = std::fs::remove_file(self.staged_path());
+        self.ensure_work_dir()?;
+        match &intent.prior_record {
+            Some(record) => self.write_record(record)?,
+            None => {
+                let _ = std::fs::remove_file(self.record_path());
+            }
+        }
+        match &intent.prior_backup {
+            Some(bytes) => write_atomic(&self.backup_path(), bytes.as_bytes())?,
+            None => {
+                let _ = std::fs::remove_file(self.backup_path());
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1326,6 +1685,19 @@ fn line_diff(current: &str, proposed: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// When process `pid` started, as `ps` prints it, or `None` if it is not running.
+///
+/// Paired with the pid in the intent record so a recycled pid is not mistaken
+/// for the operation's owner.
+fn process_started(pid: u32) -> Option<String> {
+    let out = std::process::Command::new("/bin/ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !text.is_empty()).then_some(text)
 }
 
 /// Write `body` to `path` so that no reader, and no crash, ever sees a partial
@@ -2055,6 +2427,207 @@ mod tests {
             other => panic!("expected a restore, got {other:?}"),
         }
         assert_eq!(std::fs::read_to_string(&host.target).unwrap(), first);
+    }
+
+    // --- interrupted install / removal (AAASM-6498) -------------------------
+
+    impl ManagedSettingsInstaller {
+        fn crashing_at(mut self, step: &'static str) -> Self {
+            self.crash_at = Some(step);
+            self
+        }
+    }
+
+    /// Run `op`, which must die at its crash point, and swallow the simulated
+    /// crash. Nothing after the crash point runs, exactly as in a killed process.
+    fn crash<T>(op: impl FnOnce() -> T) {
+        let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(op));
+        assert!(died.is_err(), "the operation was meant to crash and completed instead");
+    }
+
+    fn strict_document() -> String {
+        managed_settings_document(ProtectionProfile::Strict).expect("document")
+    }
+
+    fn install_doc(installer: &ManagedSettingsInstaller, doc: &str) {
+        installer
+            .install(&installer.disclose(doc).expect("disclosure"))
+            .expect("install");
+    }
+
+    fn work_dir_names(host: &Host) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(&host.work)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_crash_at_any_install_step_with_no_prior_file_recovers_to_no_file() {
+        for (step, expected) in [
+            ("after_intent", ManagedRecoveryOutcome::Cleared),
+            ("after_stage", ManagedRecoveryOutcome::Cleared),
+            ("after_place", ManagedRecoveryOutcome::RolledBack),
+            ("before_record", ManagedRecoveryOutcome::RolledBack),
+        ] {
+            let host = Host::new();
+            let installer = host.installer(FakeAuthority::granting());
+            let crashing = host.installer(FakeAuthority::granting()).crashing_at(step);
+            let doc = document();
+            let disclosure = crashing.disclose(&doc).expect("disclosure");
+            crash(|| crashing.install(&disclosure));
+
+            assert_eq!(installer.recover().expect(step), expected, "{step}");
+            assert!(
+                !host.target.exists(),
+                "{step}: a file nothing described must not survive"
+            );
+            assert!(work_dir_names(&host).is_empty(), "{step}: {:?}", work_dir_names(&host));
+            // Idempotent.
+            assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::NothingToRecover);
+        }
+    }
+
+    #[test]
+    fn a_crash_during_a_replacing_install_restores_the_prior_bytes_and_bookkeeping() {
+        for step in ["after_intent", "after_stage", "after_place", "before_record"] {
+            let host = Host::new();
+            let installer = host.installer(FakeAuthority::granting());
+            let first = document();
+            install_doc(&installer, &first);
+
+            let crashing = host.installer(FakeAuthority::granting()).crashing_at(step);
+            let disclosure = crashing.disclose(&strict_document()).expect("disclosure");
+            crash(|| crashing.install(&disclosure));
+
+            installer.recover().expect(step);
+            assert_eq!(std::fs::read_to_string(&host.target).unwrap(), first, "{step}");
+            installer
+                .verify_recorded()
+                .expect("the first install is still the recorded one");
+            assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::NothingToRecover);
+            // And the integration is still removable afterwards.
+            assert_eq!(installer.rollback().unwrap(), ManagedRollbackOutcome::Removed);
+            assert!(!host.target.exists());
+        }
+    }
+
+    #[test]
+    fn a_crash_after_the_record_is_written_is_a_completed_install_not_a_rollback() {
+        let host = Host::new();
+        let installer = host.installer(FakeAuthority::granting());
+        let crashing = host.installer(FakeAuthority::granting()).crashing_at("after_record");
+        let doc = document();
+        let disclosure = crashing.disclose(&doc).expect("disclosure");
+        crash(|| crashing.install(&disclosure));
+
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::Completed);
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), doc);
+        installer.verify_recorded().expect("still installed and verified");
+    }
+
+    #[test]
+    fn a_removal_interrupted_before_or_after_its_mutation_ends_in_a_consistent_state() {
+        // Before the mutation: nothing happened, the install stays.
+        let host = Host::new();
+        let installer = host.installer(FakeAuthority::granting());
+        let first = document();
+        install_doc(&installer, &first);
+        install_doc(&installer, &strict_document());
+        let crashing = host
+            .installer(FakeAuthority::granting())
+            .crashing_at("remove_after_intent");
+        crash(|| crashing.rollback());
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::Cleared);
+        installer.verify_recorded().expect("the install was left intact");
+
+        // After the restore but before the bookkeeping: the original bytes are
+        // back and the leftover record is cleaned up.
+        let crashing = host
+            .installer(FakeAuthority::granting())
+            .crashing_at("remove_after_mutation");
+        crash(|| crashing.rollback());
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::RolledForward);
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), first);
+        assert_eq!(installer.rollback().unwrap(), ManagedRollbackOutcome::NothingToDo);
+
+        // With no prior file the removal deletes, and a crash after it finishes.
+        let host = Host::new();
+        let installer = host.installer(FakeAuthority::granting());
+        install_doc(&installer, &document());
+        let crashing = host
+            .installer(FakeAuthority::granting())
+            .crashing_at("remove_after_mutation");
+        crash(|| crashing.rollback());
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::RolledForward);
+        assert!(!host.target.exists());
+        assert!(work_dir_names(&host).is_empty(), "{:?}", work_dir_names(&host));
+    }
+
+    #[test]
+    fn a_file_changed_by_someone_else_after_the_crash_is_refused_and_left_alone() {
+        let host = Host::new();
+        let installer = host.installer(FakeAuthority::granting());
+        let crashing = host.installer(FakeAuthority::granting()).crashing_at("after_place");
+        let disclosure = crashing.disclose(&document()).expect("disclosure");
+        crash(|| crashing.install(&disclosure));
+
+        let theirs = r#"{"someone":"else"}"#;
+        std::fs::write(&host.target, theirs).unwrap();
+        let authority = FakeAuthority::granting();
+        let err = host
+            .installer(authority.clone())
+            .recover()
+            .expect_err("a digest that matches neither state must be refused");
+        assert!(
+            matches!(&err, ManagedSettingsError::RecoveryRefused { detail, .. } if detail.contains("someone else")),
+            "{err}"
+        );
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), theirs);
+        assert!(
+            authority.calls().is_empty(),
+            "nothing may be elevated for a refused recovery"
+        );
+        // The refusal is stable: asking again changes nothing.
+        host.installer(authority).recover().expect_err("still refused");
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), theirs);
+
+        // The same holds for an interrupted removal.
+        let host = Host::new();
+        let installer = host.installer(FakeAuthority::granting());
+        install_doc(&installer, &document());
+        let crashing = host
+            .installer(FakeAuthority::granting())
+            .crashing_at("remove_after_intent");
+        crash(|| crashing.rollback());
+        std::fs::write(&host.target, theirs).unwrap();
+        installer.recover().expect_err("refused");
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), theirs);
+    }
+
+    #[test]
+    fn install_and_removal_reconcile_an_interrupted_install_first() {
+        let host = Host::new();
+        let crashing = host.installer(FakeAuthority::granting()).crashing_at("after_place");
+        let doc = document();
+        let disclosure = crashing.disclose(&doc).expect("disclosure");
+        crash(|| crashing.install(&disclosure));
+        assert!(host.target.exists(), "the crash left an undescribed managed file");
+
+        // Status-style reads must not elevate: they say what to run instead.
+        let err = host
+            .installer(FakeAuthority::granting())
+            .verify_recorded()
+            .expect_err("pending");
+        assert!(err.to_string().contains("aasm integrations recover"), "{err}");
+
+        // A removal reconciles first, so the stray file is gone.
+        let installer = host.installer(FakeAuthority::granting());
+        assert_eq!(installer.rollback().unwrap(), ManagedRollbackOutcome::NothingToDo);
+        assert!(!host.target.exists());
+        install_doc(&installer, &doc);
     }
 
     #[test]

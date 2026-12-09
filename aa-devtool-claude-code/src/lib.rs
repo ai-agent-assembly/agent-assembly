@@ -36,7 +36,8 @@ pub use brokered_authority::BrokeredAuthority;
 pub use executor::ClaudeCodeStepExecutor;
 pub use lifecycle::ClaudeCodeIntegration;
 pub use managed_settings::{
-    ConsentDisclosure, ManagedSettingsError, ManagedSettingsInstaller, PrivilegedFileAuthority, MANAGED_SETTINGS_PATH,
+    ConsentDisclosure, ManagedRecoveryOutcome, ManagedSettingsError, ManagedSettingsInstaller, PrivilegedFileAuthority,
+    MANAGED_SETTINGS_PATH,
 };
 pub use probe::{ProbeReport, ProbeRequest, ProtectionProbe};
 pub use scope::{ClaudeCodePaths, ScopeError};
