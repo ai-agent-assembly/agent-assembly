@@ -3356,6 +3356,7 @@ esac
             ElevationOutcome::Cancelled(why) => assert!(why.contains("sudo was stopped"), "{why}"),
             other => panic!("expected Cancelled, got {other:?}"),
         }
-        assert!(elevator.authenticated_with.is_none());
+        // A killed `sudo -v` may have left a timestamp, so `sudo -k` is still owed.
+        assert!(elevator.authenticated_with.is_some());
     }
 }
