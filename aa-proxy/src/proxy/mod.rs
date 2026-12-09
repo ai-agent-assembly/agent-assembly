@@ -33,7 +33,7 @@ use crate::intercept::mcp::{
 };
 use crate::intercept::{InterceptVerdict, Interceptor, ResponseScan, VerdictDecision};
 use crate::mcp_enforce::{evaluate_mcp_call, evaluate_mcp_result, fail_closed_reason, McpDecision};
-use crate::origin::{ConnectionEnds, OriginRefusal, OriginVerifier};
+use crate::origin::{ConnectionEnds, OriginChecker, OriginRefusal};
 use crate::probe_adjudication::{ProbeAdjudication, ProbeCorrelation, PROBE_CORRELATION_HEADER};
 use crate::proxy::http::{
     read_http_request, read_http_response_body, read_line_capped, serialize_http_request,
@@ -58,6 +58,9 @@ use aa_core::types::sensitive_data::{ExecutionEvidence, TransmissionEvidence};
 /// (the trusted endpoint itself relaying back through some other path)
 /// degrades to this bounded failure, feeding D4's fail-closed behaviour,
 /// rather than hanging the connection task indefinitely.
+/// Concurrent origin checks allowed at once (see `admit`).
+static ORIGIN_CHECKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
+
 const TRUSTED_PROXY_DIAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long [`ProxyServer::relay_mcp_response`] waits for
@@ -311,7 +314,7 @@ tokio::task_local! {
 /// How a governed proxy decides, per accepted connection, whether to serve it.
 enum OriginGate {
     /// Check each connection against the launch's process tree.
-    Verify(Arc<OriginVerifier>),
+    Verify(Arc<OriginChecker>),
     /// The platform cannot perform the check: refuse every connection, with this reason.
     RefuseAll(OriginRefusal),
 }
@@ -630,7 +633,7 @@ impl ProxyServer {
         // against, so refuse to start rather than serve everyone; a platform that cannot do
         // the check starts but refuses every connection (see `OriginGate::RefuseAll`).
         if self.is_governed() {
-            let gate = match OriginVerifier::for_launch(self.config.parent_pid) {
+            let gate = match OriginChecker::for_launch(self.config.parent_pid) {
                 Ok(verifier) => OriginGate::Verify(Arc::new(verifier)),
                 Err(reason) if reason.is_unsupported_platform() => {
                     tracing::error!(%reason, "governed launch: every connection will be refused");
@@ -2843,7 +2846,7 @@ impl ProxyServer {
     /// Serve one accepted connection, after the governed launch's origin check (AAASM-6496).
     ///
     /// An ungoverned proxy serves it as before, with origin `not_verified`. A governed one
-    /// serves it only when [`OriginVerifier`] finds the client end held by a process of the
+    /// serves it only when [`OriginChecker`] finds the client end held by a process of the
     /// launch tree; otherwise it writes a 403, records an audited refusal and closes. The
     /// check runs before a byte of the request is read, so a refused connection never
     /// reaches a policy decision or a dial.
@@ -2877,11 +2880,16 @@ impl ProxyServer {
             .local_addr()
             .map_err(|e| OriginRefusal::Lookup(format!("local address: {e}")))?;
         let ends = ConnectionEnds { client: peer, proxy };
-        // The lookup reads the process table with blocking syscalls.
+        // Each check reads the whole process table with blocking syscalls; cap how many run
+        // at once so a local connection flood cannot exhaust the blocking pool. Past the cap
+        // the connection is refused (fail closed), not queued.
+        let _permit = ORIGIN_CHECKS
+            .try_acquire()
+            .map_err(|_| OriginRefusal::Lookup("too many concurrent origin checks".into()))?;
         tokio::task::spawn_blocking(move || verifier.check(&ends))
             .await
             .map_err(|e| OriginRefusal::Lookup(format!("origin check task: {e}")))?
-            .map(|verified| verified.assurance())
+            .map(|checked| checked.assurance())
     }
 
     /// Refuse a connection whose origin could not be established: log why, record the

@@ -8,7 +8,7 @@
 //! same-user process that could reach the loopback port was served and attributed to
 //! the launch.
 //!
-//! `OriginVerifier::check` closes that gap, at accept time, for one fact only:
+//! `OriginChecker::check` closes that gap, at accept time, for one fact only:
 //!
 //! > a process of the launch's process tree, owned by the proxy's own user, holds the
 //! > **client end** of this TCP connection.
@@ -43,6 +43,13 @@
 //!   and connect from there.
 //! * **Grant theft.** The check says nothing about the grant itself. A process that
 //!   obtains the grant from a tree process can use it until its lifetime ends.
+//! * **Availability.** Every accepted connection costs a process-table read, and a
+//!   refused one writes a log line and an audit record, unthrottled. The proxy caps
+//!   concurrent checks (excess connections are refused, fail closed), but a local
+//!   process can still make the proxy slow or noisy; this check is not a rate limiter.
+//! * **Root start marker.** It is read when the proxy starts, not when `aasm run`
+//!   spawned it; a root that died and had its pid reused before that moment would be
+//!   taken as the root.
 //! * **Time of check.** The check runs once per accepted connection. A descriptor
 //!   handed out after accept, or a holder that exits before the lookup, is not seen
 //!   (the second case is a false refusal, below).
@@ -113,6 +120,10 @@ pub enum OriginRefusal {
     /// proxy recorded (its pid was reused).
     #[error("the launch root process is gone or was replaced by another process")]
     LaunchRootGone,
+    /// `AA_PROXY_PARENT_PID` is 0 or 1 (or otherwise not a plausible launcher), so the
+    /// "tree" would be the whole machine.
+    #[error("the launch root pid {0} is not a plausible launcher process")]
+    ImplausibleLaunchRoot(u32),
     /// This platform has no implementation of the check.
     #[error("connection-origin checking is not implemented on this platform")]
     UnsupportedPlatform,
@@ -134,13 +145,13 @@ impl OriginRefusal {
     }
 }
 
-/// A connection that passed the check. Only `OriginVerifier::check` makes one.
+/// A connection that passed the check. Only `OriginChecker::check` makes one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VerifiedOrigin {
+pub struct CheckedOrigin {
     holder: u32,
 }
 
-impl VerifiedOrigin {
+impl CheckedOrigin {
     /// The tree process that held the client end when the check ran.
     pub fn holder_pid(&self) -> u32 {
         self.holder
@@ -160,13 +171,13 @@ struct LaunchRoot {
 }
 
 /// Checks accepted connections against one launch's process tree.
-pub struct OriginVerifier {
+pub struct OriginChecker {
     root: LaunchRoot,
     uid: u32,
     table: Box<dyn ProcessTable>,
 }
 
-impl OriginVerifier {
+impl OriginChecker {
     /// Record the launch root (`AA_PROXY_PARENT_PID`) with its start marker, against the
     /// host's own process table.
     pub fn for_launch(root_pid: Option<u32>) -> Result<Self, OriginRefusal> {
@@ -181,6 +192,9 @@ impl OriginVerifier {
         table: Box<dyn ProcessTable>,
     ) -> Result<Self, OriginRefusal> {
         let pid = root_pid.ok_or(OriginRefusal::NoLaunchRoot)?;
+        if pid <= 1 {
+            return Err(OriginRefusal::ImplausibleLaunchRoot(pid));
+        }
         let procs = table.snapshot().map_err(|e| {
             if e == UNSUPPORTED {
                 OriginRefusal::UnsupportedPlatform
@@ -204,7 +218,7 @@ impl OriginVerifier {
     /// Whether a process of the launch tree holds the client end of `ends`.
     ///
     /// Blocking: it reads the process table. Call it from `spawn_blocking`.
-    pub(crate) fn check(&self, ends: &ConnectionEnds) -> Result<VerifiedOrigin, OriginRefusal> {
+    pub(crate) fn check(&self, ends: &ConnectionEnds) -> Result<CheckedOrigin, OriginRefusal> {
         let ip = ends.client.ip().to_canonical();
         if !ip.is_loopback() {
             return Err(OriginRefusal::NotLoopback(ip));
@@ -222,7 +236,7 @@ impl OriginVerifier {
             .client_end_holder(&members, ends, self.uid)
             .map_err(OriginRefusal::Lookup)?
         {
-            Some(holder) => Ok(VerifiedOrigin { holder }),
+            Some(holder) => Ok(CheckedOrigin { holder }),
             None => Err(OriginRefusal::NotHeldByLaunchTree),
         }
     }
@@ -668,6 +682,26 @@ mod tests {
         }
     }
 
+    /// A table that fails: `snapshot_fails` makes the snapshot error, otherwise only the holder lookup errors.
+    struct Broken {
+        snapshot_fails: bool,
+        procs: Vec<(u32, ProcInfo)>,
+    }
+
+    impl ProcessTable for Broken {
+        fn snapshot(&self) -> Result<Vec<(u32, ProcInfo)>, String> {
+            if self.snapshot_fails {
+                Err("table unreadable".into())
+            } else {
+                Ok(self.procs.clone())
+            }
+        }
+
+        fn client_end_holder(&self, _: &[u32], _: &ConnectionEnds, _: u32) -> Result<Option<u32>, String> {
+            Err("fd scan failed".into())
+        }
+    }
+
     const CLIENT: &str = "127.0.0.1:50000";
     const PROXY: &str = "127.0.0.1:8080";
 
@@ -690,8 +724,43 @@ mod tests {
         ]
     }
 
-    fn verifier(procs: Vec<(u32, ProcInfo)>, sockets: Vec<(u32, SocketAddr, SocketAddr)>) -> OriginVerifier {
-        OriginVerifier::with_table(Some(100), UID, Box::new(Fake { procs, sockets })).unwrap()
+    fn verifier(procs: Vec<(u32, ProcInfo)>, sockets: Vec<(u32, SocketAddr, SocketAddr)>) -> OriginChecker {
+        OriginChecker::with_table(Some(100), UID, Box::new(Fake { procs, sockets })).unwrap()
+    }
+
+    #[test]
+    fn a_process_table_error_at_check_time_refuses_never_admits() {
+        let mut v = verifier(launch(), vec![(103, addr(CLIENT), addr(PROXY))]);
+        v.table = Box::new(Broken {
+            snapshot_fails: true,
+            procs: launch(),
+        });
+        assert!(matches!(v.check(&ends()), Err(OriginRefusal::Lookup(_))));
+    }
+
+    #[test]
+    fn a_holder_lookup_error_refuses_never_admits() {
+        let mut v = verifier(launch(), vec![]);
+        v.table = Box::new(Broken {
+            snapshot_fails: false,
+            procs: launch(),
+        });
+        assert!(matches!(v.check(&ends()), Err(OriginRefusal::Lookup(_))));
+    }
+
+    #[test]
+    fn a_launch_root_of_pid_zero_or_one_is_refused() {
+        for pid in [0u32, 1] {
+            let r = OriginChecker::with_table(
+                Some(pid),
+                UID,
+                Box::new(Fake {
+                    procs: launch(),
+                    sockets: vec![],
+                }),
+            );
+            assert!(matches!(r, Err(OriginRefusal::ImplausibleLaunchRoot(p)) if p == pid));
+        }
     }
 
     #[test]
@@ -741,7 +810,7 @@ mod tests {
             procs: table,
             sockets: vec![(103, addr(CLIENT), addr(PROXY))],
         };
-        let v2 = OriginVerifier {
+        let v2 = OriginChecker {
             root: v.root,
             uid: UID,
             table: Box::new(recycled),
@@ -754,7 +823,7 @@ mod tests {
         let v = verifier(launch(), vec![(103, addr(CLIENT), addr(PROXY))]);
         let mut table = launch();
         table.retain(|(p, _)| *p != 100);
-        let v2 = OriginVerifier {
+        let v2 = OriginChecker {
             root: v.root,
             uid: UID,
             table: Box::new(Fake {
@@ -812,7 +881,7 @@ mod tests {
             sockets: vec![],
         };
         assert!(matches!(
-            OriginVerifier::with_table(None, UID, Box::new(table)),
+            OriginChecker::with_table(None, UID, Box::new(table)),
             Err(OriginRefusal::NoLaunchRoot)
         ));
     }
@@ -828,7 +897,7 @@ mod tests {
                 Err(UNSUPPORTED.to_string())
             }
         }
-        let refusal = OriginVerifier::with_table(Some(100), UID, Box::new(Unsupported))
+        let refusal = OriginChecker::with_table(Some(100), UID, Box::new(Unsupported))
             .err()
             .unwrap();
         assert!(refusal.is_unsupported_platform());
@@ -920,7 +989,7 @@ mod tests {
         #[test]
         fn this_process_holding_the_client_end_is_in_its_own_tree() {
             let (client, accepted) = loopback_pair();
-            let v = OriginVerifier::for_launch(Some(std::process::id())).unwrap();
+            let v = OriginChecker::for_launch(Some(std::process::id())).unwrap();
             let verified = v
                 .check(&ends_of(&client, &accepted))
                 .expect("the client end is held by this process");
@@ -931,7 +1000,7 @@ mod tests {
         fn a_launch_rooted_elsewhere_does_not_contain_this_process() {
             let (client, accepted) = loopback_pair();
             let mut other = Command::new("sleep").arg("30").spawn().unwrap();
-            let v = OriginVerifier::for_launch(Some(other.id())).unwrap();
+            let v = OriginChecker::for_launch(Some(other.id())).unwrap();
             let refusal = v.check(&ends_of(&client, &accepted));
             let _ = other.kill();
             let _ = other.wait();
@@ -958,7 +1027,7 @@ mod tests {
                 client: peer,
                 proxy: accepted.local_addr().unwrap(),
             };
-            let v = OriginVerifier::for_launch(Some(std::process::id())).unwrap();
+            let v = OriginChecker::for_launch(Some(std::process::id())).unwrap();
             let verdict = v.check(&ends);
             drop(accepted);
             assert_eq!(verdict, Err(OriginRefusal::NotHeldByLaunchTree));
@@ -979,7 +1048,7 @@ mod tests {
                 client: peer,
                 proxy: accepted.local_addr().unwrap(),
             };
-            let v = OriginVerifier::for_launch(Some(std::process::id())).unwrap();
+            let v = OriginChecker::for_launch(Some(std::process::id())).unwrap();
             let verdict = v.check(&ends);
             let _ = child.stdin.take().map(|mut s| s.flush());
             let _ = child.kill();
