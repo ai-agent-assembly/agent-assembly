@@ -229,6 +229,13 @@ pub enum ClientError {
     Denied(wire::Denied),
     /// The server answered something this client did not ask for.
     UnexpectedFrame,
+    /// The runtime accepted the request and then stayed silent past the
+    /// per-call deadline ([`DEFAULT_CALL_DEADLINE`]). The connection must not
+    /// be reused: a frame may have been abandoned half-read.
+    TimedOut {
+        /// How long the call was allowed.
+        after: Duration,
+    },
 }
 
 impl std::fmt::Display for ClientError {
@@ -244,6 +251,11 @@ impl std::fmt::Display for ClientError {
             ClientError::Incompatible(i) => write!(f, "{} — {}", i.reason, i.remediation),
             ClientError::Denied(d) => write!(f, "{} — {}", d.message, d.remediation),
             ClientError::UnexpectedFrame => f.write_str("the DI-API server sent an unexpected frame"),
+            ClientError::TimedOut { after } => write!(
+                f,
+                "the AASM runtime accepted the request and did not answer within {}s",
+                after.as_secs().max(1)
+            ),
         }
     }
 }
@@ -465,7 +477,17 @@ pub struct DevIntClient {
     token: Option<String>,
     next_request_id: u64,
     elevation_handler: Option<ElevationHandler>,
+    call_deadline: Duration,
 }
+
+/// How long a verb may go without the runtime saying anything before the call
+/// gives up (AAASM-6497).
+///
+/// Applies to every wait on the runtime *except* while a human is being asked
+/// for administrator authorization, which the elevation handler bounds itself
+/// (`CLIENT_ELEVATION_BUDGET`). The clock restarts after each elevation answer,
+/// because what follows is the runtime's own work again.
+pub const DEFAULT_CALL_DEADLINE: Duration = Duration::from_secs(30);
 
 impl DevIntClient {
     /// Look for a running runtime without connecting.
@@ -612,7 +634,15 @@ impl DevIntClient {
             token: capability_token,
             next_request_id: 1,
             elevation_handler: None,
+            call_deadline: DEFAULT_CALL_DEADLINE,
         })
+    }
+
+    /// Change how long a verb may stay silent before [`ClientError::TimedOut`].
+    #[must_use]
+    pub fn with_call_deadline(mut self, deadline: Duration) -> Self {
+        self.call_deadline = deadline;
+        self
     }
 
     /// Install the handler that answers the runtime's elevation requests.
@@ -824,7 +854,12 @@ impl DevIntClient {
         self.next_request_id += 1;
         codec::write_client_frame(&mut self.writer, DiFrame::Request(Box::new(request))).await?;
         loop {
-            match codec::read_response_frame(&mut self.reader).await? {
+            let frame = tokio::time::timeout(self.call_deadline, codec::read_response_frame(&mut self.reader))
+                .await
+                .map_err(|_| ClientError::TimedOut {
+                    after: self.call_deadline,
+                })??;
+            match frame {
                 DiResponseFrame::Response(response) => return Ok(*response),
                 DiResponseFrame::Denied(denied) => return Err(ClientError::Denied(denied)),
                 // The runtime is blocked on this answer while the verb is in
@@ -860,6 +895,43 @@ mod tests {
         DevIntClient::connect(server.socket_path(), "reference-client", "0.1.0", token)
             .await
             .expect("connect")
+    }
+
+    /// AAASM-6497 — a runtime that completes the handshake and then goes silent
+    /// on a verb must fail that call on its deadline instead of holding the
+    /// caller for as long as the runtime stays wedged.
+    #[tokio::test]
+    async fn a_verb_the_runtime_never_answers_times_out() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("devint.sock");
+        let listener = tokio::net::UnixListener::bind(&path).expect("bind");
+        let silent = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let (reader, writer) = stream.into_split();
+            let mut reader = BufReader::new(reader);
+            let mut writer = BufWriter::new(writer);
+            codec::read_frame(&mut reader).await.expect("hello");
+            let ack = wire::HelloAck {
+                di_api_version: DI_API_MAX_SUPPORTED,
+                ..Default::default()
+            };
+            codec::write_frame(&mut writer, DiResponseFrame::HelloAck(ack))
+                .await
+                .expect("ack");
+            codec::read_frame(&mut reader).await.expect("request");
+            std::future::pending::<()>().await;
+        });
+
+        let mut client = DevIntClient::connect(&path, "reference-client", "0.1.0", None)
+            .await
+            .expect("connect")
+            .with_call_deadline(Duration::from_millis(150));
+        let started = std::time::Instant::now();
+        let error = client.list_tools().await.expect_err("nobody answers");
+        silent.abort();
+
+        assert!(matches!(error, ClientError::TimedOut { .. }), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     }
 
     /// AAASM-5667 — a peer that accepts the connection and never answers must
