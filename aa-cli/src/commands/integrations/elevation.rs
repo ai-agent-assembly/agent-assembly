@@ -154,12 +154,12 @@ pub const MANAGED_DOCUMENT_RECOMMENDED: &str = concat!(
     "  \"allowManagedHooksOnly\": false,\n",
     "  \"allowManagedMcpServersOnly\": false,\n",
     "  \"allowManagedPermissionRulesOnly\": true,\n",
-    "  \"disableBypassPermissionsMode\": true,\n",
     "  \"permissionMode\": \"default\",\n",
     "  \"permissions\": {\n",
     "    \"allow\": [],\n",
     "    \"defaultMode\": \"default\",\n",
-    "    \"deny\": []\n",
+    "    \"deny\": [],\n",
+    "    \"disableBypassPermissionsMode\": \"disable\"\n",
     "  }\n",
     "}"
 );
@@ -171,12 +171,13 @@ pub const MANAGED_DOCUMENT_STRICT: &str = concat!(
     "  \"allowManagedHooksOnly\": true,\n",
     "  \"allowManagedMcpServersOnly\": true,\n",
     "  \"allowManagedPermissionRulesOnly\": true,\n",
-    "  \"disableBypassPermissionsMode\": true,\n",
+    "  \"allowedMcpServers\": [],\n",
     "  \"permissionMode\": \"plan\",\n",
     "  \"permissions\": {\n",
     "    \"allow\": [],\n",
     "    \"defaultMode\": \"plan\",\n",
-    "    \"deny\": []\n",
+    "    \"deny\": [],\n",
+    "    \"disableBypassPermissionsMode\": \"disable\"\n",
     "  }\n",
     "}"
 );
