@@ -483,11 +483,24 @@ pub struct DevIntClient {
 /// How long a verb may go without the runtime saying anything before the call
 /// gives up (AAASM-6497).
 ///
+/// 180 s, not a tight figure, because the DI protocol has no keepalive frame: a
+/// verb that is legitimately slow (a verify probe, an apply that places several
+/// files) is silent for its whole run, and cutting it off while the runtime
+/// keeps working reports a failure for work that then completes. Override per
+/// client with [`DevIntClient::with_call_deadline`].
+///
 /// Applies to every wait on the runtime *except* while a human is being asked
 /// for administrator authorization, which the elevation handler bounds itself
 /// (`CLIENT_ELEVATION_BUDGET`). The clock restarts after each elevation answer,
 /// because what follows is the runtime's own work again.
-pub const DEFAULT_CALL_DEADLINE: Duration = Duration::from_secs(30);
+///
+/// A verb silent for longer than this is reported as
+/// [`ClientError::TimedOut`], which the CLI surfaces as `RuntimeUnavailable`
+/// with the hint that the host may be partly changed and `status` should be
+/// run first. A client must not be reused after a timeout: a frame may have
+/// been abandoned half-read, so a caller that needs to act afterwards (a
+/// rollback, say) opens a new client.
+pub const DEFAULT_CALL_DEADLINE: Duration = Duration::from_secs(180);
 
 impl DevIntClient {
     /// Look for a running runtime without connecting.
