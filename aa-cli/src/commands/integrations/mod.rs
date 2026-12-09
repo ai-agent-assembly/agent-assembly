@@ -39,6 +39,7 @@ pub mod install;
 pub mod list;
 pub mod model;
 pub mod plan;
+pub mod progress;
 pub mod recover;
 pub mod remove;
 pub mod render;
@@ -167,6 +168,7 @@ pub enum IntegrationsCommands {
 
 /// Dispatch an `aasm integrations` subcommand.
 pub fn dispatch(args: IntegrationsArgs, output: OutputFormat) -> ExitCode {
+    progress::install(progress::Reporter::for_stderr(output));
     let options = |sensitivity| SessionOptions {
         no_autostart: args.no_autostart,
         allow_unverified_runtime: args.allow_unverified_runtime,
