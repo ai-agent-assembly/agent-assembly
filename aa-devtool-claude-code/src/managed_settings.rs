@@ -2569,7 +2569,6 @@ mod tests {
     #[test]
     fn a_file_changed_by_someone_else_after_the_crash_is_refused_and_left_alone() {
         let host = Host::new();
-        let installer = host.installer(FakeAuthority::granting());
         let crashing = host.installer(FakeAuthority::granting()).crashing_at("after_place");
         let disclosure = crashing.disclose(&document()).expect("disclosure");
         crash(|| crashing.install(&disclosure));
