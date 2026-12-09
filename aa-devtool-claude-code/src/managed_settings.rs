@@ -317,6 +317,60 @@ pub trait PrivilegedFileAuthority: fmt::Debug + Send + Sync {
 ///
 /// # What it runs, and what it refuses to run
 ///
+/// How long the macOS authorization dialog may stay unanswered. Matches the
+/// terminal path's client budget (`CLIENT_ELEVATION_BUDGET`, 8 minutes), which
+/// is kept a minute inside the runtime's own cancel so the host is never changed
+/// behind a record that says it was not (AAASM-6497).
+const GUI_AUTHORIZATION_BUDGET: std::time::Duration = std::time::Duration::from_secs(8 * 60);
+
+/// Run `command` to completion unless it outlives `budget`, in which case it is
+/// killed and `Ok(None)` is returned. Only stderr is captured.
+///
+/// stderr is read on a thread so a descendant that keeps the pipe open cannot
+/// hold the caller past the deadline.
+// Used by the macOS-only `run`; the tests exercise it on every host.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn output_within(
+    mut command: std::process::Command,
+    budget: std::time::Duration,
+) -> std::io::Result<Option<std::process::Output>> {
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    if let Some(mut stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = stderr.read_to_end(&mut text);
+            let _ = tx.send(text);
+        });
+    }
+    let deadline = Instant::now() + budget;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    let stderr = rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+    Ok(Some(std::process::Output {
+        status,
+        stdout: Vec::new(),
+        stderr,
+    }))
+}
+
 /// One `osascript … with administrator privileges` invocation per operation,
 /// whose script is a single `/usr/bin/install` (or `/bin/rm`) against paths this
 /// process chose. It refuses before spawning anything when the target is not
@@ -364,12 +418,20 @@ impl MacOsAdminAuthority {
     #[cfg(target_os = "macos")]
     fn run(&self, script: &str) -> Result<(), ManagedSettingsError> {
         let literal = Self::applescript_quote(script);
-        let output = std::process::Command::new("/usr/bin/osascript")
+        let mut command = std::process::Command::new("/usr/bin/osascript");
+        command
             .arg("-e")
-            .arg(format!("do shell script {literal} with administrator privileges"))
-            .output()
+            .arg(format!("do shell script {literal} with administrator privileges"));
+        let output = output_within(command, GUI_AUTHORIZATION_BUDGET)
             .map_err(|e| ManagedSettingsError::AuthorizationUnavailable {
                 detail: format!("the macOS authorization helper could not be started: {e}"),
+            })?
+            .ok_or_else(|| ManagedSettingsError::PermissionRequired {
+                path: MANAGED_SETTINGS_PATH.to_string(),
+                detail: format!(
+                    "the macOS authorization dialog was not answered within {} minutes and was closed",
+                    GUI_AUTHORIZATION_BUDGET.as_secs() / 60
+                ),
             })?;
         if output.status.success() {
             return Ok(());
@@ -2953,5 +3015,28 @@ mod managed_evidence_tests {
         // absent, which is exactly `NotInstalled`. The point is that the public
         // function takes no path argument at all.
         let _: Result<PathBuf, ManagedEvidenceRejection> = managed_installation_evidence();
+    }
+
+    /// AAASM-6497: an authorization helper that never returns is killed at its
+    /// budget instead of holding the install indefinitely.
+    #[test]
+    fn a_helper_that_outlives_its_budget_is_killed() {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "sleep 60"]);
+        let started = std::time::Instant::now();
+        let result = output_within(command, std::time::Duration::from_millis(200)).expect("spawned");
+        assert!(result.is_none(), "must report the timeout");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_helper_that_finishes_in_time_reports_its_status_and_stderr() {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "echo denied >&2; exit 3"]);
+        let out = output_within(command, std::time::Duration::from_secs(10))
+            .expect("spawned")
+            .expect("finished");
+        assert_eq!(out.status.code(), Some(3));
+        assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), "denied");
     }
 }
