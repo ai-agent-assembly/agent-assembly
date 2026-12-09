@@ -832,6 +832,10 @@ pub enum Mode {
     /// only when the root-owned file on disk is already one of this build's
     /// documents; roll back only a completed placement.
     Repair,
+    /// `recover`: undo what an interrupted install or removal left behind —
+    /// restore a backup or delete the file — without a prior placement in this
+    /// run, because the placement being undone happened in an earlier one.
+    Recover,
 }
 
 /// Answers the runtime's elevation requests with `sudo`.
@@ -949,7 +953,8 @@ impl Elevator {
             (Mode::Install | Mode::Repair, K::InstallFile, P::PlaceReviewed) => true,
             (Mode::Install | Mode::Repair, K::InstallFile, P::RestoreBackup)
             | (Mode::Install | Mode::Repair, K::DeleteFile, P::Remove) => rolling_back,
-            (Mode::Remove, K::DeleteFile, P::Remove) | (Mode::Remove, K::InstallFile, P::RestoreBackup) => true,
+            (Mode::Remove | Mode::Recover, K::DeleteFile, P::Remove)
+            | (Mode::Remove | Mode::Recover, K::InstallFile, P::RestoreBackup) => true,
             _ => false,
         }
     }
@@ -997,7 +1002,7 @@ impl Elevator {
         match kind {
             wire::ElevationKind::InstallFile => self.install_verified(request, purpose, &paths),
             _ => {
-                if self.mode == Mode::Remove
+                if matches!(self.mode, Mode::Remove | Mode::Recover)
                     && !self.assume_yes
                     && !confirm_on_tty(
                         &format!("Delete the administrator-owned managed-settings file {}?", paths.target),
@@ -1396,6 +1401,63 @@ impl Elevator {
 impl Drop for Elevator {
     fn drop(&mut self) {
         self.drop_ticket();
+    }
+}
+
+/// Answers the installer's own elevation requests in-process, for commands that
+/// drive the installer directly instead of through the runtime (`recover`).
+///
+/// Every request still goes through [`Elevator::perform`], so the same document
+/// allowlist, tty confirmations and `sudo -k` apply as on the runtime-brokered
+/// path.
+pub struct LocalBroker {
+    elevator: Mutex<Elevator>,
+}
+
+impl LocalBroker {
+    /// A broker over `elevator`.
+    pub fn new(elevator: Elevator) -> Self {
+        Self {
+            elevator: Mutex::new(elevator),
+        }
+    }
+}
+
+impl std::fmt::Debug for LocalBroker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalBroker").finish_non_exhaustive()
+    }
+}
+
+impl aa_core::integration::ElevationBroker for LocalBroker {
+    fn perform(&self, operation: &aa_core::integration::ElevatedOperation) -> ElevationOutcome {
+        use aa_core::integration::{ElevatedKind, ElevationPurpose};
+        let request = wire::ElevationRequest {
+            kind: match operation.kind {
+                ElevatedKind::InstallFile => wire::ElevationKind::InstallFile,
+                ElevatedKind::DeleteFile => wire::ElevationKind::DeleteFile,
+            } as i32,
+            purpose: match operation.purpose {
+                ElevationPurpose::PlaceReviewed => wire::ElevationPurpose::PlaceReviewed,
+                ElevationPurpose::RestoreBackup => wire::ElevationPurpose::RestoreBackup,
+                ElevationPurpose::Remove => wire::ElevationPurpose::Remove,
+            } as i32,
+            target: operation.target.display().to_string(),
+            staged_path: operation
+                .staged
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+            staged_sha256: operation.staged_sha256.clone().unwrap_or_default(),
+            ..Default::default()
+        };
+        let mut elevator = self.elevator.lock().unwrap_or_else(|e| e.into_inner());
+        elevator.begin();
+        let outcome = elevator.perform(&request);
+        if outcome == ElevationOutcome::Completed || elevator.placed_this_op {
+            elevator.record.lock().expect("elevation record").changed = true;
+        }
+        outcome
     }
 }
 

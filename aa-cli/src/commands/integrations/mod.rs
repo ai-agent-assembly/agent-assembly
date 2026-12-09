@@ -39,6 +39,7 @@ pub mod install;
 pub mod list;
 pub mod model;
 pub mod plan;
+pub mod recover;
 pub mod remove;
 pub mod render;
 pub mod repair;
@@ -160,6 +161,8 @@ pub enum IntegrationsCommands {
     Repair(repair::RepairArgs),
     /// Remove an integration and restore what it replaced.
     Remove(remove::RemoveArgs),
+    /// Reconcile an install or removal that was interrupted.
+    Recover(recover::RecoverArgs),
 }
 
 /// Dispatch an `aasm integrations` subcommand.
@@ -184,6 +187,7 @@ pub fn dispatch(args: IntegrationsArgs, output: OutputFormat) -> ExitCode {
         IntegrationsCommands::Verify(a) => verify::run(a, options(Sensitivity::Privileged), output),
         IntegrationsCommands::Repair(a) => repair::run(a, options(Sensitivity::Privileged), output),
         IntegrationsCommands::Remove(a) => remove::run(a, options(Sensitivity::Privileged), output),
+        IntegrationsCommands::Recover(a) => recover::run(a, output),
     }
 }
 
