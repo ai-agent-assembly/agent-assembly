@@ -15,6 +15,12 @@
 //! unchanged. With `--output json|yaml` they are versioned JSON lines
 //! (`{"schema":"aasm-progress/1",…}`) so a harness can follow along.
 //!
+//! A non-interactive run that wants progress therefore asks for it with
+//! `--output json`. `--output table` to a pipe stays silent on purpose
+//! (ADR 0043 §5 requires the JSON-lines form to be *offered* for non-interactive
+//! use, not forced on a table run): turning it on by default would change what a
+//! script capturing a table run's stderr sees.
+//!
 //! No percentages are reported: nothing here knows how much work remains, and an
 //! invented number is worse than none.
 

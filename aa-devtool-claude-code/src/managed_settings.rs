@@ -3095,6 +3095,22 @@ mod tests {
     }
 
     #[test]
+    fn a_disclosure_beside_a_live_operation_refuses_instead_of_clearing_its_intent() {
+        let host = Host::new();
+        let installer = host.installer(FakeAuthority::granting()).probing_owner_with(owner_gone);
+        forged_install_intent(&installer, None, None, &document());
+        let held = std::fs::File::open(&host.work).unwrap();
+        assert!(try_flock_exclusive(&held).unwrap());
+
+        let err = installer.disclose(&document()).expect_err("the lock is held elsewhere");
+        assert!(err.to_string().contains("operation lock"), "{err}");
+        assert!(
+            host.work.join(INTENT_FILE).exists(),
+            "the live operation's intent was cleared"
+        );
+    }
+
+    #[test]
     fn an_authority_error_after_the_target_changed_keeps_the_intent_for_recovery() {
         let host = Host::new();
         let failing = host.installer(Arc::new(FakeAuthority::new(FakeBehaviour::PlaceThenFail)));
