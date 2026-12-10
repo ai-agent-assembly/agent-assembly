@@ -586,6 +586,97 @@ async fn a_probe_whose_connect_is_refused_is_marked_synthetic() {
     assert!(entry.execution.establishes_non_transmission());
 }
 
+// ── X-AA-Deny-Rule on CONNECT refusals (AAASM-6500) ───────────────────────
+
+/// Send a raw CONNECT for `authority` and return the proxy's whole refusal head.
+async fn connect_refusal_head(proxy: SocketAddr, authority: &str) -> String {
+    let mut stream = TcpStream::connect(proxy).await.unwrap();
+    let connect = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
+    stream.write_all(connect.as_bytes()).await.unwrap();
+    let mut head = Vec::new();
+    stream.read_to_end(&mut head).await.unwrap();
+    String::from_utf8_lossy(&head).into_owned()
+}
+
+fn assert_deny_head(head: &str, rule: &str) {
+    assert!(head.starts_with("HTTP/1.1 403 Forbidden\r\n"), "got: {head:?}");
+    assert!(
+        head.contains(&format!("\r\nX-AA-Deny-Rule: {rule}\r\n")),
+        "expected rule {rule}, got: {head:?}"
+    );
+    assert!(head.contains("\r\nContent-Length: 0\r\n"), "got: {head:?}");
+    assert!(head.ends_with("\r\n\r\n"), "no body may follow: {head:?}");
+}
+
+#[tokio::test]
+async fn a_denylisted_connect_names_the_denylist_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let (proxy, _audit) = start_proxy(
+        Fixture {
+            denied_hosts: vec![DENIED_HOST.to_string()],
+            ..Fixture::default()
+        },
+        dir.path(),
+    )
+    .await;
+    let head = connect_refusal_head(proxy, &format!("{DENIED_HOST}:443")).await;
+    assert_deny_head(&head, "egress-denylist");
+}
+
+#[tokio::test]
+async fn an_allowlist_miss_connect_names_the_allowlist_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let (proxy, _audit) = start_proxy(
+        Fixture {
+            network_allowlist: vec![LLM_HOST.to_string()],
+            ..Fixture::default()
+        },
+        dir.path(),
+    )
+    .await;
+    let head = connect_refusal_head(proxy, "unlisted.example.com:443").await;
+    assert_deny_head(&head, "egress-allowlist");
+}
+
+#[tokio::test]
+async fn a_blocked_address_connect_names_the_ssrf_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let (proxy, _audit) = start_proxy(
+        Fixture {
+            block_private_targets: true,
+            ..Fixture::default()
+        },
+        dir.path(),
+    )
+    .await;
+    let head = connect_refusal_head(proxy, "169.254.169.254:443").await;
+    assert_deny_head(&head, "ssrf-blocked-address");
+}
+
+#[tokio::test]
+async fn a_gateway_denied_connect_names_the_gateway_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let gateway = gateway_stub::spawn_network_allow_one_host_gateway(MITM_HOST).await;
+    let (proxy, _audit) = start_proxy(
+        Fixture {
+            gateway_endpoint: Some(gateway),
+            ..Fixture::default()
+        },
+        dir.path(),
+    )
+    .await;
+    let head = connect_refusal_head(proxy, "other.example.com:443").await;
+    assert_deny_head(&head, "gateway-egress-policy");
+}
+
+#[tokio::test]
+async fn an_ambiguous_authority_connect_names_its_own_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let (proxy, _audit) = start_proxy(Fixture::default(), dir.path()).await;
+    let head = connect_refusal_head(proxy, "api.openai.com:@evil.example:443").await;
+    assert_deny_head(&head, "ambiguous-authority");
+}
+
 // ── in-tunnel host forgery, on both MitM handlers ──────────────────────────
 
 #[tokio::test]

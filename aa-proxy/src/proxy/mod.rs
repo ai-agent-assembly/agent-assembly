@@ -273,6 +273,18 @@ impl EgressDenyReason {
         }
     }
 
+    /// Stable kebab-case rule id sent to the client as `X-AA-Deny-Rule`, so a
+    /// refused CONNECT says which Agent Assembly rule answered. Names the rule
+    /// only: never the host, the policy contents or any credential.
+    const fn deny_rule_id(self) -> &'static str {
+        match self {
+            Self::Denylist => "egress-denylist",
+            Self::NetworkAllowlist => "egress-allowlist",
+            Self::SsrfBlockedAddress => "ssrf-blocked-address",
+            Self::GatewayNetworkPolicy => "gateway-egress-policy",
+        }
+    }
+
     /// The rule as it is persisted on the decision record.
     const fn rule(self) -> RefusalRule {
         match self {
@@ -282,6 +294,18 @@ impl EgressDenyReason {
             Self::GatewayNetworkPolicy => RefusalRule::GatewayEgressPolicy,
         }
     }
+}
+
+/// Rule id for a CONNECT whose authority two parsers could read differently.
+const DENY_RULE_AMBIGUOUS_AUTHORITY: &str = "ambiguous-authority";
+
+/// Header naming the Agent Assembly rule that refused a CONNECT.
+const DENY_RULE_HEADER: &str = "X-AA-Deny-Rule";
+
+/// The CONNECT-time `403`: empty body, plus the rule header so the client can
+/// tell this proxy (and which rule) answered rather than some other listener.
+fn connect_denied_response(rule_id: &str) -> String {
+    format!("HTTP/1.1 403 Forbidden\r\n{DENY_RULE_HEADER}: {rule_id}\r\nContent-Length: 0\r\n\r\n")
 }
 
 impl std::fmt::Display for EgressDenyReason {
@@ -2994,7 +3018,8 @@ impl ProxyServer {
         // `strip_host_port` keeps `api.openai.com` out of `api.openai.com:@evil`,
         // so the allowlist would vouch for a name the dial never reaches.
         if aa_core::policy::egress_host_from_authority(target).is_none() {
-            tracing::info!(
+            tracing::warn!(
+                rule = DENY_RULE_AMBIGUOUS_AUTHORITY,
                 transmission = NOT_FORWARDED_BY_RULE.transmission.as_str(),
                 "CONNECT denied: ambiguous authority (fail-closed)",
             );
@@ -3009,7 +3034,7 @@ impl ProxyServer {
             );
             let mut stream = reader.into_inner();
             stream
-                .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                .write_all(connect_denied_response(DENY_RULE_AMBIGUOUS_AUTHORITY).as_bytes())
                 .await?;
             return Ok(());
         }
@@ -3021,8 +3046,9 @@ impl ProxyServer {
         // gateway's `policy.network` stage (AAASM-5851, managed mode).
         // Both return 403 + emit a deny decision and end the connection.
         if let Some(reason) = self.egress_deny_reason(host, 443, "https").await {
-            tracing::info!(
+            tracing::warn!(
                 %host,
+                rule = reason.deny_rule_id(),
                 transmission = NOT_FORWARDED_BY_RULE.transmission.as_str(),
                 "CONNECT denied: {reason}",
             );
@@ -3040,7 +3066,7 @@ impl ProxyServer {
             );
             let mut stream = reader.into_inner();
             stream
-                .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                .write_all(connect_denied_response(reason.deny_rule_id()).as_bytes())
                 .await?;
             self.interceptor.emit_policy_decision(host, true).await;
             return Ok(());
