@@ -983,6 +983,73 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     }
 
+    /// A runtime that answers `apply` only after `delay`, speaking nothing in
+    /// between — the shape of the macOS dialog being open.
+    async fn silent_then_apply_answer(path: &Path, delay: Duration) -> tokio::task::JoinHandle<()> {
+        let listener = tokio::net::UnixListener::bind(path).expect("bind");
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let (reader, writer) = stream.into_split();
+            let mut reader = BufReader::new(reader);
+            let mut writer = BufWriter::new(writer);
+            codec::read_frame(&mut reader).await.expect("hello");
+            let ack = wire::HelloAck {
+                di_api_version: DI_API_MAX_SUPPORTED,
+                ..Default::default()
+            };
+            codec::write_frame(&mut writer, DiResponseFrame::HelloAck(ack))
+                .await
+                .expect("ack");
+            codec::read_frame(&mut reader).await.expect("request");
+            tokio::time::sleep(delay).await;
+            let response = wire::Response {
+                apply: Some(wire::ApplyView::default()),
+                ..Default::default()
+            };
+            let _ = codec::write_frame(&mut writer, DiResponseFrame::Response(Box::new(response))).await;
+            std::future::pending::<()>().await;
+        })
+    }
+
+    /// AAASM-6497 — while the macOS dialog is open the runtime sends nothing, so
+    /// a `gui` request must outwait the ordinary call deadline or the CLI reports
+    /// a timeout for a file the user's approval then places.
+    #[tokio::test]
+    async fn a_gui_authorized_call_outwaits_the_ordinary_deadline() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("devint.sock");
+        let server = silent_then_apply_answer(&path, Duration::from_millis(400)).await;
+        let mut client = DevIntClient::connect(&path, "reference-client", "0.1.0", None)
+            .await
+            .expect("connect")
+            .with_call_deadline(Duration::from_millis(100))
+            .with_gui_call_deadline(Duration::from_secs(5));
+        let target = TargetRequest {
+            authorization_method: "gui",
+            ..Default::default()
+        };
+        let result = client.apply("claude-code", "plan", target).await;
+        server.abort();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// The counterpart: only an explicit `gui` request gets the longer wait, so
+    /// a wedged runtime on any other verb still fails on the ordinary deadline.
+    #[tokio::test]
+    async fn a_call_that_did_not_ask_for_gui_keeps_the_ordinary_deadline() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("devint.sock");
+        let server = silent_then_apply_answer(&path, Duration::from_millis(400)).await;
+        let mut client = DevIntClient::connect(&path, "reference-client", "0.1.0", None)
+            .await
+            .expect("connect")
+            .with_call_deadline(Duration::from_millis(100))
+            .with_gui_call_deadline(Duration::from_secs(5));
+        let result = client.apply("claude-code", "plan", TargetRequest::default()).await;
+        server.abort();
+        assert!(matches!(result, Err(ClientError::TimedOut { .. })), "{result:?}");
+    }
+
     /// AAASM-5667 — a peer that accepts the connection and never answers must
     /// fail the handshake on a deadline, not hold the caller forever.
     ///
