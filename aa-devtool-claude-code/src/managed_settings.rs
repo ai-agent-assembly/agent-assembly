@@ -1113,6 +1113,10 @@ impl ManagedSettingsInstaller {
     /// [`ManagedSettingsError::Io`] when the current file cannot be read.
     pub fn disclose(&self, proposed: &str) -> Result<ConsentDisclosure, ManagedSettingsError> {
         validate_managed_document(proposed)?;
+        // `reconcile` may clear an intent whose recorded owner it cannot show is
+        // alive. Without the lock a disclosure made beside a live install could
+        // clear that install's own intent, so it refuses instead.
+        let _lock = self.lock_operations(false)?;
         self.reconcile(false)?;
         let existing = self.classify_existing()?;
         let current = self.current()?.unwrap_or_default();
