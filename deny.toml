@@ -61,6 +61,21 @@ ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice; no fix available, sqlx 0.8.6 requires it; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained notice; no fix available; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
     { id = "RUSTSEC-2026-0542", reason = "humantime unmaintained notice; no fix available; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
+    # RUSTSEC-2026-0620 -- curve25519-dalek 4.1.3 (x86_64): the AVX-512 backend can return wrong
+    # scalar-multiplication results on an attacker-chosen point; only 5.1.0+ is patched
+    # (https://github.com/dalek-cryptography/curve25519-dalek/issues/934). The 4.x copy is pulled
+    # through async-nats 0.50 -> nkeys 0.4.5 -> ed25519-dalek 2.2.0 -> curve25519-dalek 4.1.3, and
+    # every async-nats release through 0.53 requires `nkeys ^0.4`, so no released dependency set can
+    # reach a patched dalek. The 5.x copy used by our own ed25519-dalek 3 is already bumped to 5.1.0.
+    # Not applicable to our builds: for 4.0.0-4.1.3 the AVX-512 backend needs a NIGHTLY compiler plus
+    # a CPU with avx512ifma/avx512vl at runtime. rc.8 release binaries are built with the stable
+    # toolchain (release.yml dtolnay/rust-toolchain stable); nightly builds only the standalone BPF
+    # probe workspace aa-ebpf-probes, which has no dalek/nkeys/async-nats dependency. The tree has no
+    # `curve25519_dalek_backend` cfg, no `-C target-cpu=native` and no avx512 flag (git grep). The
+    # [bans] entry below keeps this 4.1.3 copy reachable only through ed25519-dalek.
+    # Owner-authorized (founder) until 2026-12-31; remove when an async-nats release accepts
+    # nkeys >= 0.5 or another patched dalek path exists, and reassess before expiry. Tracked in AAASM-6502.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 bug via async-nats->nkeys->ed25519-dalek; needs nightly + avx512 CPU, release builds use stable; no patched path (async-nats requires nkeys ^0.4); expires: 2026-12-31 (AAASM-6502)" },
 ]
 
 [licenses]
@@ -116,6 +131,9 @@ wildcards = "allow"
 # Crates that must never appear in the dependency graph
 deny = [
     { crate = "openssl", use-instead = "rustls" },
+    # AAASM-6502: the RUSTSEC-2026-0620 exception covers only curve25519-dalek 4.1.3 reached through
+    # ed25519-dalek; no other crate may newly depend on it.
+    { crate = "curve25519-dalek@4.1.3", wrappers = ["ed25519-dalek"] },
 ]
 
 [sources]
