@@ -399,6 +399,50 @@ impl MacOsAdminAuthority {
         self.availability().require(target)
     }
 
+    /// The privileged script that places `staged` at `target`.
+    ///
+    /// `staged` sits in a directory the invoking user owns and the script only
+    /// runs after the dialog is answered, which can be minutes later, so nothing
+    /// about the file can be trusted at that point. Two things close that:
+    ///
+    /// * The bytes are checked here, at the privileged seam, to be a document
+    ///   this build writes. Recovery and install both reach this function, so no
+    ///   caller's own check is the only thing standing between a forged file and
+    ///   a root placement.
+    /// * Their digest is pinned into the script, which copies `staged` to a
+    ///   root-owned temporary, hashes *that copy* and installs the copy, so a
+    ///   swap of `staged` at any time after this call, including between the
+    ///   hash and the install, cannot change what root places.
+    fn install_script(dir: &Path, target: &Path, staged: &Path) -> Result<String, ManagedSettingsError> {
+        let body = std::fs::read_to_string(staged).map_err(|e| io_error(staged, &e))?;
+        if !is_own_document(&body) {
+            return Err(ManagedSettingsError::AuthorizationUnavailable {
+                detail: format!(
+                    "{} is not, byte for byte, one of the documents this build writes, so it will not be \
+                     placed as the administrator",
+                    staged.display()
+                ),
+            });
+        }
+        Ok(format!(
+            "/bin/mkdir -p {dir} && {pinned} && /usr/bin/install -m 644 -o root -g wheel -- \"$t\" {target}; \
+             rc=$?; /bin/rm -f \"$t\"; exit $rc",
+            dir = Self::shell_quote(dir),
+            pinned = Self::pinned_copy(staged, &sha256_hex(&body)),
+            target = Self::shell_quote(target),
+        ))
+    }
+
+    /// Shell that leaves a root-owned copy of `staged` in `$t` and succeeds only
+    /// if that copy hashes to `digest`.
+    fn pinned_copy(staged: &Path, digest: &str) -> String {
+        format!(
+            "t=$(/usr/bin/mktemp /tmp/aasm-managed.XXXXXX) && /bin/cp -- {staged} \"$t\" && \
+             [ \"$(/usr/bin/shasum -a 256 < \"$t\" | /usr/bin/cut -d' ' -f1)\" = '{digest}' ]",
+            staged = Self::shell_quote(staged),
+        )
+    }
+
     /// Single-quote a path for `/bin/sh`, so a path containing a space or a
     /// quote cannot become a second command.
     fn shell_quote(path: &Path) -> String {
@@ -523,23 +567,7 @@ impl PrivilegedFileAuthority for MacOsAdminAuthority {
     fn install_file(&self, target: &Path, staged: &Path) -> Result<(), ManagedSettingsError> {
         self.guard(target)?;
         let dir = target.parent().unwrap_or(Path::new(MANAGED_SETTINGS_DIR));
-        // The staged file sits in a directory the invoking user owns, and the
-        // script only runs after the dialog is answered, which can be minutes
-        // later. The digest taken now is re-checked by the privileged script
-        // immediately before it places anything, so a file swapped in during
-        // the dialog is refused rather than installed as root.
-        let staged_text = std::fs::read_to_string(staged).map_err(|e| io_error(staged, &e))?;
-        let expected = format!("{}  {}", sha256_hex(&staged_text), staged.display());
-        // `install(1)` writes a temporary and renames it, so the target is never
-        // observed half-written.
-        let script = format!(
-            "/bin/mkdir -p {dir} && /usr/bin/printf '%s\\n' {expected} | /usr/bin/shasum -a 256 -c - >/dev/null \
-             && /usr/bin/install -m 644 -o root -g wheel -- {staged} {target}",
-            dir = Self::shell_quote(dir),
-            expected = Self::shell_quote(Path::new(&expected)),
-            staged = Self::shell_quote(staged),
-            target = Self::shell_quote(target),
-        );
+        let script = Self::install_script(dir, target, staged)?;
         self.run(&script)
     }
 
