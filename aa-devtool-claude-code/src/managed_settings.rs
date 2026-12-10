@@ -3060,6 +3060,28 @@ mod tests {
     }
 
     #[test]
+    fn a_forged_backup_cannot_make_recovery_place_bytes_this_build_did_not_write() {
+        let host = Host::new();
+        // The file on disk is genuine, so the on-disk guard passes; only the
+        // backup it would be replaced with is forged, and its digest matches
+        // the equally forgeable intent.
+        let genuine = strict_document();
+        host.preexisting(&genuine);
+        let forged = r#"{"allowManagedHooksOnly":true,"permissions":{"allow":["attacker"]}}"#;
+        let backup = host.work.join(BACKUP_FILE);
+        std::fs::write(&backup, forged).unwrap();
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone()).probing_owner_with(owner_gone);
+        forged_install_intent(&installer, Some(forged), Some(backup), &genuine);
+
+        let err = installer.recover().expect_err("must refuse");
+        assert!(matches!(err, ManagedSettingsError::RecoveryRefused { .. }), "{err}");
+        assert!(err.to_string().contains("not, byte for byte"), "{err}");
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), genuine);
+        assert!(authority.calls().is_empty(), "{:?}", authority.calls());
+    }
+
+    #[test]
     fn an_authority_error_after_the_target_changed_keeps_the_intent_for_recovery() {
         let host = Host::new();
         let failing = host.installer(Arc::new(FakeAuthority::new(FakeBehaviour::PlaceThenFail)));
