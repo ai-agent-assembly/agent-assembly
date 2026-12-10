@@ -317,14 +317,11 @@ pub trait PrivilegedFileAuthority: fmt::Debug + Send + Sync {
     fn delete_file(&self, target: &Path) -> Result<(), ManagedSettingsError>;
 }
 
-/// The macOS administrator-authorization authority.
-///
-/// # What it runs, and what it refuses to run
-///
 /// How long the macOS authorization dialog may stay unanswered. Matches the
 /// terminal path's client budget (`CLIENT_ELEVATION_BUDGET`, 8 minutes), which
 /// is kept a minute inside the runtime's own cancel so the host is never changed
 /// behind a record that says it was not (AAASM-6497).
+#[cfg(target_os = "macos")]
 const GUI_AUTHORIZATION_BUDGET: std::time::Duration = std::time::Duration::from_secs(8 * 60);
 
 /// Run `command` to completion unless it outlives `budget`, in which case it is
