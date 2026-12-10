@@ -35,6 +35,7 @@ use aa_proto::assembly::devint::v1 as wire;
 
 use super::apply_outcome::ApplyMutation;
 use super::codec::{self, DiCodecError, DiFrame, DiResponseFrame};
+use super::elevation::DEFAULT_ELEVATION_TIMEOUT;
 use super::negotiate::{
     DI_API_MAX_SUPPORTED, DI_API_MIN_SUPPORTED, DI_API_PROJECT_ROOT_SINCE, DI_API_TERMINAL_ELEVATION_SINCE,
     DI_API_USER_CONFIG_HOME_SINCE,
@@ -478,6 +479,7 @@ pub struct DevIntClient {
     next_request_id: u64,
     elevation_handler: Option<ElevationHandler>,
     call_deadline: Duration,
+    gui_call_deadline: Duration,
 }
 
 /// How long a verb may go without the runtime saying anything before the call
@@ -489,10 +491,13 @@ pub struct DevIntClient {
 /// keeps working reports a failure for work that then completes. Override per
 /// client with [`DevIntClient::with_call_deadline`].
 ///
-/// Applies to every wait on the runtime *except* while a human is being asked
-/// for administrator authorization, which the elevation handler bounds itself
-/// (`CLIENT_ELEVATION_BUDGET`). The clock restarts after each elevation answer,
-/// because what follows is the runtime's own work again.
+/// Applies to every wait on the runtime *except* two human waits. On the
+/// terminal path the runtime sends an elevation request and the handler bounds
+/// the wait itself (`CLIENT_ELEVATION_BUDGET`); the clock restarts after each
+/// elevation answer, because what follows is the runtime's own work again. On
+/// the `gui` path the runtime shows the macOS dialog and sends nothing, so the
+/// call is silent for up to the whole dialog: such a request waits
+/// [`GUI_CALL_DEADLINE`] instead, which outlasts the runtime's own cancel.
 ///
 /// A verb silent for longer than this is reported as
 /// [`ClientError::TimedOut`], which the CLI surfaces as `RuntimeUnavailable`
@@ -501,6 +506,15 @@ pub struct DevIntClient {
 /// been abandoned half-read, so a caller that needs to act afterwards (a
 /// rollback, say) opens a new client.
 pub const DEFAULT_CALL_DEADLINE: Duration = Duration::from_secs(180);
+
+/// How long a request that asked for `gui` authorization may stay silent.
+///
+/// The runtime raises the macOS dialog without sending a frame, so the client
+/// cannot tell the human wait from a wedged runtime. The figure is the runtime's
+/// own elevation cancel plus a minute: timing out earlier would report the call
+/// as failed while the dialog is still open, and an approval after that would
+/// place the file behind a record that says it was not.
+pub const GUI_CALL_DEADLINE: Duration = Duration::from_secs(DEFAULT_ELEVATION_TIMEOUT.as_secs() + 60);
 
 impl DevIntClient {
     /// Look for a running runtime without connecting.
@@ -648,6 +662,7 @@ impl DevIntClient {
             next_request_id: 1,
             elevation_handler: None,
             call_deadline: DEFAULT_CALL_DEADLINE,
+            gui_call_deadline: GUI_CALL_DEADLINE,
         })
     }
 
@@ -656,6 +671,28 @@ impl DevIntClient {
     pub fn with_call_deadline(mut self, deadline: Duration) -> Self {
         self.call_deadline = deadline;
         self
+    }
+
+    /// Change how long a `gui`-authorized request may stay silent.
+    #[must_use]
+    pub fn with_gui_call_deadline(mut self, deadline: Duration) -> Self {
+        self.gui_call_deadline = deadline;
+        self
+    }
+
+    /// The silence this request may sustain: longer when the runtime is going
+    /// to wait on the macOS dialog, which sends no frame while it is open.
+    fn deadline_for(&self, request: &wire::Request) -> Duration {
+        let method = request
+            .target
+            .as_ref()
+            .map(|t| t.authorization_method.as_str())
+            .or_else(|| request.plan.as_ref().map(|p| p.authorization_method.as_str()));
+        if method == Some("gui") {
+            self.call_deadline.max(self.gui_call_deadline)
+        } else {
+            self.call_deadline
+        }
     }
 
     /// Install the handler that answers the runtime's elevation requests.
@@ -865,13 +902,12 @@ impl DevIntClient {
 
     async fn call(&mut self, request: wire::Request) -> Result<wire::Response, ClientError> {
         self.next_request_id += 1;
+        let deadline = self.deadline_for(&request);
         codec::write_client_frame(&mut self.writer, DiFrame::Request(Box::new(request))).await?;
         loop {
-            let frame = tokio::time::timeout(self.call_deadline, codec::read_response_frame(&mut self.reader))
+            let frame = tokio::time::timeout(deadline, codec::read_response_frame(&mut self.reader))
                 .await
-                .map_err(|_| ClientError::TimedOut {
-                    after: self.call_deadline,
-                })??;
+                .map_err(|_| ClientError::TimedOut { after: deadline })??;
             match frame {
                 DiResponseFrame::Response(response) => return Ok(*response),
                 DiResponseFrame::Denied(denied) => return Err(ClientError::Denied(denied)),
