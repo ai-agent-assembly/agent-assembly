@@ -982,9 +982,7 @@ impl ManagedSettingsInstaller {
         let Some(raw) = read_regular_no_follow(&self.target, self.expected_owner_uid) else {
             return false;
         };
-        [ProtectionProfile::Recommended, ProtectionProfile::Strict]
-            .into_iter()
-            .any(|profile| managed_settings_document(profile).is_ok_and(|doc| doc == raw))
+        is_own_document(&raw)
     }
 
     fn read_intent(&self) -> Result<Option<IntentRecord>, ManagedSettingsError> {
@@ -1680,6 +1678,21 @@ impl ManagedSettingsInstaller {
                         ),
                     });
                 }
+                // The backup is user-writable and `pre` comes from the equally
+                // user-writable intent, so matching it proves nothing about who
+                // wrote the bytes. A prior file is always this build's own —
+                // install refuses to replace anyone else's — so anything else is
+                // forged and root must not place it.
+                if !is_own_document(&bytes) {
+                    return Err(ManagedSettingsError::RecoveryRefused {
+                        path: self.target.display().to_string(),
+                        detail: format!(
+                            "the backup {} is not, byte for byte, one of the documents this build writes; refusing \
+                             to have it placed as root",
+                            backup.display()
+                        ),
+                    });
+                }
                 self.ensure_work_dir()?;
                 let staged = self.staged_path();
                 write_atomic(&staged, bytes.as_bytes())?;
@@ -1722,6 +1735,13 @@ impl ManagedSettingsInstaller {
         }
         Ok(())
     }
+}
+
+/// Whether `body` is, byte for byte, a document this build writes.
+fn is_own_document(body: &str) -> bool {
+    [ProtectionProfile::Recommended, ProtectionProfile::Strict]
+        .into_iter()
+        .any(|profile| managed_settings_document(profile).is_ok_and(|doc| doc == body))
 }
 
 /// The managed-settings document one profile resolves to.
