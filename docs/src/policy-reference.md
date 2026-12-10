@@ -472,7 +472,7 @@ Sensitive-data / credential handling. Backed by `DataPolicy`.
 | Value | Behaviour |
 |---|---|
 | `block` | Refuse the action; the engine returns `Deny` (reason `credential detected`) and the payload never reaches upstream. |
-| `redact_only` | **(default)** Forward a redacted form of the payload upstream. Preserves historical behaviour. |
+| `redact_only` | **(default)** Scrub where the enforcing layer can, otherwise deny. The proxy substitutes `[REDACTED:<kind>]` for its built-in credential patterns; a layer that cannot apply the redaction denies the action instead of forwarding the original (see the per-layer table below). |
 | `alert_only` | Forward the unmodified payload and raise an alert. A deliberate downgrade for low-risk, audit-only modes. |
 
 `alert_and_redact` is also accepted: it alerts and forwards a redacted payload
@@ -490,7 +490,7 @@ each layer actually does today (AAASM-4595):
 |---|---|---|
 | `aa-proxy` started by `aasm run` (LLM requests, requests to other decrypted hosts, plain HTTP) | Substitutes `[REDACTED:<kind>]` for matches of the proxy's **built-in credential patterns** in the request body. Not general payload redaction: a policy's custom `sensitive_patterns` and `locale_packs` are not known to the proxy. | A compressed `redact_only` body, an undecodable body, and a body whose scrubbed text **still re-scans as carrying a credential** (for example an API key plus a JWT, whose header and payload survive the scrub) are **denied** (HTTP 403, nothing dialled upstream). |
 | `aa-proxy`, when the gateway answers `Redact` for an MCP request, an MCP response or a network egress check | Nothing: the proxy does not replay the gateway's redaction instructions. | **Denied** (JSON-RPC error / `502` / `403`), whatever the proxy's own `credential_action` is, including `alert_only`. |
-| Python SDK, Node SDK, Go SDK (in-process, under `enforce`) | Nothing: no SDK receives redacted arguments from the runtime. | The tool call is **denied** before it runs. |
+| Python SDK, Node SDK, Go SDK (in-process, under `enforce`) | Nothing: no SDK receives redacted arguments from the runtime. | The tool call is **denied** before it runs. Outside `enforce` (observe mode) a deny is advisory and the tool runs with the original arguments. |
 | `aa-gateway` | Returns the redacted text and `RedactInstructions` to a caller that can apply them. | Not applicable (it is the decider, not the enforcer). |
 
 **Acceptance criteria by path (AAASM-4595, rc.8 decision).** The owner decision for
