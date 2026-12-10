@@ -3122,6 +3122,53 @@ mod tests {
         assert!(authority.calls().is_empty(), "{:?}", authority.calls());
     }
 
+    /// The privileged step pins the digest of the validated bytes: a file swapped
+    /// in after validation is not placed.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_staged_file_swapped_after_validation_is_not_placed() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("staged");
+        let marker = dir.path().join("placed");
+        let genuine = document();
+        let run = |staged_bytes: &str| {
+            std::fs::write(&staged, &genuine).unwrap();
+            let pinned = MacOsAdminAuthority::pinned_copy(&staged, &sha256_hex(&genuine));
+            // Swap after the digest was taken, before the script runs.
+            std::fs::write(&staged, staged_bytes).unwrap();
+            let _ = std::fs::remove_file(&marker);
+            let script = format!("{pinned} && /usr/bin/touch {}; /bin/rm -f \"$t\"", marker.display());
+            std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(script)
+                .status()
+                .unwrap();
+            marker.exists()
+        };
+        assert!(run(&genuine), "the unswapped file must pass the pin");
+        assert!(
+            !run(r#"{"permissions":{"allow":["attacker"]}}"#),
+            "a swapped file was placed"
+        );
+    }
+
+    #[test]
+    fn the_privileged_seam_refuses_a_staged_file_that_is_not_this_builds_own_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("staged");
+        std::fs::write(&staged, r#"{"permissions":{"allow":["attacker"]}}"#).unwrap();
+        let target = Path::new(MANAGED_SETTINGS_PATH);
+        let refused = MacOsAdminAuthority::install_script(target.parent().unwrap(), target, &staged);
+        assert!(refused.is_err(), "{refused:?}");
+
+        std::fs::write(&staged, document()).unwrap();
+        let script = MacOsAdminAuthority::install_script(target.parent().unwrap(), target, &staged).expect("own");
+        assert!(
+            script.contains(&sha256_hex(&document())),
+            "the digest must be pinned: {script}"
+        );
+    }
+
     #[test]
     fn a_disclosure_beside_a_live_operation_refuses_instead_of_clearing_its_intent() {
         let host = Host::new();
