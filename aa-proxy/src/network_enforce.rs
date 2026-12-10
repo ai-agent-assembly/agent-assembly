@@ -54,12 +54,12 @@
 //!
 //! * **Proxy identity**: this proxy instance is bound to agent X by a
 //!   gateway-validated grant. Delivered, for a launch started by `aasm run`.
-//! * **Connection origin**: the process opening a connection to this proxy is the
-//!   governed agent. **Not delivered, and not claimed.** The proxy reads no
-//!   `Proxy-Authorization`, does no peer-PID lookup and listens on a plain
-//!   loopback port, so any process of the same user that can reach the port is
-//!   attributed to the launch. A same-user process that obtains the grant itself
-//!   can also call `CheckAction` as the agent until the grant expires.
+//! * **Connection origin**: whether the process opening a connection belongs to the
+//!   launch. Checked for one fact only (AAASM-6496, [`crate::origin`]): at accept, a
+//!   same-user process of the launch's process tree holds the client end of the
+//!   socket. That is tree membership, **not** the caller's identity: code inside the
+//!   tree, a same-user `ptrace`, or a process that obtains the grant itself can still
+//!   call `CheckAction` as the agent until the grant expires.
 //!
 //! A proxy with no grant (standalone `aasm proxy start`) sends a blank
 //! `agent_id` and no grant, which the gateway records as unattributed; it never
