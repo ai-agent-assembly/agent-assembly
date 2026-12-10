@@ -46,6 +46,9 @@ use crate::trusted_upstream::{self, ChainedRoute, ChainedUpstreamConfig, Upstrea
 
 use aa_core::types::sensitive_data::{ExecutionEvidence, TransmissionEvidence};
 
+/// Concurrent origin checks allowed at once (see `admit`).
+static ORIGIN_CHECKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
+
 /// How long [`ProxyServer::establish_trusted_proxy_tunnel`] waits for the
 /// whole connect-and-CONNECT sequence to the trusted upstream proxy before
 /// giving up (D7).
@@ -58,9 +61,6 @@ use aa_core::types::sensitive_data::{ExecutionEvidence, TransmissionEvidence};
 /// (the trusted endpoint itself relaying back through some other path)
 /// degrades to this bounded failure, feeding D4's fail-closed behaviour,
 /// rather than hanging the connection task indefinitely.
-/// Concurrent origin checks allowed at once (see `admit`).
-static ORIGIN_CHECKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
-
 const TRUSTED_PROXY_DIAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long [`ProxyServer::relay_mcp_response`] waits for

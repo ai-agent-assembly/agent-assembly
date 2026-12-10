@@ -66,6 +66,8 @@
 //!   address): refused as not loopback or not found;
 //! * a client that **closed its socket** before the lookup finished;
 //! * a **process hidden from the proxy** (another user, or `hidepid` on `/proc`).
+//! * a holder the proxy may not inspect on Linux, such as a setuid or otherwise
+//!   non-dumpable process (`/proc/<pid>/fd` answers EACCES and the process is skipped).
 //!
 //! Each refusal is audited with a reason in the log, and the audit record carries
 //! [`RefusalRule::ConnectionOriginNotInLaunchTree`](crate::audit_jsonl::RefusalRule).
@@ -127,7 +129,8 @@ pub enum OriginRefusal {
     /// This platform has no implementation of the check.
     #[error("connection-origin checking is not implemented on this platform")]
     UnsupportedPlatform,
-    /// The peer is not on a loopback address, so it is not a process of this host's launch tree.
+    /// The peer is not on a loopback address, so the check does not look for it in the
+    /// launch tree (a local process reaching the proxy through a LAN address is refused too).
     #[error("the peer {0} is not a loopback address")]
     NotLoopback(IpAddr),
     /// No process of the launch tree holds the client end of this connection.
