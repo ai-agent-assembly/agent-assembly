@@ -523,11 +523,20 @@ impl PrivilegedFileAuthority for MacOsAdminAuthority {
     fn install_file(&self, target: &Path, staged: &Path) -> Result<(), ManagedSettingsError> {
         self.guard(target)?;
         let dir = target.parent().unwrap_or(Path::new(MANAGED_SETTINGS_DIR));
+        // The staged file sits in a directory the invoking user owns, and the
+        // script only runs after the dialog is answered, which can be minutes
+        // later. The digest taken now is re-checked by the privileged script
+        // immediately before it places anything, so a file swapped in during
+        // the dialog is refused rather than installed as root.
+        let staged_text = std::fs::read_to_string(staged).map_err(|e| io_error(staged, &e))?;
+        let expected = format!("{}  {}", sha256_hex(&staged_text), staged.display());
         // `install(1)` writes a temporary and renames it, so the target is never
         // observed half-written.
         let script = format!(
-            "/bin/mkdir -p {dir} && /usr/bin/install -m 644 -o root -g wheel -- {staged} {target}",
+            "/bin/mkdir -p {dir} && /usr/bin/printf '%s\\n' {expected} | /usr/bin/shasum -a 256 -c - >/dev/null \
+             && /usr/bin/install -m 644 -o root -g wheel -- {staged} {target}",
             dir = Self::shell_quote(dir),
+            expected = Self::shell_quote(Path::new(&expected)),
             staged = Self::shell_quote(staged),
             target = Self::shell_quote(target),
         );
