@@ -2,7 +2,7 @@
 
 - Status: Proposed (founder authorized the redesign and simplified it on 2026-12-09; this record needs independent review before it is Accepted)
 - Date: 2026-12-09
-- Ticket: AAASM-6499 (privileged QA automation). Related: AAASM-6493, AAASM-6497, AAASM-6498, AAASM-6500. Builds on ADR 0035; amends nothing in it.
+- Ticket: AAASM-6499 (privileged QA automation). Related: AAASM-6493, AAASM-6497, AAASM-6498, AAASM-6500. Builds on ADR 0035 (isolation backends, for the optional guest tier); amends nothing in it.
 
 ## Context
 
@@ -45,10 +45,11 @@ Existing capability (audited 2026-12-09):
 2. **Simplest privileged path first; a guest is optional.** Founder directive
    2026-12-09: no dedicated macOS VM is required, and no new QA framework. Routine
    privileged verification on the development host uses one minimal root-owned QA
-   helper installed once by the owner (`qa-orchestrator/qa-helper`): fixed target
-   path, allowlisted JSON keys, sha-pinned `sudoers` drop-in with `NOPASSWD`,
+   helper installed once by the owner (kept in the QA workspace under
+   `qa-orchestrator/qa-helper`, outside this repository): fixed target
+   path, allowlisted JSON keys and values, sha-pinned `sudoers` drop-in with `NOPASSWD`,
    `NOSETENV` and three fixed commands, a journal written before the mutation, a
-   900 s maximum lease enforced by a 60 s launchd reaper (so a killed driver cannot
+   300 s maximum lease enforced by a 60 s launchd reaper (so a killed driver cannot
    leave the file installed), and an audit log. It never overwrites a managed file
    it did not create and removes only on a digest match. The host administrator
    password is never stored or transmitted and no unrestricted root access is
@@ -56,6 +57,12 @@ Existing capability (audited 2026-12-09):
    cost. The helper replaces the product's `sudo` prompt, so runs that use it are
    test automation, never evidence of the product's native authorization path;
    that path keeps its real-`sudo` run and the T4 acceptance.
+   Residual risk accepted by the owner: any process running as the owner can,
+   without a password, install the allowlisted policy for at most 300 s, and new
+   Claude Code sessions started in that window obey it. The helper also refuses to
+   install over any existing target, including its own stale file; its journal
+   records only the written digest and the deadline (the reduced form of decision
+   4, which is the product-side design).
 3. **Evidence names its platform and mechanism; unobserved is never PASS.**
    - A Linux guest can give real root-boundary and real Claude Code evidence for
      the platform-independent semantics of the managed-only keys. It does not
@@ -107,7 +114,7 @@ Existing capability (audited 2026-12-09):
 - A Linux guest harness is buildable now from existing parts. A macOS guest is a
   separate, explicitly approved provisioning step; its blockers are recorded, not
   hidden.
-- The recovery journal and `recover` command add product surface that needs its
-  own tests, including `SIGKILL` and reboot simulation.
+- The recovery journal and `aasm integrations recover` are new product surface
+  (AAASM-6498) that needs its own tests, including `SIGKILL` and reboot simulation.
 - Rows that depend on the macOS path keep an honest `NOT_VERIFIED` until T3-macOS
   or T4 evidence exists.
