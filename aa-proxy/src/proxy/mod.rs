@@ -21,7 +21,7 @@ use aa_runtime::gateway_client::GatewayClient;
 use aa_runtime::pipeline::PipelineEvent;
 use aa_runtime::redaction_telemetry_client::{new_redaction_event, RedactionTelemetryClient};
 
-use crate::audit_jsonl::{bound_persisted_body, ProxyAuditDecision, ProxyAuditEntry, RefusalRule};
+use crate::audit_jsonl::{bound_persisted_body, ConnectionOrigin, ProxyAuditDecision, ProxyAuditEntry, RefusalRule};
 use crate::config::ProxyConfig;
 use crate::credentials::{CredentialStore, Injection, LaunchGrant};
 use crate::error::ProxyError;
@@ -33,6 +33,7 @@ use crate::intercept::mcp::{
 };
 use crate::intercept::{InterceptVerdict, Interceptor, ResponseScan, VerdictDecision};
 use crate::mcp_enforce::{evaluate_mcp_call, evaluate_mcp_result, fail_closed_reason, McpDecision};
+use crate::origin::{ConnectionEnds, OriginChecker, OriginRefusal};
 use crate::probe_adjudication::{ProbeAdjudication, ProbeCorrelation, PROBE_CORRELATION_HEADER};
 use crate::proxy::http::{
     read_http_request, read_http_response_body, read_line_capped, serialize_http_request,
@@ -44,6 +45,9 @@ use crate::transmission_evidence::{self, DecisionRecord, ForwardAuthorized, Forw
 use crate::trusted_upstream::{self, ChainedRoute, ChainedUpstreamConfig, UpstreamProxyScheme};
 
 use aa_core::types::sensitive_data::{ExecutionEvidence, TransmissionEvidence};
+
+/// Concurrent origin checks allowed at once (see `admit`).
+static ORIGIN_CHECKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
 
 /// How long [`ProxyServer::establish_trusted_proxy_tunnel`] waits for the
 /// whole connect-and-CONNECT sequence to the trusted upstream proxy before
@@ -296,6 +300,25 @@ impl std::fmt::Display for EgressDenyReason {
 /// a proxy otherwise spending its time on the accept loop.
 const PARENT_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 
+tokio::task_local! {
+    /// What the accept-time origin check established about the connection the current
+    /// task is serving (AAASM-6496). Scoped around [`ProxyServer::handle_connection`] by
+    /// the accept loop and read when an allowed record is built, so the audit stamps what
+    /// was checked for *this* connection rather than what the configuration implies.
+    /// Code that runs outside that scope (a spawned subtask, a unit test that calls
+    /// `handle_connection` directly) reads the default, [`ConnectionOrigin::NotVerified`]:
+    /// a missed scope can only under-claim.
+    static CONNECTION_ORIGIN: ConnectionOrigin;
+}
+
+/// How a governed proxy decides, per accepted connection, whether to serve it.
+enum OriginGate {
+    /// Check each connection against the launch's process tree.
+    Verify(Arc<OriginChecker>),
+    /// The platform cannot perform the check: refuse every connection, with this reason.
+    RefuseAll(OriginRefusal),
+}
+
 /// Whether the process named by `pid` exists and this process may signal it.
 ///
 /// `kill(pid, 0)` is the standard POSIX liveness probe: signal `0` is
@@ -495,6 +518,9 @@ pub struct ProxyServer {
     /// after-bind check) and must run once, at startup — mirrors
     /// `gateway_client`'s same async-populated-once pattern.
     chained: OnceCell<Option<ChainedUpstreamConfig>>,
+    /// AAASM-6496: set by [`ProxyServer::run`] for a governed launch only. Unset means the
+    /// proxy is ungoverned and every connection is served with origin `not_verified`.
+    origin_gate: std::sync::OnceLock<OriginGate>,
 }
 
 impl ProxyServer {
@@ -525,6 +551,7 @@ impl ProxyServer {
             credentials: Arc::new(CredentialStore::from_env()),
             launch_grant: None,
             chained: OnceCell::new(),
+            origin_gate: std::sync::OnceLock::new(),
         })
     }
 
@@ -569,13 +596,16 @@ impl ProxyServer {
 
     /// The registered agent this proxy's allowed traffic was bound to, for the audit
     /// record: only a governed proxy that has a gateway and does not fail open,
-    /// since a fail-open forward happens with no gateway answer to bind.
+    /// since a fail-open forward happens with no gateway answer to bind. The origin
+    /// is the one the accept path established for the connection being served.
     fn bound_identity(&self) -> Option<crate::audit_jsonl::BoundAgentIdentity> {
         let grant = self.launch_grant.as_ref()?;
         (self.config.gateway_endpoint.is_some() && !self.config.network_fail_open && !self.config.mcp_fail_open).then(
             || crate::audit_jsonl::BoundAgentIdentity {
                 assurance: "bound".to_string(),
                 agent: grant.proto_agent_id().agent_id,
+                // Per request: what the accept path established for this connection.
+                origin: CONNECTION_ORIGIN.try_with(|origin| *origin).unwrap_or_default(),
             },
         )
     }
@@ -598,6 +628,27 @@ impl ProxyServer {
     /// This future runs until the process is killed or an unrecoverable error
     /// occurs. It is called from [`crate::run`].
     pub async fn run(self: &Arc<Self>) -> Result<(), ProxyError> {
+        // AAASM-6496: a governed launch serves only processes of its own launch tree, rooted
+        // at the `aasm run` that spawned it. Without a root there is no tree to check
+        // against, so refuse to start rather than serve everyone; a platform that cannot do
+        // the check starts but refuses every connection (see `OriginGate::RefuseAll`).
+        if self.is_governed() {
+            let gate = match OriginChecker::for_launch(self.config.parent_pid) {
+                Ok(verifier) => OriginGate::Verify(Arc::new(verifier)),
+                Err(reason) if reason.is_unsupported_platform() => {
+                    tracing::error!(%reason, "governed launch: every connection will be refused");
+                    OriginGate::RefuseAll(reason)
+                }
+                Err(reason) => {
+                    tracing::error!(%reason, "governed launch has no checkable launch tree; refusing to start");
+                    return Err(ProxyError::Config(format!(
+                        "refusing to start: a governed launch must have a launch tree to check connections against: {reason}"
+                    )));
+                }
+            };
+            let _ = self.origin_gate.set(gate);
+        }
+
         // Connect to the gateway when an endpoint is configured.
         //
         // AAASM-3357: MCP enforcement is a governance path. When an endpoint is
@@ -756,11 +807,7 @@ impl ProxyServer {
                     let (stream, peer) = result?;
                     tracing::debug!(%peer, "accepted connection");
                     let server = Arc::clone(self);
-                    tokio::spawn(async move {
-                        if let Err(e) = server.handle_connection(stream).await {
-                            tracing::warn!(%peer, error = %e, "connection error");
-                        }
-                    });
+                    tokio::spawn(async move { server.serve_accepted(stream, peer).await });
                 }
                 _ = sigint.recv() => {
                     tracing::info!("received SIGINT, shutting down");
@@ -2794,6 +2841,77 @@ impl ProxyServer {
         tokio::io::copy(&mut upstream_tls, &mut client_tls).await?;
         let _ = client_tls.shutdown().await;
         Ok(())
+    }
+
+    /// Serve one accepted connection, after the governed launch's origin check (AAASM-6496).
+    ///
+    /// An ungoverned proxy serves it as before, with origin `not_verified`. A governed one
+    /// serves it only when [`OriginChecker`] finds the client end held by a process of the
+    /// launch tree; otherwise it writes a 403, records an audited refusal and closes. The
+    /// check runs before a byte of the request is read, so a refused connection never
+    /// reaches a policy decision or a dial.
+    async fn serve_accepted(self: Arc<Self>, stream: TcpStream, peer: std::net::SocketAddr) {
+        let origin = match self.origin_gate.get() {
+            None => ConnectionOrigin::NotVerified,
+            Some(gate) => match Self::admit(gate, &stream, peer).await {
+                Ok(origin) => origin,
+                Err(reason) => {
+                    self.refuse_origin(stream, peer, &reason).await;
+                    return;
+                }
+            },
+        };
+        if let Err(e) = CONNECTION_ORIGIN.scope(origin, self.handle_connection(stream)).await {
+            tracing::warn!(%peer, error = %e, "connection error");
+        }
+    }
+
+    /// What the origin gate establishes for `stream`: the origin to stamp, or why it is refused.
+    async fn admit(
+        gate: &OriginGate,
+        stream: &TcpStream,
+        peer: std::net::SocketAddr,
+    ) -> Result<ConnectionOrigin, OriginRefusal> {
+        let verifier = match gate {
+            OriginGate::Verify(verifier) => Arc::clone(verifier),
+            OriginGate::RefuseAll(reason) => return Err(reason.clone()),
+        };
+        let proxy = stream
+            .local_addr()
+            .map_err(|e| OriginRefusal::Lookup(format!("local address: {e}")))?;
+        let ends = ConnectionEnds { client: peer, proxy };
+        // Each check reads the whole process table with blocking syscalls; cap how many run
+        // at once so a local connection flood cannot exhaust the blocking pool. Past the cap
+        // the connection is refused (fail closed), not queued.
+        let _permit = ORIGIN_CHECKS
+            .try_acquire()
+            .map_err(|_| OriginRefusal::Lookup("too many concurrent origin checks".into()))?;
+        tokio::task::spawn_blocking(move || verifier.check(&ends))
+            .await
+            .map_err(|e| OriginRefusal::Lookup(format!("origin check task: {e}")))?
+            .map(|checked| checked.assurance())
+    }
+
+    /// Refuse a connection whose origin could not be established: log why, record the
+    /// refusal, answer 403 and close. Nothing was parsed, so the record has no host.
+    async fn refuse_origin(&self, mut stream: TcpStream, peer: std::net::SocketAddr, reason: &OriginRefusal) {
+        tracing::warn!(%peer, %reason, "refusing a connection that is not from the launch's process tree");
+        self.emit_rule_refusal(
+            RequestIdentity {
+                host: "",
+                method: "",
+                target: "",
+            },
+            RefusalRule::ConnectionOriginNotInLaunchTree,
+            None,
+        );
+        let body = r#"{"error":"connection_origin_not_in_launch_tree"}"#;
+        let response = format!(
+            "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(response.as_bytes()).await;
+        let _ = stream.shutdown().await;
     }
 
     /// Handle a single accepted TCP connection.
