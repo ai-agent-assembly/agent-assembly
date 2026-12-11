@@ -419,9 +419,16 @@ decrypted on every port that host is reached on. Accepted as part of Core ADR
 
 `/Library/Application Support/ClaudeCode/managed-settings.json` is the endpoint
 managed-settings file. Its managed-only keys —
-`allowManagedPermissionRulesOnly`, `disableBypassPermissionsMode`,
-`allowManagedMcpServersOnly`, `allowManagedHooksOnly` —
-are **the strongest available counters to the bypasses listed above**.
+`allowManagedPermissionRulesOnly`, `permissions.disableBypassPermissionsMode`
+(written as `"disable"`), `allowManagedMcpServersOnly` (the `strict` profile also
+writes `allowedMcpServers: []`, because Claude Code blocks servers only when that
+list is supplied), `allowManagedHooksOnly` —
+are the managed-only settings Claude Code documents as the counters to the
+bypasses listed above. The document shapes written here were measured once, with
+real Claude Code 2.1.328 under the QA helper on 2026-12-09, testing each key
+individually and then the full documents
+([AAASM-6501](https://lightning-dust-mite.atlassian.net/browse/AAASM-6501)); that
+is a measurement of one version, not a guarantee for others.
 
 Since [AAASM-5298](https://lightning-dust-mite.atlassian.net/browse/AAASM-5298),
 Agent Assembly can install that file — through an **opt-in, explicitly

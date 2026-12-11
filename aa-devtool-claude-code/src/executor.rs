@@ -577,7 +577,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (target, installer) = installer(
             dir.path(),
-            FakeAuthority::corrupting(r#"{"disableBypassPermissionsMode":false}"#),
+            FakeAuthority::corrupting(r#"{"permissions":{"disableBypassPermissionsMode":"enable"}}"#),
         );
         let doc = managed_document();
         let step = managed_step(&target, &doc);
@@ -602,7 +602,10 @@ mod tests {
         let step = managed_step(&target, &doc);
 
         let mut exec = ClaudeCodeStepExecutor::new()
-            .with_content(&step.id, r#"{"disableBypassPermissionsMode":true}"#)
+            .with_content(
+                &step.id,
+                r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#,
+            )
             .with_managed_installer(installer);
 
         assert!(matches!(exec.apply(&step), Err(ExecutionError::ContentMismatch { .. })));

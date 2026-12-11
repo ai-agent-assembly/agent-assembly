@@ -38,6 +38,7 @@ use aa_core::integration::sha256_hex;
 use super::elevation::{self, AdminAuthArg, Elevator, Mode};
 use super::model::InstallReport;
 use super::plan::PlanArgs;
+use super::progress::{self, OperationState};
 use super::render::{emit, Report};
 use super::session::Failure;
 use super::session::SessionOptions;
@@ -269,6 +270,9 @@ pub fn run(args: InstallArgs, options: SessionOptions, output: OutputFormat) -> 
         } else {
             ""
         });
+        progress::event("apply", OperationState::Running)
+            .detail("placing the integration and reading it back")
+            .emit();
         let applied = session
             .client
             .apply(&args.tool, &plan.plan_id, target.as_request())
@@ -290,6 +294,10 @@ pub fn run(args: InstallArgs, options: SessionOptions, output: OutputFormat) -> 
         // which one — an exit code of 0 here would leave them believing an
         // integration exists that only half does.
         let failed = report.failed_steps();
+        // The runtime answered, but a partial install is not a completed apply:
+        // a progress consumer that saw `completed` would report success the
+        // exit code and report then contradict.
+        apply_stage_event(&failed).emit();
         if !failed.is_empty() {
             eprintln!(
                 "error: the install is partial — {} step(s) failed: {}\n  → run `aasm integrations status {}` \
@@ -304,4 +312,55 @@ pub fn run(args: InstallArgs, options: SessionOptions, output: OutputFormat) -> 
         emit(&report, output);
         Ok(outcome)
     })
+}
+
+/// The closing event of the `apply` stage: `completed` only when no step failed.
+fn apply_stage_event(failed: &[&super::model::StepOutcomeRow]) -> progress::Event {
+    if failed.is_empty() {
+        return progress::event("apply", OperationState::Completed);
+    }
+    progress::event("apply", OperationState::Failed).detail(format!(
+        "{} step(s) failed: {}",
+        failed.len(),
+        failed.iter().map(|s| s.step_id.as_str()).collect::<Vec<_>>().join(", ")
+    ))
+}
+
+#[cfg(test)]
+mod apply_stage_tests {
+    use super::*;
+    use crate::commands::integrations::model::StepOutcomeRow;
+
+    fn line(event: &progress::Event) -> serde_json::Value {
+        let reporter = progress::Reporter::new(progress::Mode::Json, Box::new(std::io::sink()));
+        serde_json::from_str(&reporter.json_line(event)).expect("json line")
+    }
+
+    fn row(step: &str, outcome: &str) -> StepOutcomeRow {
+        StepOutcomeRow {
+            step_id: step.to_string(),
+            outcome: outcome.to_string(),
+            fingerprint: None,
+        }
+    }
+
+    #[test]
+    fn a_clean_apply_completes_the_apply_stage() {
+        let event = line(&apply_stage_event(&[]));
+        assert_eq!(
+            (event["stage"].as_str(), event["state"].as_str()),
+            (Some("apply"), Some("completed"))
+        );
+    }
+
+    #[test]
+    fn a_partial_install_never_reports_the_apply_stage_completed() {
+        let failed = row("managed-settings", "failed");
+        let event = line(&apply_stage_event(&[&failed]));
+        assert_eq!(event["state"], "failed", "{event}");
+        assert!(
+            event["detail"].as_str().unwrap().contains("managed-settings"),
+            "{event}"
+        );
+    }
 }

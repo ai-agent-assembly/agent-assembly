@@ -20,6 +20,7 @@ use crate::output::OutputFormat;
 
 use super::elevation::AdminAuthArg;
 use super::model::{PlanReport, RuntimeInfo};
+use super::progress::{self, OperationState};
 use super::render::emit;
 use super::session::{Failure, Session, SessionOptions};
 use super::{exit::Outcome, open, resolve_tool, run_blocking, verb_failure, ProfileArg, ScopeArg};
@@ -114,6 +115,7 @@ pub fn run(args: PlanArgs, options: SessionOptions, output: OutputFormat) -> Exi
 /// is how a user ends up consenting to something they were not shown.
 pub(crate) async fn author(session: &mut Session, args: &PlanArgs) -> Result<PlanReport, Failure> {
     let scope = resolve_scope(args)?;
+    progress::event("plan", OperationState::Running).emit();
     // The method matters only to the managed-settings write, so it is stated
     // only then — which also keeps every other plan working against a runtime
     // older than the field.
@@ -144,6 +146,7 @@ pub(crate) async fn author(session: &mut Session, args: &PlanArgs) -> Result<Pla
         .await
         .map_err(verb_failure)?;
     let report = PlanReport::from_view(runtime, &view);
+    progress::event("plan", OperationState::Completed).emit();
     // The line belongs to the managed-settings write only; other privileged host
     // steps (trust stores, launch agents) are not authorized this way.
     Ok(if privileged {

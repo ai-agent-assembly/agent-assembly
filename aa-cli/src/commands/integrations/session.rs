@@ -35,6 +35,7 @@ use aa_runtime::devint::provenance::{self, ProvenanceStanding, ProvenanceVerdict
 use aa_runtime::devint::{self, ClientError, DevIntClient, EnrolmentError};
 
 use super::exit::Outcome;
+use super::progress::{self, OperationState};
 
 /// What a command is about to do, and therefore what provenance it needs.
 ///
@@ -131,13 +132,26 @@ impl std::fmt::Display for Failure {
 pub trait RuntimeSpawner {
     /// Detach a runtime configured to serve the DI-API, returning its PID.
     fn spawn_runtime(&self) -> std::io::Result<u32>;
+
+    /// If the runtime started as `pid` has already exited, how it ended.
+    ///
+    /// Lets the readiness wait fail at once with the real cause instead of
+    /// running out the clock on a process that is gone (AAASM-6497).
+    fn exited(&self, _pid: u32) -> Option<String> {
+        None
+    }
 }
 
 /// Loopback, ephemeral port: see [`ProcessSpawner::command`].
 const AUTOSTART_METRICS_ADDR: &str = "127.0.0.1:0";
 
 /// The default spawner: the real `aa-runtime` binary.
-pub struct ProcessSpawner;
+#[derive(Default)]
+pub struct ProcessSpawner {
+    /// Kept so the child can be polled (`try_wait` also reaps it, so an early
+    /// exit is reported as a status rather than lingering as a zombie).
+    children: std::sync::Mutex<std::collections::HashMap<u32, std::process::Child>>,
+}
 
 impl ProcessSpawner {
     /// The `aa-runtime` binary to launch.
@@ -180,7 +194,20 @@ impl ProcessSpawner {
 
 impl RuntimeSpawner for ProcessSpawner {
     fn spawn_runtime(&self) -> std::io::Result<u32> {
-        Ok(self.command().spawn()?.id())
+        let child = self.command().spawn()?;
+        let pid = child.id();
+        self.children
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(pid, child);
+        Ok(pid)
+    }
+
+    fn exited(&self, pid: u32) -> Option<String> {
+        let mut children = self.children.lock().unwrap_or_else(|e| e.into_inner());
+        let status = children.get_mut(&pid)?.try_wait().ok().flatten()?;
+        children.remove(&pid);
+        Some(status.to_string())
     }
 }
 
@@ -277,7 +304,7 @@ impl std::fmt::Debug for Session {
 
 /// Connect to the DI-API, starting the runtime if that is what is missing.
 pub async fn connect(options: SessionOptions) -> Result<Session, Failure> {
-    connect_with(options, &ProcessSpawner, &mut std::io::stderr()).await
+    connect_with(options, &ProcessSpawner::default(), &mut std::io::stderr()).await
 }
 
 /// [`connect`] with an injectable spawner and notice sink, for tests.
@@ -464,13 +491,39 @@ fn start_runtime<S: RuntimeSpawner>(spawner: &S, socket: &Path, timeout: Duratio
         )
     })?;
 
-    let deadline = Instant::now() + timeout;
+    let started = Instant::now();
+    let deadline = started + timeout;
+    progress::event("runtime-start", OperationState::WaitingForResource)
+        .pending("the runtime's Developer Integration socket")
+        .remaining(timeout)
+        .emit();
     while Instant::now() < deadline {
-        if socket.exists() {
+        // A child that already exited will never bind: say why now.
+        if let Some(status) = spawner.exited(pid) {
+            progress::event("runtime-start", OperationState::Failed)
+                .detail(format!("the runtime exited ({status}) before binding its socket"))
+                .emit();
+            return Err(Failure::new(
+                Outcome::RuntimeUnavailable,
+                format!(
+                    "the Agent Assembly runtime (pid {pid}) exited ({status}) before it opened its Developer \
+                     Integration socket at {}",
+                    socket.display()
+                ),
+                "run `aa-runtime` with AA_DEVINT_ENABLED=1 in a terminal to see why it stops, then re-run",
+            ));
+        }
+        // A leftover file is not a listener: require a connection to be accepted.
+        if socket.exists() && std::os::unix::net::UnixStream::connect(socket).is_ok() {
+            progress::event("runtime-start", OperationState::Completed).emit();
             return Ok(pid);
         }
         std::thread::sleep(READY_POLL_INTERVAL);
     }
+    progress::event("runtime-start", OperationState::TimedOut)
+        .detail(format!("no socket after {}s", started.elapsed().as_secs()))
+        .next_action("check the runtime's logs")
+        .emit();
 
     Err(Failure::new(
         Outcome::RuntimeUnavailable,
@@ -549,6 +602,17 @@ mod tests {
     impl RuntimeSpawner for NeverReady {
         fn spawn_runtime(&self) -> std::io::Result<u32> {
             Ok(4242)
+        }
+    }
+
+    /// A runtime that dies the moment it starts.
+    struct DiesAtOnce;
+    impl RuntimeSpawner for DiesAtOnce {
+        fn spawn_runtime(&self) -> std::io::Result<u32> {
+            Ok(4243)
+        }
+        fn exited(&self, _pid: u32) -> Option<String> {
+            Some("exit status: 78".to_string())
         }
     }
 
@@ -639,6 +703,40 @@ mod tests {
         assert!(error.detail.contains("did not open"), "{error}");
     }
 
+    /// AAASM-6497: a child that already exited must fail the wait at once with
+    /// its status, not after the whole readiness timeout.
+    #[tokio::test]
+    async fn a_runtime_that_exits_early_fails_fast_with_its_status() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let _redirect = redirect(dir.path());
+        let started = Instant::now();
+        let error = connect_with(
+            SessionOptions {
+                ready_timeout: Duration::from_secs(30),
+                ..Default::default()
+            },
+            &DiesAtOnce,
+            &mut Vec::new(),
+        )
+        .await
+        .expect_err("the runtime is gone");
+
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert_eq!(error.outcome, Outcome::RuntimeUnavailable);
+        assert!(error.detail.contains("exit status: 78"), "{error}");
+    }
+
+    /// AAASM-6497: a file at the socket path that nothing listens on is not a
+    /// ready runtime.
+    #[test]
+    fn a_socket_path_nobody_listens_on_is_not_ready() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let socket = dir.path().join("devint.sock");
+        std::fs::write(&socket, b"").expect("stale file");
+        let error = start_runtime(&NeverReady, &socket, Duration::from_millis(150)).expect_err("nobody listens");
+        assert!(error.detail.contains("did not open"), "{error}");
+    }
+
     #[tokio::test]
     async fn a_runtime_that_cannot_be_started_is_actionable_rather_than_a_panic() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -657,7 +755,7 @@ mod tests {
     /// binds — a timeout whose cause is invisible.
     #[test]
     fn the_autostart_command_asks_the_runtime_for_the_di_api() {
-        let cmd = ProcessSpawner.command();
+        let cmd = ProcessSpawner::default().command();
         let envs: Vec<(String, Option<String>)> = cmd
             .get_envs()
             .map(|(k, v)| {
@@ -685,7 +783,7 @@ mod tests {
     /// state to the network.
     #[test]
     fn the_autostart_command_binds_health_metrics_to_loopback() {
-        let cmd = ProcessSpawner.command();
+        let cmd = ProcessSpawner::default().command();
         let envs: Vec<(String, Option<String>)> = cmd
             .get_envs()
             .map(|(k, v)| {
