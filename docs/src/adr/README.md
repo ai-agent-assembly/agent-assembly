@@ -52,3 +52,4 @@ An ADR records **only** durable product or system decisions — product and busi
 | [0040](0040-transactional-workspace-mode.md) | Transactional Workspace Mode | Proposed |
 | [0041](0041-resource-ceiling-enforcement.md) | Resource Ceiling Enforcement | Accepted |
 | [0042](0042-publication-pending-release-evidence.md) | Publication-Pending Release Evidence (`CANDIDATE_VERIFIED`) | Accepted |
+| [0043](0043-tiered-privileged-verification.md) | Tiered Privileged Verification and Transactional Host Mutation | Proposed |

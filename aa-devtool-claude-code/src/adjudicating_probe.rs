@@ -252,6 +252,24 @@ fn report_for(adjudication: &Adjudication, host: &str) -> ProbeReport {
     }
 }
 
+/// Header an Agent Assembly proxy puts on a refused CONNECT to name the rule.
+const DENY_RULE_HEADER: &str = "X-AA-Deny-Rule";
+
+/// Why a tunnel was refused, naming who answered: the receipted endpoint and
+/// either the rule it reported or the fact that it reported none. A bare
+/// `403` is what any proxy or listener on that port can say, so without the
+/// header the reply is not evidence that Agent Assembly refused anything.
+fn refused_tunnel_reason(proxy: SocketAddr, host: &str, status: &str, deny_rule: Option<&str>) -> String {
+    let who = match deny_rule {
+        Some(rule) => format!("the endpoint at {proxy} reported Agent Assembly rule `{rule}`"),
+        None => format!(
+            "the endpoint at {proxy} sent no Agent Assembly rule header (`{DENY_RULE_HEADER}`), so it may not be an \
+             Agent Assembly proxy"
+        ),
+    };
+    format!("the proxy refused the tunnel to {host} ({status}); {who}, so no traffic was adjudicated")
+}
+
 /// One CONNECT + TLS + request/response against the proxy, returning the raw
 /// response text.
 ///
@@ -279,6 +297,7 @@ async fn exchange(
             .read_line(&mut status)
             .await
             .map_err(|e| format!("the proxy at {proxy} closed before answering the tunnel request ({e})"))?;
+        let mut deny_rule: Option<String> = None;
         loop {
             let mut header = String::new();
             let n = reader
@@ -288,12 +307,14 @@ async fn exchange(
             if n == 0 || header.trim().is_empty() {
                 break;
             }
+            if let Some((name, value)) = header.split_once(':') {
+                if name.trim().eq_ignore_ascii_case(DENY_RULE_HEADER) {
+                    deny_rule = Some(value.trim().to_owned());
+                }
+            }
         }
         if !status.contains("200") {
-            return Err(format!(
-                "the proxy refused the tunnel to {host} ({}), so no traffic was adjudicated",
-                status.trim()
-            ));
+            return Err(refused_tunnel_reason(proxy, host, status.trim(), deny_rule.as_deref()));
         }
 
         let server_name = ServerName::try_from(host.to_owned())
@@ -606,5 +627,61 @@ mod tests {
         assert!(proxy_addr("127.0.0.1:8899").is_some());
         assert!(proxy_addr("http://proxy.internal:8899").is_none());
         assert!(proxy_addr("").is_none());
+    }
+
+    async fn stub_reply(reply: &'static str) -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 512];
+            let _ = sock.read(&mut buf).await;
+            sock.write_all(reply.as_bytes()).await.unwrap();
+            let _ = sock.shutdown().await;
+        });
+        addr
+    }
+
+    async fn exchange_against(reply: &'static str) -> Result<String, String> {
+        let addr = stub_reply(reply).await;
+        let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(RootCertStore::empty())
+            .with_no_client_auth();
+        exchange(addr, Arc::new(config), "api.anthropic.com", ID, "x").await
+    }
+
+    #[tokio::test]
+    async fn a_refusal_with_the_rule_header_names_the_endpoint_and_rule() {
+        let reason =
+            exchange_against("HTTP/1.1 403 Forbidden\r\nx-aa-deny-rule: egress-denylist\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .expect_err("a refused tunnel is not an exchange");
+        assert!(reason.contains("127.0.0.1:"), "{reason}");
+        assert!(reason.contains("403 Forbidden"), "{reason}");
+        assert!(reason.contains("`egress-denylist`"), "{reason}");
+        assert!(!reason.contains("may not be an Agent Assembly proxy"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn a_refusal_without_the_rule_header_says_it_may_not_be_agent_assembly() {
+        let reason = exchange_against("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .expect_err("a refused tunnel is not an exchange");
+        assert!(reason.contains("127.0.0.1:"), "{reason}");
+        assert!(reason.contains("sent no Agent Assembly rule header"), "{reason}");
+        assert!(reason.contains("may not be an Agent Assembly proxy"), "{reason}");
+    }
+
+    /// A 200 is not a refusal: the exchange proceeds to TLS, which an empty
+    /// trust store then fails, and that failure must not be reported as a
+    /// refused tunnel.
+    #[tokio::test]
+    async fn a_200_reply_is_not_reported_as_a_refusal() {
+        let reason = exchange_against("HTTP/1.1 200 Connection Established\r\n\r\n")
+            .await
+            .expect_err("the stub does not speak TLS");
+        assert!(!reason.contains("refused the tunnel"), "{reason}");
     }
 }

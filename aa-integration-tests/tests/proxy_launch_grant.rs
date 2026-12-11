@@ -11,10 +11,11 @@
 //! The registration `credential_token` is never given to a proxy in these tests.
 //!
 //! What these tests prove is **proxy identity**: this proxy is bound to agent X by
-//! a gateway-validated grant. They do **not** prove **connection origin**: that the
-//! process connecting to the proxy is the governed agent. The last test measures
-//! exactly that gap: a second same-user process that reaches A's proxy is
-//! attributed to A.
+//! a gateway-validated grant. Whether the connecting process belongs to the launch is
+//! a separate, narrower claim (AAASM-6496): a same-user process of the launch's process
+//! tree holds the client end of the connection. It is tree membership, not the caller's
+//! identity, and the last test measures it with real processes: a second same-user
+//! process outside the tree is refused before the gateway is asked anything.
 //!
 //! Two agents, one broker means two launches against one gateway (ADR 0033 section
 //! 6 rejects one shared proxy attributing different agents), so each agent gets
@@ -210,6 +211,21 @@ async fn start_proxy(
     label: Option<&str>,
     ca_dir: &std::path::Path,
 ) -> (SocketAddr, mpsc::Receiver<ProxyAuditEntry>) {
+    // AAASM-6496: a governed proxy only serves processes of the launch tree rooted at its
+    // parent pid. This test process stands in for `aasm run`, so its own connections are the
+    // launch's. An ungoverned proxy has no tree and sets none.
+    let launch_root = grant.as_ref().map(|_| std::process::id());
+    start_proxy_rooted(gateway, grant, label, ca_dir, launch_root).await
+}
+
+/// [`start_proxy`] with the launch root named by the caller.
+async fn start_proxy_rooted(
+    gateway: &str,
+    grant: Option<LaunchGrant>,
+    label: Option<&str>,
+    ca_dir: &std::path::Path,
+    launch_root: Option<u32>,
+) -> (SocketAddr, mpsc::Receiver<ProxyAuditEntry>) {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let ca = CaStore::load_or_create(ca_dir).await.unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -231,7 +247,7 @@ async fn start_proxy(
         network_fail_open: false,
         agent_id: label.map(str::to_string),
         ready_file: None,
-        parent_pid: None,
+        parent_pid: launch_root,
         allow_private_connect_targets: true,
         trusted_config_path: None,
     };
@@ -304,18 +320,89 @@ async fn drain(rx: &mut mpsc::Receiver<AuditEntry>, settle: Duration) -> Vec<Aud
     out
 }
 
-/// The same CONNECT, opened by a separate OS process (bash `/dev/tcp`) that holds
-/// no secret and no label.
-async fn connect_status_from_another_process(proxy: SocketAddr, host: &str) -> String {
-    let script = format!(
+/// The CONNECT as a shell script: opens its own `/dev/tcp` connection and prints the status line.
+fn connect_script(proxy: SocketAddr, host: &str) -> String {
+    format!(
         "exec 3<>/dev/tcp/127.0.0.1/{port}; printf 'CONNECT {host}:443 HTTP/1.1\\r\\nHost: {host}:443\\r\\n\\r\\n' >&3; head -n 1 <&3",
         port = proxy.port()
+    )
+}
+
+/// A stand-in for the governed launch's root (`aasm run`): a separate long-lived process
+/// that runs each script line in a forked subshell, so whatever the script spawns is a
+/// real descendant of it, and nothing the test process spawns itself is. Same helper as in
+/// `aa-proxy/tests/network_launch_identity.rs`; a test-support crate would be the only
+/// thing to share it through, which two small tests do not justify.
+struct LaunchRoot {
+    child: tokio::process::Child,
+    stdin: tokio::process::ChildStdin,
+    stdout: BufReader<tokio::process::ChildStdout>,
+}
+
+impl LaunchRoot {
+    fn spawn() -> Self {
+        let mut child = tokio::process::Command::new("bash")
+            .args([
+                "-c",
+                r#"while IFS= read -r line; do ( eval "$line" ); echo __done__; done"#,
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("spawn the launch root");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        Self { child, stdin, stdout }
+    }
+
+    fn pid(&self) -> u32 {
+        self.child.id().expect("the launch root is running")
+    }
+
+    /// Run one shell line as a descendant of the root; return what it printed.
+    async fn run(&mut self, script: &str) -> String {
+        self.stdin.write_all(format!("{script}\n").as_bytes()).await.unwrap();
+        let mut printed = String::new();
+        loop {
+            let mut line = String::new();
+            let n = tokio::time::timeout(Duration::from_secs(10), self.stdout.read_line(&mut line))
+                .await
+                .expect("the launch root did not finish the script in 10 s")
+                .unwrap();
+            assert_ne!(n, 0, "the launch root exited: {printed:?}");
+            if line.trim_end() == "__done__" {
+                return printed;
+            }
+            printed.push_str(&line);
+        }
+    }
+}
+
+/// The CONNECT opened by a separate OS process (`bash` with its own `/dev/tcp`) that holds no
+/// grant, reading the whole response. Only for a connection the proxy refuses: a refusal closes
+/// the connection, so the read ends at EOF, and the refusal reason is in the body, not the
+/// status line. An allowed tunnel stays open, so the read is bounded by a silence timeout
+/// instead of waiting for an EOF that never comes.
+async fn connect_refusal_from_another_process(proxy: SocketAddr, host: &str) -> String {
+    // Bounded on purpose: reading to EOF hangs forever if the proxy ever admits the
+    // connection (an open tunnel never closes), which would hold the test and the heavy
+    // lane indefinitely; a watchdog kills the `cat` after 5s, and the
+    // outer deadline plus `kill_on_drop` backstop a stuck `bash`; either way the
+    // assertion that follows fails with what was actually received.
+    let script = connect_script(proxy, host).replace(
+        "head -n 1 <&3",
+        "cat <&3 & c=$!; (sleep 5; kill $c) >/dev/null 2>&1 & w=$!; wait $c 2>/dev/null; kill $w 2>/dev/null",
     );
-    let out = tokio::process::Command::new("bash")
+    let child = tokio::process::Command::new("bash")
         .args(["-c", &script])
-        .output()
+        .kill_on_drop(true)
+        .output();
+    let out = tokio::time::timeout(std::time::Duration::from_secs(20), child)
         .await
+        .expect("the second process did not finish within 20s")
         .expect("spawn a second process");
+    assert_ne!(out.stdout.len(), 0, "the second process got no answer: {out:?}");
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -525,30 +612,45 @@ async fn a_proxy_without_a_grant_is_unattributed_at_the_gateway() {
 
 /// MEASURED, both halves of "a same-user process and the grant":
 ///
-/// * A second process that reaches A's proxy is served and attributed to A
-///   (bound, A's registry key). Connection origin is NOT verified.
+/// * A second same-user process outside the launch's process tree that reaches A's proxy
+///   is refused at accept, before the gateway is asked anything, so it is not attributed
+///   to A. A descendant of the launch root, served by the same proxy, is bound to A.
 /// * A second process that does not hold A's grant cannot borrow A's identity at
 ///   the gateway directly: with A's triple and no grant it is refused, and with a
 ///   guessed grant it is refused; neither is `bound`.
+///
+/// The launch root is a separate process, not the test process: the outsider is a child
+/// of the test process and would otherwise be inside the tree.
 #[tokio::test]
-async fn a_same_user_process_reaching_the_proxy_is_attributed_to_the_launch_but_cannot_use_the_gateway_without_the_grant(
-) {
+async fn a_same_user_process_outside_the_launch_tree_is_refused_and_cannot_use_the_gateway_without_the_grant() {
     let a = registered("agent-a", "team-a");
     let b = registered("agent-b", "team-b");
     let mut gateway = start_gateway(&a, &b).await;
     let dir = tempfile::tempdir().unwrap();
-    let (proxy, _audit) = start_proxy(
+    let mut root = LaunchRoot::spawn();
+    let (proxy, _audit) = start_proxy_rooted(
         &gateway.endpoint,
         Some(grant_for(&gateway.registry, &a)),
         None,
         dir.path(),
+        Some(root.pid()),
     )
     .await;
 
-    let status = connect_status_from_another_process(proxy, HOST).await;
+    let status = connect_refusal_from_another_process(proxy, HOST).await;
     assert!(
-        allowed(&status),
-        "measured: a second process with no secret is served: {status:?}"
+        status.contains("403") && status.contains("connection_origin_not_in_launch_tree"),
+        "a second process outside the launch tree is refused: {status:?}"
+    );
+    assert!(
+        drain(&mut gateway.audit, Duration::from_millis(500)).await.is_empty(),
+        "the refused process never reached the gateway, so nothing was attributed to A"
+    );
+
+    let from_agent = root.run(&connect_script(proxy, HOST)).await;
+    assert!(
+        allowed(&from_agent),
+        "positive control: a descendant of the launch root is served: {from_agent:?}"
     );
     let entry = next_gateway_entry(&mut gateway.audit).await;
     let p = payload(&entry);

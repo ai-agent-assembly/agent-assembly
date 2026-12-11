@@ -164,6 +164,32 @@ pub enum RefusalRule {
     /// broker, so the request was refused rather than forwarded with the
     /// agent's own headers.
     CredentialRevoked,
+    /// AAASM-6496: a governed proxy refused a connection at accept because no
+    /// process of the launch's process tree could be shown to hold its client
+    /// end. See `crate::origin` for exactly what that check establishes and
+    /// what it does not; the refusal reason is logged, not carried here.
+    ConnectionOriginNotInLaunchTree,
+}
+
+/// What was checked about the process that opened the connection a request
+/// arrived on (AAASM-6496).
+///
+/// This is a statement about a **process-tree membership check**, not about the
+/// identity of the caller: it never means "verified agent" or "verified
+/// origin". `crate::origin` documents the check and its residuals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionOrigin {
+    /// At accept time, a process of the launch's process tree (rooted at the
+    /// `aasm run` that spawned this proxy, same user) held the client end of
+    /// this connection. Said only for a connection that passed that check.
+    LaunchProcessTree,
+    /// Nothing was checked, or the check did not run for this connection: an
+    /// ungoverned proxy, or a request that did not arrive through the governed
+    /// accept path. The default, so an older line without the field reads as
+    /// not verified.
+    #[default]
+    NotVerified,
 }
 
 /// The registered agent a request was bound to, and how.
@@ -171,14 +197,18 @@ pub enum RefusalRule {
 /// `assurance` is `"bound"`: the gateway validated the presented launch grant
 /// as one it minted for the DID it registered. That is proxy identity: this proxy
 /// holds a grant for that agent. It does **not** mean the caller's identity was
-/// verified, and it does not mean the process that opened the connection was the
-/// agent's own: connection origin is not verified.
+/// verified. What was checked about the connection's process is `origin`, and
+/// only that: see [`ConnectionOrigin`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoundAgentIdentity {
     /// Always `"bound"`; named so a reader sees the claim rather than infers it.
     pub assurance: String,
     /// The registered agent id (DID) the gateway bound the request to.
     pub agent: String,
+    /// Whether the connection this request arrived on passed the launch
+    /// process-tree check. Stamped per request, not derived from configuration.
+    #[serde(default)]
+    pub origin: ConnectionOrigin,
 }
 
 /// A single audit record emitted by the proxy's data path.
@@ -212,9 +242,9 @@ pub struct ProxyAuditEntry {
     ///
     /// Distinct from [`Self::agent_id`], which is the `AA_AGENT_ID` label: this is
     /// the DID the launch registered, which is what the gateway's own audit entry
-    /// for the same request carries. Derived, not echoed per request: a governed
-    /// proxy refuses any `Allow` the gateway did not bind, so a request it let
-    /// through was bound when it was checked. Absent when the proxy holds no
+    /// for the same request carries. The binding is derived, not echoed per request:
+    /// a governed proxy refuses any `Allow` the gateway did not bind, so a request it
+    /// let through was bound when it was checked. The `origin` inside is per request. Absent when the proxy holds no
     /// grant, has no gateway to bind it, or is configured to fail open (an
     /// unanswered check was bound to nothing), and on every non-allowed record.
     /// See [`BoundAgentIdentity`] for what binding does and does not prove.
@@ -2150,6 +2180,30 @@ mod tests {
 
     /// The token a consumer filters on for AAASM-6262 refusals is pinned, so a rename
     /// cannot silently orphan an alert or a dashboard keyed on it.
+    #[test]
+    fn the_origin_refusal_and_origin_values_have_pinned_wire_tokens() {
+        assert_eq!(
+            serde_json::to_string(&RefusalRule::ConnectionOriginNotInLaunchTree).unwrap(),
+            "\"connection_origin_not_in_launch_tree\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ConnectionOrigin::LaunchProcessTree).unwrap(),
+            "\"launch_process_tree\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ConnectionOrigin::NotVerified).unwrap(),
+            "\"not_verified\""
+        );
+    }
+
+    #[test]
+    fn a_bound_identity_written_before_the_origin_field_reads_as_not_verified() {
+        let old = r#"{"assurance":"bound","agent":"did:key:launch-a"}"#;
+        let parsed: BoundAgentIdentity = serde_json::from_str(old).unwrap();
+        assert_eq!(parsed.origin, ConnectionOrigin::NotVerified);
+        assert_eq!(parsed.assurance, "bound");
+    }
+
     #[test]
     fn credential_revoked_has_a_pinned_wire_token() {
         assert_eq!(

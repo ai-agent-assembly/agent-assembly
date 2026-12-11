@@ -196,3 +196,30 @@ What this does and does not do:
 - A per-launch proxy started by `aasm run` has a control socket inside its own private launch directory, reached with `--agent`. That proxy lives for one launch and is never restarted, so it keeps no durable record: revoking there exits `3` (revoked in the running proxy, memory only), which is accurate and expected. A later `aasm run` starts from whatever credentials it is given, so stop provisioning a credential to stop it reaching future launches. `--agent` finds sockets by directory name under the launch state directory, trusting only directories this user owns and nobody else can write, and revokes in every live one. That is not a defence against a process running as the same user: it can unlink the real `ctl.sock` and bind its own, which leaves the real proxy unreachable while the impostor answers "revoked". `--agent` and `--socket` do not verify who answers, because no launch record the agent cannot forge exists without a confined launch; under isolation `none`, revoking a per-launch proxy is best-effort against a hostile same-user agent. The default standalone form does verify: it requires the answering process to be the proxy recorded in the state file, and refuses without sending anything otherwise. Even that is bounded by the existing proxy trust model, which a same-user process that can forge the state file can still defeat. When the launch directory's socket path is too long for a Unix socket address (about 100 bytes), a launch that brokers a provider credential uses a short socket under `/tmp/aa-ctl-<uid>/` instead, named from the launch directory so `--agent` finds it again. That directory is created owner-only and checked on every use (a real directory, not a symlink, owned by this user, no group or other access); one that fails the check is refused, never adopted. A launch that brokers a credential is refused unless a working revoke path exists: after the proxy reports ready it must answer a ping as the very process `aasm` started, otherwise it is stopped and the launch fails. A launch that brokers no credential keeps the old behaviour (a control socket when the launch directory path fits, none otherwise, and no extra directory is created). If `aasm` is killed hard, a leftover fallback socket file can remain; discovery ignores it unless its launch directory exists.
 - `aasm run` and `aasm proxy ...` take the operator's provider keys from `AA_PROXY_PROVIDER_KEYS`, overwrite the exec-time copy in their own process, remove the variable from the governed tool's and the proxy's environment, and hand the keys to `aa-proxy` once over its standard input. This keeps the keys out of `ps -Eww` and `/proc/<pid>/environ`, which any process of the same user can read. It does not stop a same-user process that attacks actively (a debugger where permitted, killing or replacing the proxy), it does not scrub other `aasm` commands, and an `aa-proxy` started directly still reads the environment variable (with a warning). A separate user or a sandbox backend is the real boundary.
 
+
+---
+
+## Which connections a governed proxy serves
+
+The per-launch proxy that `aasm run` starts holds the launch's grant, so the gateway binds every check it sends to the agent the launch registered. Since AAASM-6496 it also checks, at accept and before it reads the request, **which process opened the connection**. This is the whole of what it checks:
+
+> A process of the launch's process tree, owned by the proxy's own user, holds the client end of the connection.
+
+The launch's process tree is the live processes that descend, through their current parent links, from the `aasm run` that started the proxy (`AA_PROXY_PARENT_PID`). The root is remembered with its start time, so a recycled pid is not taken for it. The client end is matched by direction (the connecting socket's local endpoint is the peer address, its foreign endpoint the proxy's), because the proxy is itself in the tree and holds the other end of every connection. A connection that fails the check gets a `403` with the body `{"error":"connection_origin_not_in_launch_tree"}`, an audit record whose refusal rule is `connection_origin_not_in_launch_tree`, and never reaches a gateway check or a dial.
+
+The audit record of an allowed request carries `agent_identity.origin`: `launch_process_tree` when its connection passed the check, `not_verified` when no check ran for it. `agent_identity.assurance` stays `bound`, and neither value means the caller's identity was verified.
+
+What this does **not** establish:
+
+- Code inside the tree passes. That includes any subprocess the agent starts, and a tree process that hands its connected socket to an outsider.
+- A same-user process that can `ptrace` a tree process can connect from inside it.
+- It says nothing about the grant. A process that obtains the grant can still call the gateway as the agent until the grant expires.
+- It is checked once per connection, at accept.
+
+Legitimate clients that are refused (the check fails closed):
+
+- A daemonized or reparented descendant: after its parent exits, its parent is `init` or `launchd`, not the tree.
+- A client in another network namespace or a VM, which reaches the proxy from a non-loopback address or a socket the proxy cannot see.
+- A client that closes its socket before the lookup finishes, and a process the proxy cannot read (another user, a `hidepid` `/proc`).
+
+Linux reads `/proc/net/tcp` and `/proc/net/tcp6` and the descriptors of tree processes; macOS reads each tree process's socket descriptors through `libproc`. On any other platform a governed proxy refuses every connection. A governed proxy started with no `AA_PROXY_PARENT_PID` refuses to start. A proxy with no grant (standalone `aasm proxy start`) is unchanged: it has no tree, serves any local process, and records `not_verified`.
