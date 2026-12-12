@@ -167,8 +167,10 @@ pub enum RefusalRule {
     /// AAASM-6496: a governed proxy refused a connection at accept because no
     /// process of the launch's process tree could be shown to hold its client
     /// end. See `crate::origin` for exactly what that check establishes and
-    /// what it does not. Said only when the check ran and found no holder in the
-    /// tree; the three variants below name the cases where it could not run.
+    /// what it does not. Covers a non-member of the built tree, a non-loopback
+    /// peer, and a launch root that has exited or been recycled (fail closed: the
+    /// tree can no longer be built); the three variants below name the cases where
+    /// the check could not run at all.
     ConnectionOriginNotInLaunchTree,
     /// AAASM-6503: a governed proxy refused a connection at accept because the
     /// bounded number of concurrent origin checks was already running. The

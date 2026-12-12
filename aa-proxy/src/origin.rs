@@ -73,8 +73,18 @@
 //! a connection the check examined from one it could not examine
 //! ([`OriginRefusal::audit_rule`]):
 //!
-//! * [`RefusalRule::ConnectionOriginNotInLaunchTree`]: the check ran and the client end
-//!   is not held by the tree (including a non-loopback peer);
+//! * [`RefusalRule::ConnectionOriginNotInLaunchTree`]: the connection is refused as not
+//!   shown to come from the launch tree, because
+//!   - the tree was built and no member holds the client end
+//!     ([`OriginRefusal::NotHeldByLaunchTree`]), or the peer is not on a loopback address
+//!     ([`OriginRefusal::NotLoopback`]); or
+//!   - the launch root has exited or its pid was recycled, so the tree can no longer be
+//!     built ([`OriginRefusal::LaunchRootGone`]); the check fails closed, and this is not a
+//!     finding that this connection is outside a tree that exists. A root that is gone
+//!     leaves nothing to be a member of, so every connection after it is refused this way;
+//!   - [`OriginRefusal::NoLaunchRoot`] and [`OriginRefusal::ImplausibleLaunchRoot`] map here
+//!     too but cannot occur at connection time: the proxy refuses to start without a
+//!     usable root;
 //! * [`RefusalRule::ConnectionOriginCheckCapacityExceeded`]: the bound on concurrent
 //!   checks was reached, so the connection was not examined;
 //! * [`RefusalRule::ConnectionOriginLookupFailed`]: the process table or the local
@@ -162,9 +172,13 @@ impl OriginRefusal {
         matches!(self, Self::UnsupportedPlatform)
     }
 
-    /// The audit rule that records this refusal. Only a connection the check examined and
-    /// did not find in the tree is recorded as outside it; a refusal because the check could
-    /// not run must not read as a finding about the connection.
+    /// The audit rule that records this refusal. A refusal because the check could not run
+    /// (capacity, lookup failure, unsupported platform) has its own rule so it does not read
+    /// as a finding about the connection. The rest map to
+    /// [`RefusalRule::ConnectionOriginNotInLaunchTree`]: a non-member of a built tree, a
+    /// non-loopback peer, and a launch root that is gone (fail closed, tree not buildable).
+    /// `NoLaunchRoot` and `ImplausibleLaunchRoot` map there too but only arise at start,
+    /// when the proxy refuses to run, never for an accepted connection.
     pub(crate) fn audit_rule(&self) -> RefusalRule {
         match self {
             Self::CapacityExceeded => RefusalRule::ConnectionOriginCheckCapacityExceeded,
