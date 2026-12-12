@@ -174,6 +174,15 @@ DELETED_FILES=(
     # being left behind naming a held-back crate.
     "${REPO_ROOT}/aa-cli/src/commands/integrations/recover.rs"
     "${REPO_ROOT}/aa-cli/tests/integrations_recover.rs"
+    # AAASM-6506: the remaining `integrations_*` suites drive the same stripped
+    # subcommand family against a DI-API fixture server, so they are dead weight
+    # in the published tarball (the cargo check above does not compile tests, so
+    # nothing else would notice them).
+    "${REPO_ROOT}/aa-cli/tests/integrations_outcome_contract.rs"
+    "${REPO_ROOT}/aa-cli/tests/integrations_provenance.rs"
+    "${REPO_ROOT}/aa-cli/tests/integrations_remove_no_install.rs"
+    "${REPO_ROOT}/aa-cli/tests/integrations_repair_no_install.rs"
+    "${REPO_ROOT}/aa-cli/tests/integrations_stalled_runtime.rs"
     # AAASM-2388: the audit consumer module + its integration test.
     "${REPO_ROOT}/aa-gateway/src/audit_consumer.rs"
     "${REPO_ROOT}/aa-gateway/tests/audit_consumer_e2e.rs"
