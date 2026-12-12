@@ -999,7 +999,6 @@ mod tests {
     // outside the tree; every case where the check could not run has its own rule.
     #[test]
     fn each_refusal_cause_maps_to_its_audit_rule() {
-        use std::net::Ipv4Addr;
         let cases = [
             (
                 OriginRefusal::NotHeldByLaunchTree,
