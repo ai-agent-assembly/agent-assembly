@@ -688,7 +688,11 @@ impl DevIntClient {
             .as_ref()
             .map(|t| t.authorization_method.as_str())
             .or_else(|| request.plan.as_ref().map(|p| p.authorization_method.as_str()));
-        if method == Some("gui") {
+        // A pre-v8 runtime was sent no method (`wire_authorization_method` drops
+        // `gui`), yet it only ever had the dialog and may hold it for as long as
+        // a v8 one, so an empty method on such a connection is `gui` too.
+        let dialog_implied = method == Some("") && self.negotiated.di_api_version < DI_API_TERMINAL_ELEVATION_SINCE;
+        if method == Some("gui") || dialog_implied {
             self.call_deadline.max(self.gui_call_deadline)
         } else {
             self.call_deadline
@@ -1048,6 +1052,49 @@ mod tests {
         let result = client.apply("claude-code", "plan", TargetRequest::default()).await;
         server.abort();
         assert!(matches!(result, Err(ClientError::TimedOut { .. })), "{result:?}");
+    }
+
+    /// A pre-v8 runtime is sent no method (`gui` is dropped), but its dialog is
+    /// held as long as ever, so the client must still wait the GUI deadline.
+    #[tokio::test]
+    async fn a_pre_v8_runtime_gets_the_gui_deadline_for_the_method_it_was_not_sent() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("devint.sock");
+        let listener = tokio::net::UnixListener::bind(&path).expect("bind");
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let (reader, writer) = stream.into_split();
+            let mut reader = BufReader::new(reader);
+            let mut writer = BufWriter::new(writer);
+            codec::read_frame(&mut reader).await.expect("hello");
+            let ack = wire::HelloAck {
+                di_api_version: DI_API_TERMINAL_ELEVATION_SINCE - 1,
+                ..Default::default()
+            };
+            codec::write_frame(&mut writer, DiResponseFrame::HelloAck(ack))
+                .await
+                .expect("ack");
+            codec::read_frame(&mut reader).await.expect("request");
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let response = wire::Response {
+                apply: Some(wire::ApplyView::default()),
+                ..Default::default()
+            };
+            let _ = codec::write_frame(&mut writer, DiResponseFrame::Response(Box::new(response))).await;
+            std::future::pending::<()>().await;
+        });
+        let mut client = DevIntClient::connect(&path, "reference-client", "0.1.0", None)
+            .await
+            .expect("connect")
+            .with_call_deadline(Duration::from_millis(100))
+            .with_gui_call_deadline(Duration::from_secs(5));
+        let target = TargetRequest {
+            authorization_method: "gui",
+            ..Default::default()
+        };
+        let result = client.apply("claude-code", "plan", target).await;
+        server.abort();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     /// AAASM-5667 — a peer that accepts the connection and never answers must

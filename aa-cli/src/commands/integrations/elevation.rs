@@ -1492,10 +1492,18 @@ impl Elevator {
             Some(denied) => denied,
             None => match self.out_of_time() {
                 Some(late) => late,
-                None => match run_until(&remove_argv(&paths.sudo, &paths.target), None, self.deadline) {
-                    Ok(ran) if ran.success => O::Completed,
-                    Ok(ran) => self.noninteractive_or(ran, "removing the file"),
-                    Err(e) => O::Unavailable(e),
+                // The check before the password prompt can be minutes stale by
+                // now; look again right before root deletes (AAASM-6506).
+                None => match matches!(self.mode, Mode::Remove | Mode::Recover)
+                    .then(|| Self::refuse_foreign_delete(paths))
+                    .flatten()
+                {
+                    Some(refused) => refused,
+                    None => match run_until(&remove_argv(&paths.sudo, &paths.target), None, self.deadline) {
+                        Ok(ran) if ran.success => O::Completed,
+                        Ok(ran) => self.noninteractive_or(ran, "removing the file"),
+                        Err(e) => O::Unavailable(e),
+                    },
                 },
             },
         };
@@ -2491,6 +2499,24 @@ esac
         assert!(seen.trim_end().ends_with("ARG:-k\nCALL_END"), "{seen}");
     }
 
+    /// AAASM-6506: the foreign-file check runs again inside the delete, after
+    /// the password prompt, so a file replaced while the prompt was open is left.
+    #[test]
+    fn a_delete_rechecks_the_file_after_the_prompt_and_leaves_a_replacement() {
+        let scratch = tempfile::tempdir().expect("tempdir");
+        let record = scratch.path().join("record");
+        let stub = write_stub(scratch.path(), &record);
+        let target = scratch.path().join("managed-settings.json");
+        std::fs::write(&target, r#"{"allowManagedHooksOnly":true,"org":"mdm"}"#).expect("target");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        let paths = Paths::new(stub.to_str().unwrap(), target.to_str().unwrap());
+
+        let outcome = Elevator::new(Mode::Remove, None, new_record()).delete(&paths);
+
+        assert!(matches!(outcome, O::Cancelled(_)), "{outcome:?}");
+        assert!(target.exists(), "a replaced file must not be deleted");
+    }
+
     #[test]
     fn a_delete_after_the_budget_is_spent_is_not_performed() {
         let scratch = tempfile::tempdir().expect("tempdir");
@@ -2808,7 +2834,8 @@ esac
         let record = scratch.path().join("record");
         let stub = write_stub(scratch.path(), &record);
         let target = scratch.path().join("managed-settings.json");
-        std::fs::write(&target, "x").expect("target");
+        std::fs::write(&target, MANAGED_DOCUMENT_STRICT).expect("target");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).expect("chmod");
         let paths = Paths::new(stub.to_str().unwrap(), target.to_str().unwrap());
 
         assert_eq!(

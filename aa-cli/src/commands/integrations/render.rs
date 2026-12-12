@@ -20,11 +20,12 @@ use serde::Serialize;
 
 use crate::output::OutputFormat;
 
-use super::exit::ChangeOutcome;
+use super::exit::{ChangeOutcome, Outcome};
 use super::model::{
     EvidenceRow, InstallReport, LevelAvailability, PlanReport, RemoveReport, RepairReport, RuntimeInfo, StatusReport,
     StepRow, ToolListReport, VerifyReport,
 };
+use super::progress;
 
 /// A command result that can be rendered for a person and for a script, from
 /// one value.
@@ -42,11 +43,17 @@ pub fn emit(report: &impl Report, output: OutputFormat) {
     match output {
         OutputFormat::Json => match serde_json::to_string_pretty(report) {
             Ok(json) => println!("{json}"),
-            Err(e) => eprintln!("error: could not serialize the report: {e}"),
+            Err(e) => progress::error(
+                format_args!("could not serialize the report: {e}"),
+                Outcome::InternalError,
+            ),
         },
         OutputFormat::Yaml => match serde_yaml::to_string(report) {
             Ok(yaml) => print!("{yaml}"),
-            Err(e) => eprintln!("error: could not serialize the report: {e}"),
+            Err(e) => progress::error(
+                format_args!("could not serialize the report: {e}"),
+                Outcome::InternalError,
+            ),
         },
         OutputFormat::Table => print!("{}", report.render_human()),
     }

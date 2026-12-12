@@ -680,6 +680,35 @@ fn each_outcome_produces_its_own_exit_code() {
     assert_eq!(code(&h.aasm(&["status", "claude-code"])), exit::DRIFTED);
 }
 
+/// AAASM-6506: under `--output json` stderr is versioned JSON lines, so a failure
+/// must be one too, carrying the exit code, not a bare `error:` line.
+#[test]
+fn json_output_reports_a_failure_as_a_versioned_json_line() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cmd = assert_cmd::Command::cargo_bin("aasm").expect("aasm binary");
+    let output = cmd
+        .args(["--output", "json", "integrations", "list", "--no-autostart"])
+        .env("AA_DEVINT_SOCKET", dir.path().join("absent.sock"))
+        .env("AA_DEVINT_TOKEN_FILE", dir.path().join("absent.token"))
+        .env("HOME", dir.path())
+        .output()
+        .expect("run aasm");
+
+    assert_eq!(code(&output), exit::RUNTIME_UNAVAILABLE, "{}", combined(&output));
+    let text = stderr(&output);
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("stderr line is not JSON ({e}): {l}")))
+        .collect();
+    let failure = lines.iter().find(|l| l["stage"] == "failure").expect("a failure line");
+    assert_eq!(failure["schema"], "aasm-progress/1");
+    assert_eq!(failure["state"], "failed");
+    assert_eq!(failure["exit_code"], exit::RUNTIME_UNAVAILABLE);
+    assert_eq!(failure["exit_name"], "runtime_unavailable", "{failure}");
+    assert!(failure["outcome"].is_string(), "{failure}");
+    assert!(failure["detail"].is_string(), "{failure}");
+}
+
 /// A stopped runtime is its own outcome, and `--no-autostart` is what makes it
 /// observable instead of being papered over by a bootstrap.
 #[test]

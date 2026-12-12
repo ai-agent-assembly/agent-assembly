@@ -76,12 +76,25 @@ fn describe(outcome: &ManagedRecoveryOutcome) -> (&'static str, &'static str) {
 }
 
 fn failure(error: &ManagedSettingsError) -> Failure {
-    Failure::new(
-        Outcome::Aborted,
-        format!("{}: {error}", error.summary()),
-        "the managed file was not changed by this command beyond what is stated above; \
-         inspect it by hand if recovery was refused",
-    )
+    // What the host looks like afterwards depends on where recovery stopped, so
+    // the remediation says so per case instead of promising "untouched".
+    let remediation = match error {
+        ManagedSettingsError::RecoveryRefused { .. } => {
+            "recovery only deletes or restores a file it can prove is Agent Assembly's own; this refusal left the \
+             managed file as it was. Inspect it by hand"
+        }
+        ManagedSettingsError::PermissionRequired { .. }
+        | ManagedSettingsError::AuthorizationUnavailable { .. }
+        | ManagedSettingsError::NonInteractive { .. } => {
+            "the administrator step did not run to completion, so the managed file may be unchanged or partly \
+             changed; run `aasm integrations status claude-code`, then re-run `aasm integrations recover`"
+        }
+        _ => {
+            "recovery stopped part-way, so the managed file may be changed; inspect it by hand, then re-run \
+             `aasm integrations recover`"
+        }
+    };
+    Failure::new(Outcome::Aborted, format!("{}: {error}", error.summary()), remediation)
 }
 
 /// Run `aasm integrations recover`.
@@ -108,7 +121,7 @@ pub fn run(args: RecoverArgs, output: OutputFormat) -> ExitCode {
             "this host has no managed-settings location Agent Assembly can address",
             "set AASM_STATE_DIR (or HOME) so the installer's state directory can be found",
         );
-        eprintln!("error: {failure}");
+        progress::error(&failure, failure.outcome);
         return failure.outcome.into();
     };
 
@@ -132,10 +145,14 @@ pub fn run(args: RecoverArgs, output: OutputFormat) -> ExitCode {
         }
         Err(error) => {
             let failure = failure(&error);
-            progress::event("recover", OperationState::Failed)
-                .detail(failure.detail.clone())
-                .emit();
-            eprintln!("error: {failure}");
+            // Under --output json the `failure` line below is the one event for
+            // this failure; a second, stage-level one would double-report it.
+            if !progress::json_active() {
+                progress::event("recover", OperationState::Failed)
+                    .detail(failure.detail.clone())
+                    .emit();
+            }
+            progress::error(&failure, failure.outcome);
             failure.outcome.into()
         }
     }

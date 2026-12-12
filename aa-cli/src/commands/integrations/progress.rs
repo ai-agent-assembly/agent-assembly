@@ -32,6 +32,8 @@ use serde_json::{json, Map, Value};
 
 use crate::output::OutputFormat;
 
+use super::exit::{ChangeOutcome, Outcome};
+
 /// The `schema` value of every JSON progress line. Bump on a breaking change.
 pub const SCHEMA: &str = "aasm-progress/1";
 
@@ -81,6 +83,7 @@ pub struct Event {
     remaining: Option<Duration>,
     pending: Option<String>,
     next_action: Option<String>,
+    extra: Vec<(&'static str, Value)>,
 }
 
 /// Start an event for `stage` in `state`.
@@ -92,7 +95,34 @@ pub fn event(stage: &'static str, state: OperationState) -> Event {
         remaining: None,
         pending: None,
         next_action: None,
+        extra: Vec::new(),
     }
+}
+
+/// Print a failure on stderr as the one thing a reader of stderr in the current
+/// mode can parse: a plain `error:` line normally, but under `--output
+/// json|yaml`, where every other stderr line is a progress JSON line, a single
+/// `failure` event of the same versioned schema.
+///
+/// Every failure goes through here, so every `failure` event carries the same
+/// fields: `detail`, `outcome` (the change outcome the contract names), and the
+/// exit code and name (AAASM-6506).
+pub fn error(message: impl std::fmt::Display, outcome: Outcome) {
+    if json_active() {
+        event("failure", OperationState::Failed)
+            .detail(message.to_string())
+            .field("outcome", ChangeOutcome::of(outcome, false).as_str())
+            .field("exit_code", outcome.code())
+            .field("exit_name", outcome.as_str())
+            .emit();
+    } else {
+        eprintln!("error: {message}");
+    }
+}
+
+/// Whether stderr is currently carrying JSON progress lines.
+pub fn json_active() -> bool {
+    GLOBAL.get().is_some_and(|reporter| reporter.mode() == Mode::Json)
 }
 
 impl Event {
@@ -121,6 +151,13 @@ impl Event {
     #[must_use]
     pub fn next_action(mut self, next_action: impl Into<String>) -> Self {
         self.next_action = Some(next_action.into());
+        self
+    }
+
+    /// An additional machine-readable field (JSON mode only).
+    #[must_use]
+    pub fn field(mut self, key: &'static str, value: impl Into<Value>) -> Self {
+        self.extra.push((key, value.into()));
         self
     }
 
@@ -193,6 +230,9 @@ impl Reporter {
         }
         if let Some(detail) = &event.detail {
             line.insert("detail".into(), json!(detail));
+        }
+        for (key, value) in &event.extra {
+            line.insert((*key).into(), value.clone());
         }
         Value::Object(line).to_string()
     }
@@ -317,6 +357,20 @@ mod tests {
         assert!(line["elapsed_ms"].is_u64());
         assert!(line.get("detail").is_none(), "unset fields are omitted: {line}");
         assert_eq!(out.matches('\n').count(), 1, "exactly one line per event");
+    }
+
+    #[test]
+    fn an_extra_field_rides_the_versioned_line() {
+        let out = captured(
+            Mode::Json,
+            &[event("failure", OperationState::Failed)
+                .detail("it broke")
+                .field("exit_code", 9)],
+        );
+        let line: Value = serde_json::from_str(out.trim_end()).expect("one JSON object");
+        assert_eq!(line["schema"], "aasm-progress/1");
+        assert_eq!(line["state"], "failed");
+        assert_eq!(line["exit_code"], 9);
     }
 
     #[test]

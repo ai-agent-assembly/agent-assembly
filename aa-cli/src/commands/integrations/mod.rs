@@ -335,6 +335,12 @@ where
 /// provenance design, not a rendering choice — and a document on stdout is a
 /// record, however plainly it is labelled a refusal.
 fn report_failure(failure: &Failure) {
+    if progress::json_active() {
+        // Every other stderr line is a versioned JSON line under --output
+        // json|yaml, so a failure must be one too (AAASM-6506).
+        progress::error(failure, failure.outcome);
+        return;
+    }
     eprintln!("error: {failure}");
     eprintln!(
         "outcome: {} (exit {} {})",

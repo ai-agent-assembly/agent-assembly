@@ -162,9 +162,14 @@ pub fn run(args: InstallArgs, options: SessionOptions, output: OutputFormat) -> 
     // closed on at its own next startup.
     if !args.trusted_upstream.is_empty() && !args.dry_run {
         match write_trusted_upstream_config(&args.trusted_upstream) {
+            Ok(path) if progress::json_active() => {
+                progress::event("trusted-upstream-config", OperationState::Completed)
+                    .detail(format!("wrote trusted-upstream-proxy config: {}", path.display()))
+                    .emit();
+            }
             Ok(path) => eprintln!("wrote trusted-upstream-proxy config: {}", path.display()),
             Err(e) => {
-                eprintln!("error: {e}");
+                progress::error(&e, Outcome::InternalError);
                 return ExitCode::FAILURE;
             }
         }
@@ -299,14 +304,17 @@ pub fn run(args: InstallArgs, options: SessionOptions, output: OutputFormat) -> 
         // exit code and report then contradict.
         apply_stage_event(&failed).emit();
         if !failed.is_empty() {
-            eprintln!(
-                "error: the install is partial — {} step(s) failed: {}\n  → run `aasm integrations status {}` \
+            progress::error(
+                format_args!(
+                    "the install is partial — {} step(s) failed: {}\n  → run `aasm integrations status {}` \
                  to see what is in place, then `aasm integrations repair {}` or `remove {}`",
-                failed.len(),
-                failed.iter().map(|s| s.step_id.as_str()).collect::<Vec<_>>().join(", "),
-                args.tool,
-                args.tool,
-                args.tool
+                    failed.len(),
+                    failed.iter().map(|s| s.step_id.as_str()).collect::<Vec<_>>().join(", "),
+                    args.tool,
+                    args.tool,
+                    args.tool
+                ),
+                outcome,
             );
         }
         emit(&report, output);
