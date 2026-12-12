@@ -3429,6 +3429,40 @@ esac
     }
 
     #[test]
+    fn a_refused_removal_is_reported_as_preserved_and_incomplete_with_the_backup_named() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = dir.path().join("managed-settings.backup.json");
+        std::fs::write(&backup, "{}").expect("backup");
+        let refused = "step \"endpoint-managed-settings\" could not be reversed: /Library/x (Recovery refused): \
+                       cannot recover the interrupted operation: it was left alone; remove it with `sudo rm /Library/x`";
+        let failure = preserved_document_failure(refused, &backup, &[("the hosts file".to_string(), Some(false))])
+            .expect("a recovery refusal is reported");
+        assert_eq!(failure.outcome, Outcome::InternalError);
+        for needed in [
+            "the removal did NOT complete",
+            "PRESERVED, not removed",
+            "sudo rm /Library/x",
+            &backup.display().to_string(),
+            "the hosts file: not present",
+        ] {
+            assert!(failure.detail.contains(needed), "{needed}: {}", failure.detail);
+        }
+        assert!(!failure.detail.contains("nothing was changed"), "{}", failure.detail);
+        assert!(failure.remediation.contains("no administrator command was run"));
+    }
+
+    #[test]
+    fn only_a_recovery_refusal_with_a_backup_to_point_at_gets_the_preserved_report() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("absent.json");
+        let present = dir.path().join("managed-settings.backup.json");
+        std::fs::write(&present, "{}").expect("backup");
+        let refused = "could not be reversed: /x (Recovery refused): left alone";
+        assert!(preserved_document_failure(refused, &missing, &[]).is_none());
+        assert!(preserved_document_failure("could not be reversed: /x (Failed): io", &present, &[]).is_none());
+    }
+
+    #[test]
     fn the_suggestion_after_a_partial_removal_never_tells_the_operator_to_install_the_refused_file() {
         let failure = partial_removal_failure(
             &RestoreRefusal {
