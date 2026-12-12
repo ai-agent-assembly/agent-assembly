@@ -2877,7 +2877,7 @@ impl ProxyServer {
     async fn serve_accepted(self: Arc<Self>, stream: TcpStream, peer: std::net::SocketAddr) {
         let origin = match self.origin_gate.get() {
             None => ConnectionOrigin::NotVerified,
-            Some(gate) => match Self::admit(gate, &stream, peer).await {
+            Some(gate) => match Self::admit(gate, &ORIGIN_CHECKS, &stream, peer).await {
                 Ok(origin) => origin,
                 Err(reason) => {
                     self.refuse_origin(stream, peer, &reason).await;
@@ -2893,6 +2893,7 @@ impl ProxyServer {
     /// What the origin gate establishes for `stream`: the origin to stamp, or why it is refused.
     async fn admit(
         gate: &OriginGate,
+        checks: &tokio::sync::Semaphore,
         stream: &TcpStream,
         peer: std::net::SocketAddr,
     ) -> Result<ConnectionOrigin, OriginRefusal> {
@@ -2907,9 +2908,7 @@ impl ProxyServer {
         // Each check reads the whole process table with blocking syscalls; cap how many run
         // at once so a local connection flood cannot exhaust the blocking pool. Past the cap
         // the connection is refused (fail closed), not queued.
-        let _permit = ORIGIN_CHECKS
-            .try_acquire()
-            .map_err(|_| OriginRefusal::Lookup("too many concurrent origin checks".into()))?;
+        let _permit = checks.try_acquire().map_err(|_| OriginRefusal::CapacityExceeded)?;
         tokio::task::spawn_blocking(move || verifier.check(&ends))
             .await
             .map_err(|e| OriginRefusal::Lookup(format!("origin check task: {e}")))?
@@ -2926,7 +2925,7 @@ impl ProxyServer {
                 method: "",
                 target: "",
             },
-            RefusalRule::ConnectionOriginNotInLaunchTree,
+            reason.audit_rule(),
             None,
         );
         let body = r#"{"error":"connection_origin_not_in_launch_tree"}"#;
@@ -3870,6 +3869,41 @@ mod tests {
         assert!(!upstream_failure_class(&quoted).contains("SECRET-VALUE"));
         let io = ProxyError::Io(std::io::Error::other("SECRET-VALUE"));
         assert!(!upstream_failure_class(&io).contains("SECRET-VALUE"));
+    }
+
+    /// A connected loopback stream for `admit`, which only needs a stream to read addresses from.
+    async fn loopback_stream() -> (TcpStream, std::net::SocketAddr) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = tokio::spawn(TcpStream::connect(addr));
+        let (accepted, peer) = listener.accept().await.unwrap();
+        let _client = client.await.unwrap().unwrap();
+        (accepted, peer)
+    }
+
+    // AAASM-6503: with the concurrency cap exhausted the connection is refused unexamined,
+    // with the capacity reason and its own audit rule, not as "outside the launch tree".
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn an_exhausted_origin_check_cap_refuses_with_the_capacity_reason() {
+        let (stream, peer) = loopback_stream().await;
+        let verifier = OriginChecker::for_launch(Some(std::process::id())).unwrap();
+        let gate = OriginGate::Verify(Arc::new(verifier));
+        let exhausted = tokio::sync::Semaphore::new(0);
+        let refusal = ProxyServer::admit(&gate, &exhausted, &stream, peer).await.unwrap_err();
+        assert_eq!(refusal, OriginRefusal::CapacityExceeded);
+        assert_eq!(refusal.audit_rule(), RefusalRule::ConnectionOriginCheckCapacityExceeded);
+    }
+
+    // AAASM-6503: a platform without the check refuses every connection with its own rule.
+    #[tokio::test]
+    async fn a_refuse_all_gate_refuses_with_the_unsupported_platform_reason() {
+        let (stream, peer) = loopback_stream().await;
+        let gate = OriginGate::RefuseAll(OriginRefusal::UnsupportedPlatform);
+        let open = tokio::sync::Semaphore::new(1);
+        let refusal = ProxyServer::admit(&gate, &open, &stream, peer).await.unwrap_err();
+        assert_eq!(refusal, OriginRefusal::UnsupportedPlatform);
+        assert_eq!(refusal.audit_rule(), RefusalRule::ConnectionOriginCheckUnsupported);
     }
 
     fn hdrs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {

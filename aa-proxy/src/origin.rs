@@ -69,8 +69,20 @@
 //! * a holder the proxy may not inspect on Linux, such as a setuid or otherwise
 //!   non-dumpable process (`/proc/<pid>/fd` answers EACCES and the process is skipped).
 //!
-//! Each refusal is audited with a reason in the log, and the audit record carries
-//! [`RefusalRule::ConnectionOriginNotInLaunchTree`](crate::audit_jsonl::RefusalRule).
+//! Each refusal is audited with a reason in the log. The audit record's rule separates
+//! a connection the check examined from one it could not examine
+//! ([`OriginRefusal::audit_rule`]):
+//!
+//! * [`RefusalRule::ConnectionOriginNotInLaunchTree`]: the check ran and the client end
+//!   is not held by the tree (including a non-loopback peer);
+//! * [`RefusalRule::ConnectionOriginCheckCapacityExceeded`]: the bound on concurrent
+//!   checks was reached, so the connection was not examined;
+//! * [`RefusalRule::ConnectionOriginLookupFailed`]: the process table or the local
+//!   address could not be read;
+//! * [`RefusalRule::ConnectionOriginCheckUnsupported`]: the platform has no check and
+//!   refuses every connection.
+//!
+//! The `403` body is the same for all four, so a client learns only that it was refused.
 //!
 //! The process-table access is duplicated from `aa-cli`'s run supervisor (its parent
 //! walk and start marker) rather than shared, because `aa-cli` depends on this crate.
@@ -78,7 +90,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use crate::audit_jsonl::ConnectionOrigin;
+use crate::audit_jsonl::{ConnectionOrigin, RefusalRule};
 
 /// The kernel facts about one process that the tree walk needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,12 +151,31 @@ pub enum OriginRefusal {
     /// The process table could not be read.
     #[error("the process table could not be read: {0}")]
     Lookup(String),
+    /// The bound on concurrent origin checks was reached, so this connection was not examined.
+    #[error("too many concurrent origin checks")]
+    CapacityExceeded,
 }
 
 impl OriginRefusal {
     /// A platform without an implementation refuses connections rather than the start.
     pub(crate) fn is_unsupported_platform(&self) -> bool {
         matches!(self, Self::UnsupportedPlatform)
+    }
+
+    /// The audit rule that records this refusal. Only a connection the check examined and
+    /// did not find in the tree is recorded as outside it; a refusal because the check could
+    /// not run must not read as a finding about the connection.
+    pub(crate) fn audit_rule(&self) -> RefusalRule {
+        match self {
+            Self::CapacityExceeded => RefusalRule::ConnectionOriginCheckCapacityExceeded,
+            Self::Lookup(_) => RefusalRule::ConnectionOriginLookupFailed,
+            Self::UnsupportedPlatform => RefusalRule::ConnectionOriginCheckUnsupported,
+            Self::NoLaunchRoot
+            | Self::LaunchRootGone
+            | Self::ImplausibleLaunchRoot(_)
+            | Self::NotLoopback(_)
+            | Self::NotHeldByLaunchTree => RefusalRule::ConnectionOriginNotInLaunchTree,
+        }
     }
 }
 
@@ -962,6 +993,38 @@ mod tests {
         let stat = "123 (we ird) name) S 77 123 123 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 987654 1000 100 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0";
         assert_eq!(parse_proc_stat(stat), Some((77, 987654)));
         assert_eq!(parse_proc_stat("garbage"), None);
+    }
+
+    // AAASM-6503: only a connection the check examined and did not find is recorded as
+    // outside the tree; every case where the check could not run has its own rule.
+    #[test]
+    fn each_refusal_cause_maps_to_its_audit_rule() {
+        use std::net::Ipv4Addr;
+        let cases = [
+            (
+                OriginRefusal::NotHeldByLaunchTree,
+                RefusalRule::ConnectionOriginNotInLaunchTree,
+            ),
+            (
+                OriginRefusal::NotLoopback(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))),
+                RefusalRule::ConnectionOriginNotInLaunchTree,
+            ),
+            (
+                OriginRefusal::CapacityExceeded,
+                RefusalRule::ConnectionOriginCheckCapacityExceeded,
+            ),
+            (
+                OriginRefusal::Lookup("x".into()),
+                RefusalRule::ConnectionOriginLookupFailed,
+            ),
+            (
+                OriginRefusal::UnsupportedPlatform,
+                RefusalRule::ConnectionOriginCheckUnsupported,
+            ),
+        ];
+        for (refusal, rule) in cases {
+            assert_eq!(refusal.audit_rule(), rule, "{refusal:?}");
+        }
     }
 
     // Real processes on this host: the macOS libproc backend or the Linux /proc backend,
