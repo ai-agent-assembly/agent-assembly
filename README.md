@@ -465,13 +465,9 @@ To run the local stack from an installed release (no source build), start the
 HTTP API and dashboard with `aasm start`, check it with `aasm status`, and stop it
 with `aasm stop`. `aasm start` launches `aa-api-server`, which must be installed
 alongside `aasm` or on `$PATH` (the release tarball `aasm-api-<tag>-<platform>` or
-the installer's `api` component, installed by default):
-
-```bash
-aasm start     # HTTP API + dashboard on http://localhost:7391 (loopback only)
-aasm status    # Health: ok once the API answers
-aasm stop
-```
+the installer's `api` component, installed by default). `aasm start` serves the HTTP
+API and dashboard on `http://localhost:7391` (loopback only), `aasm status` reports
+`Health: ok` once the API answers, and `aasm stop` stops it.
 
 To run only the governance gateway (without Docker), point it at one of the
 bundled **YAML** policies. This is the gRPC gateway for SDK shims and `aa-proxy`;
@@ -481,7 +477,6 @@ for it until `aasm start` is also running:
 ```bash
 # Listens on 127.0.0.1:50051 by default; SDK shims and aa-proxy connect over gRPC.
 cargo run -p aa-gateway -- --policy policy-examples/low-risk.yaml
-# Installed release: aa-gateway --policy policy-examples/low-risk.yaml
 ```
 
 `policy-examples/{low,medium,high}-risk.yaml` are reference policies — pick one
