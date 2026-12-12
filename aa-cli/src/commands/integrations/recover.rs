@@ -108,7 +108,7 @@ pub fn run(args: RecoverArgs, output: OutputFormat) -> ExitCode {
             "this host has no managed-settings location Agent Assembly can address",
             "set AASM_STATE_DIR (or HOME) so the installer's state directory can be found",
         );
-        eprintln!("error: {failure}");
+        progress::error(&failure);
         return failure.outcome.into();
     };
 
@@ -135,7 +135,7 @@ pub fn run(args: RecoverArgs, output: OutputFormat) -> ExitCode {
             progress::event("recover", OperationState::Failed)
                 .detail(failure.detail.clone())
                 .emit();
-            eprintln!("error: {failure}");
+            progress::error(&failure);
             failure.outcome.into()
         }
     }
