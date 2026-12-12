@@ -1035,7 +1035,42 @@ mod tests {
         use super::*;
         use std::io::Write;
         use std::net::{TcpListener, TcpStream};
-        use std::process::{Command, Stdio};
+        use std::os::unix::process::CommandExt;
+        use std::process::{Child, Command, Stdio};
+
+        /// A helper process and everything it spawned, killed and reaped when dropped, so a
+        /// test that fails (or panics) part-way cannot leave a process behind. The helper is
+        /// the leader of its own process group, which its descendants stay in even when they
+        /// are reparented, so one signal to the group reaches the whole tree.
+        struct HelperTree(Child);
+
+        impl HelperTree {
+            fn spawn(command: &mut Command) -> Self {
+                Self(command.process_group(0).spawn().unwrap())
+            }
+
+            fn id(&self) -> u32 {
+                self.0.id()
+            }
+        }
+
+        impl Drop for HelperTree {
+            fn drop(&mut self) {
+                unsafe { libc::kill(-(self.0.id() as libc::pid_t), libc::SIGKILL) }; // GUARD-KILL
+                let _ = self.0.wait();
+            }
+        }
+
+        /// Whether `pid` still names a process, waiting briefly for `init` to reap a killed one.
+        fn gone_within_a_few_seconds(pid: libc::pid_t) -> bool {
+            for _ in 0..50 {
+                if unsafe { libc::kill(pid, 0) } != 0 {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            false
+        }
 
         /// A connected loopback pair held by this process: `(client end, accepted end)`.
         fn loopback_pair() -> (TcpStream, TcpStream) {
@@ -1082,13 +1117,9 @@ mod tests {
             let port = listener.local_addr().unwrap().port();
             // The inner shell's parent exits at once, so the connecting process is reparented.
             let script = format!("( bash -c 'exec 3<>/dev/tcp/127.0.0.1/{port}; sleep 5' & )");
-            let mut spawner = Command::new("bash")
-                .args(["-c", &script])
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
+            let mut spawner = HelperTree::spawn(Command::new("bash").args(["-c", &script]).stdout(Stdio::null()));
             let (accepted, peer) = listener.accept().unwrap();
-            let _ = spawner.wait();
+            let _ = spawner.0.wait();
             let ends = ConnectionEnds {
                 client: peer,
                 proxy: accepted.local_addr().unwrap(),
@@ -1104,11 +1135,11 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             // A plain child of this process (not reparented), which keeps its socket open.
-            let mut child = Command::new("bash")
-                .args(["-c", &format!("exec 3<>/dev/tcp/127.0.0.1/{port}; sleep 5; true")])
-                .stdin(Stdio::piped())
-                .spawn()
-                .unwrap();
+            let mut child = HelperTree::spawn(
+                Command::new("bash")
+                    .args(["-c", &format!("exec 3<>/dev/tcp/127.0.0.1/{port}; sleep 5; true")])
+                    .stdin(Stdio::piped()),
+            );
             let (accepted, peer) = listener.accept().unwrap();
             let ends = ConnectionEnds {
                 client: peer,
@@ -1116,10 +1147,34 @@ mod tests {
             };
             let v = OriginChecker::for_launch(Some(std::process::id())).unwrap();
             let verdict = v.check(&ends);
-            let _ = child.stdin.take().map(|mut s| s.flush());
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = child.0.stdin.take().map(|mut s| s.flush());
             assert_eq!(verdict.map(|v| v.holder_pid()), Ok(child.id()));
+        }
+
+        // AAASM-6503: the helper's own child and a reparented grandchild outlived these tests,
+        // which nextest reports as a LEAK. Dropping the tree must take every process of it.
+        #[test]
+        fn dropping_a_helper_tree_kills_its_grandchildren() {
+            use std::io::{BufRead, BufReader};
+            let mut tree = HelperTree::spawn(
+                Command::new("bash")
+                    .args(["-c", "sleep 20 & echo $!; ( sleep 20 & echo $! ) ; sleep 20"])
+                    .stdout(Stdio::piped()),
+            );
+            let mut lines = BufReader::new(tree.0.stdout.take().unwrap()).lines();
+            let grandchildren: Vec<libc::pid_t> = (0..2)
+                .map(|_| lines.next().unwrap().unwrap().trim().parse().unwrap())
+                .collect();
+            for pid in &grandchildren {
+                assert_eq!(unsafe { libc::kill(*pid, 0) }, 0, "positive control: {pid} is alive");
+            }
+            drop(tree);
+            for pid in grandchildren {
+                assert!(
+                    gone_within_a_few_seconds(pid),
+                    "grandchild {pid} outlived its helper tree"
+                );
+            }
         }
     }
 }
