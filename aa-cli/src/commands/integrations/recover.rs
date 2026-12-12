@@ -79,8 +79,8 @@ fn failure(error: &ManagedSettingsError) -> Failure {
     Failure::new(
         Outcome::Aborted,
         format!("{}: {error}", error.summary()),
-        "the managed file was not changed by this command beyond what is stated above; \
-         inspect it by hand if recovery was refused",
+        "recovery only ever deletes or restores a file it can prove is Agent Assembly's own, so a refusal \
+         leaves the managed file as it was; inspect it by hand if recovery was refused",
     )
 }
 
