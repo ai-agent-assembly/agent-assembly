@@ -1925,6 +1925,52 @@ fn a_refused_restore_preserves_an_untrustworthy_managed_target() {
     }
 }
 
+/// A document whose digest equals the recorded one but which this build does not
+/// write (another aasm version's, or a forged record over someone else's file) is
+/// never removed as root. The refusal names the manual route and the report says
+/// the document was preserved and the removal did not complete.
+#[cfg(debug_assertions)]
+#[test]
+fn a_refused_restore_preserves_a_digest_matching_document_this_build_did_not_write() {
+    let scenario = "a_refused_restore_preserves_a_digest_matching_document_this_build_did_not_write";
+    let Some(run) = remove_after_replacing(scenario, TAMPERED_BACKUP, |h| {
+        let foreign = "{\"permissions\":{\"deny\":[\"WebFetch\"]},\"aasmVersionSkew\":true}";
+        std::fs::write(h.managed_target(), foreign).expect("foreign document");
+        let record = h
+            .managed_work_dir()
+            .join("managed")
+            .join("managed-settings.install.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&record).expect("record")).expect("record json");
+        json["installed_sha256"] = serde_json::Value::String(aa_core::integration::sha256_hex(foreign));
+        std::fs::write(&record, json.to_string()).expect("forge the record to match the foreign document");
+    }) else {
+        return;
+    };
+    let RemovalRun {
+        h,
+        message,
+        calls_before,
+        backup,
+        ..
+    } = run;
+    assert!(
+        h.managed_target().exists(),
+        "a document this build cannot vouch for is preserved"
+    );
+    assert!(message.contains("PRESERVED, not removed"), "{message}");
+    assert!(message.contains("the removal did NOT complete"), "{message}");
+    assert!(message.contains(&backup.display().to_string()), "{message}");
+    assert!(message.contains("sudo rm"), "the manual route is named: {message}");
+    assert!(!message.contains("nothing was changed"), "{message}");
+    assert_eq!(
+        h.stub_calls().len(),
+        calls_before,
+        "no sudo argv may be issued for a document that is not verified: {:?}",
+        h.stub_calls()
+    );
+}
+
 /// The operator is asked before the installed document is removed instead of
 /// restored, and "no" leaves it alone and says exactly that.
 #[cfg(debug_assertions)]
