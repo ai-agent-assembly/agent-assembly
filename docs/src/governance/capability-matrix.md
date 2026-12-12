@@ -208,10 +208,14 @@ unmeasured even though the file itself can now be installed (see below).
   expected owner, not writable by anyone else). That is the only route to `HostEnforced`, and a
   default install cannot reach it. **What is still unmeasured is the other half of `AAASM-5276`
   condition C6:** the managed-only keys (`allowManagedPermissionRulesOnly`,
-  `permissions.disableBypassPermissionsMode`, …) are documented as non-overridable, and no real override
-  attempt has been measured on any host. `HostEnforced` therefore claims *the policy
-  is installed where you cannot rewrite it*, not *this bypass was demonstrated to fail*, and every
-  status carries that caveat. The procedure that would close it is
+  `permissions.disableBypassPermissionsMode`, …) are documented as non-overridable. The only
+  measurement is [AAASM-6501](https://lightning-dust-mite.atlassian.net/browse/AAASM-6501): a real
+  Claude Code 2.1.328 run of the four keys under the QA helper, which is test automation and not
+  native authorization evidence, and whose result on the full product documents was not a clean pass
+  (two keys `NOT_VERIFIED` in two of three runs). The native administrator-authorized run (J79 Run B)
+  is still pending, and no override has been measured on a host an administrator authorized
+  natively. `HostEnforced` therefore claims *the policy is installed where you cannot rewrite it*,
+  not *this bypass was demonstrated to fail*, and every status carries that caveat. The procedure that would close it is
   [Measuring managed-settings enforcement](../devtools/managed-device-measurement.md)
   ([`AAASM-5308`](https://lightning-dust-mite.atlassian.net/browse/AAASM-5308)).
 - **`Gateway Protected` is reportable only on adjudicated evidence.** The shipped probe drives one

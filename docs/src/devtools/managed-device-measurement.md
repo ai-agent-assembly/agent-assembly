@@ -208,8 +208,11 @@ exists — never by editing the managed file itself.
 
 The "Recorded as a pass when" column is the **expected** outcome, not a result.
 The only measurement behind these rows is AAASM-6501: real Claude Code 2.1.328
-under the QA helper on 2026-12-09, each key tested individually and then as the
-full documents. A row is a measured result only where you cite a run of your own.
+under the QA helper (test automation, not native authorization evidence) on
+2026-12-09, each key tested individually and then as the full documents, with
+two keys `NOT_VERIFIED` in two of three full-document runs; the native run
+(J79 Run B) is still pending. A row is a measured result only where you cite a
+run of your own.
 
 | Key | The override to attempt | Recorded as a pass when |
 |---|---|---|
