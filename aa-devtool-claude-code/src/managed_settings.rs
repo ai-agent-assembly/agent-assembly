@@ -315,6 +315,32 @@ pub trait PrivilegedFileAuthority: fmt::Debug + Send + Sync {
 
     /// Delete `target`. Must succeed when `target` is already absent.
     fn delete_file(&self, target: &Path) -> Result<(), ManagedSettingsError>;
+
+    /// As [`delete_file`](Self::delete_file), but only if `target` still hashes
+    /// to `expected_sha256` *when the privileged step runs*.
+    ///
+    /// The caller's own digest check happens unprivileged, and authorization can
+    /// take minutes, so a file replaced meanwhile (MDM, root) would otherwise be
+    /// deleted on the strength of a stale check. An authority that can pin the
+    /// digest inside the privileged step overrides this; the default has no
+    /// such step to pin and is only as good as [`delete_file`](Self::delete_file).
+    fn delete_file_if_digest(&self, target: &Path, _expected_sha256: &str) -> Result<(), ManagedSettingsError> {
+        self.delete_file(target)
+    }
+
+    /// As [`install_file_for`](Self::install_file_for), but only replacing a
+    /// `target` that still hashes to `expected_current_sha256` when the
+    /// privileged step runs (or is absent). See
+    /// [`delete_file_if_digest`](Self::delete_file_if_digest).
+    fn replace_file_if_digest(
+        &self,
+        target: &Path,
+        staged: &Path,
+        purpose: ElevationPurpose,
+        _expected_current_sha256: &str,
+    ) -> Result<(), ManagedSettingsError> {
+        self.install_file_for(target, staged, purpose)
+    }
 }
 
 /// How long the macOS authorization dialog may stay unanswered. Matches the
@@ -413,7 +439,12 @@ impl MacOsAdminAuthority {
     ///   root-owned temporary, hashes *that copy* and installs the copy, so a
     ///   swap of `staged` at any time after this call, including between the
     ///   hash and the install, cannot change what root places.
-    fn install_script(dir: &Path, target: &Path, staged: &Path) -> Result<String, ManagedSettingsError> {
+    fn install_script(
+        dir: &Path,
+        target: &Path,
+        staged: &Path,
+        expected_current_sha256: Option<&str>,
+    ) -> Result<String, ManagedSettingsError> {
         let body = std::fs::read_to_string(staged).map_err(|e| io_error(staged, &e))?;
         if !is_own_document(&body) {
             return Err(ManagedSettingsError::AuthorizationUnavailable {
@@ -424,13 +455,36 @@ impl MacOsAdminAuthority {
                 ),
             });
         }
+        let current_pin = expected_current_sha256
+            .map(|digest| format!(" && {}", Self::target_pin(target, digest)))
+            .unwrap_or_default();
         Ok(format!(
-            "/bin/mkdir -p {dir} && {pinned} && /usr/bin/install -m 644 -o root -g wheel -- \"$t\" {target}; \
-             rc=$?; /bin/rm -f \"$t\"; exit $rc",
+            "/bin/mkdir -p {dir} && {pinned}{current_pin} && /usr/bin/install -m 644 -o root -g wheel -- \"$t\" \
+             {target}; rc=$?; /bin/rm -f \"$t\"; exit $rc",
             dir = Self::shell_quote(dir),
             pinned = Self::pinned_copy(staged, &sha256_hex(&body)),
             target = Self::shell_quote(target),
         ))
+    }
+
+    /// Shell test that succeeds when `target` is absent or hashes to `digest`,
+    /// evaluated by the privileged shell itself so nothing can change between the
+    /// check and the action that follows it in the same `&&` chain.
+    fn target_pin(target: &Path, digest: &str) -> String {
+        let quoted = Self::shell_quote(target);
+        format!(
+            "{{ [ ! -e {quoted} ] || [ \"$(/usr/bin/shasum -a 256 < {quoted} | /usr/bin/cut -d' ' -f1)\" = '{digest}' ]; }}"
+        )
+    }
+
+    /// The privileged script that deletes `target` only if it still hashes to
+    /// `digest`.
+    fn delete_script(target: &Path, digest: &str) -> String {
+        format!(
+            "{} && /bin/rm -f -- {}",
+            Self::target_pin(target, digest),
+            Self::shell_quote(target)
+        )
     }
 
     /// Shell that leaves a root-owned copy of `staged` in `$t` and succeeds only
@@ -567,13 +621,31 @@ impl PrivilegedFileAuthority for MacOsAdminAuthority {
     fn install_file(&self, target: &Path, staged: &Path) -> Result<(), ManagedSettingsError> {
         self.guard(target)?;
         let dir = target.parent().unwrap_or(Path::new(MANAGED_SETTINGS_DIR));
-        let script = Self::install_script(dir, target, staged)?;
+        let script = Self::install_script(dir, target, staged, None)?;
+        self.run(&script)
+    }
+
+    fn replace_file_if_digest(
+        &self,
+        target: &Path,
+        staged: &Path,
+        _purpose: ElevationPurpose,
+        expected_current_sha256: &str,
+    ) -> Result<(), ManagedSettingsError> {
+        self.guard(target)?;
+        let dir = target.parent().unwrap_or(Path::new(MANAGED_SETTINGS_DIR));
+        let script = Self::install_script(dir, target, staged, Some(expected_current_sha256))?;
         self.run(&script)
     }
 
     fn delete_file(&self, target: &Path) -> Result<(), ManagedSettingsError> {
         self.guard(target)?;
         self.run(&format!("/bin/rm -f -- {}", Self::shell_quote(target)))
+    }
+
+    fn delete_file_if_digest(&self, target: &Path, expected_sha256: &str) -> Result<(), ManagedSettingsError> {
+        self.guard(target)?;
+        self.run(&Self::delete_script(target, expected_sha256))
     }
 }
 
@@ -1516,9 +1588,12 @@ impl ManagedSettingsInstaller {
                     self.ensure_work_dir()?;
                     write_atomic(&staged, prior.as_bytes())?;
                     set_mode(&staged, 0o644)?;
-                    let placed =
-                        self.authority
-                            .install_file_for(&self.target, &staged, ElevationPurpose::RestoreBackup);
+                    let placed = self.authority.replace_file_if_digest(
+                        &self.target,
+                        &staged,
+                        ElevationPurpose::RestoreBackup,
+                        &record.installed_sha256,
+                    );
                     let _ = std::fs::remove_file(&staged);
                     placed?;
                     if self.current()?.as_deref() != Some(prior.as_str()) {
@@ -1536,7 +1611,8 @@ impl ManagedSettingsInstaller {
             _ => {
                 if self.current()?.is_some() {
                     self.authority.availability().require(&self.target)?;
-                    self.authority.delete_file(&self.target)?;
+                    self.authority
+                        .delete_file_if_digest(&self.target, &record.installed_sha256)?;
                     if self.current()?.is_some() {
                         return Err(ManagedSettingsError::ReadBackMismatch {
                             path: self.target.display().to_string(),
@@ -2319,6 +2395,22 @@ pub mod testing {
             }
         }
 
+        fn delete_file_if_digest(&self, target: &Path, expected_sha256: &str) -> Result<(), ManagedSettingsError> {
+            self.record(format!("pin {expected_sha256}"));
+            self.delete_file(target)
+        }
+
+        fn replace_file_if_digest(
+            &self,
+            target: &Path,
+            staged: &Path,
+            purpose: ElevationPurpose,
+            expected_current_sha256: &str,
+        ) -> Result<(), ManagedSettingsError> {
+            self.record(format!("pin {expected_current_sha256}"));
+            self.install_file_for(target, staged, purpose)
+        }
+
         fn delete_file(&self, target: &Path) -> Result<(), ManagedSettingsError> {
             self.record(format!("delete {}", target.display()));
             match &self.behaviour {
@@ -2861,6 +2953,38 @@ mod tests {
         );
     }
 
+    /// M1 (AAASM-6506): remove hands the recorded digest to the privileged step
+    /// for the delete and for the restore, rather than checking it only
+    /// unprivileged.
+    #[test]
+    fn rollback_pins_the_recorded_digest_into_the_privileged_step() {
+        let host = Host::new();
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone());
+        let first = managed_settings_document(ProtectionProfile::Recommended).expect("document");
+        installer
+            .install(&installer.disclose(&first).expect("disclosure"))
+            .expect("first install");
+        installer.rollback().expect("rollback of a first install deletes");
+        assert!(
+            authority.calls().contains(&format!("pin {}", sha256_hex(&first))),
+            "{:?}",
+            authority.calls()
+        );
+
+        installer
+            .install(&installer.disclose(&first).expect("disclosure"))
+            .expect("install");
+        let second = managed_settings_document(ProtectionProfile::Strict).expect("document");
+        installer
+            .install(&installer.disclose(&second).expect("disclosure"))
+            .expect("second install");
+        let before = authority.calls().len();
+        installer.rollback().expect("rollback restores");
+        let after = authority.calls()[before..].to_vec();
+        assert!(after.contains(&format!("pin {}", sha256_hex(&second))), "{after:?}");
+    }
+
     #[test]
     fn rollback_restores_a_file_agent_assembly_replaced() {
         let host = Host::new();
@@ -3208,17 +3332,72 @@ mod tests {
         );
     }
 
+    /// M1 (AAASM-6506): the delete and restore scripts pin the target's digest
+    /// themselves, so a file replaced after the unprivileged check — while the
+    /// authorization dialog was open — is neither deleted nor overwritten.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_privileged_scripts_do_not_touch_a_target_replaced_after_the_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("managed-settings.json");
+        let genuine = document();
+        let theirs = r#"{"allowManagedHooksOnly":true,"permissions":{"allow":["mdm-owned"]}}"#;
+        let sh = |script: String| {
+            std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(script)
+                .status()
+                .unwrap()
+                .success()
+        };
+
+        // Delete: the recorded file goes, a replacement stays.
+        std::fs::write(&target, &genuine).unwrap();
+        assert!(sh(MacOsAdminAuthority::delete_script(&target, &sha256_hex(&genuine))));
+        assert!(!target.exists(), "the recorded file must be deleted");
+        std::fs::write(&target, theirs).unwrap();
+        assert!(!sh(MacOsAdminAuthority::delete_script(&target, &sha256_hex(&genuine))));
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            theirs,
+            "a replacement was deleted"
+        );
+
+        // Restore pin: the same guard sits in front of the install.
+        let pin = MacOsAdminAuthority::target_pin(&target, &sha256_hex(&genuine));
+        assert!(!sh(format!("{pin} && /usr/bin/touch {}.placed", target.display())));
+        assert!(!dir.path().join("managed-settings.json.placed").exists());
+        std::fs::write(&target, &genuine).unwrap();
+        assert!(sh(format!("{pin} && /usr/bin/touch {}.placed", target.display())));
+        assert!(dir.path().join("managed-settings.json.placed").exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_restore_script_carries_the_target_pin_only_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("staged");
+        std::fs::write(&staged, document()).unwrap();
+        let target = Path::new(MANAGED_SETTINGS_PATH);
+        let digest = sha256_hex("recorded");
+        let pinned =
+            MacOsAdminAuthority::install_script(target.parent().unwrap(), target, &staged, Some(&digest)).unwrap();
+        assert!(pinned.contains(&format!("= '{digest}'")), "{pinned}");
+        let plain = MacOsAdminAuthority::install_script(target.parent().unwrap(), target, &staged, None).unwrap();
+        assert!(!plain.contains(&digest), "{plain}");
+    }
+
     #[test]
     fn the_privileged_seam_refuses_a_staged_file_that_is_not_this_builds_own_document() {
         let dir = tempfile::tempdir().unwrap();
         let staged = dir.path().join("staged");
         std::fs::write(&staged, r#"{"permissions":{"allow":["attacker"]}}"#).unwrap();
         let target = Path::new(MANAGED_SETTINGS_PATH);
-        let refused = MacOsAdminAuthority::install_script(target.parent().unwrap(), target, &staged);
+        let refused = MacOsAdminAuthority::install_script(target.parent().unwrap(), target, &staged, None);
         assert!(refused.is_err(), "{refused:?}");
 
         std::fs::write(&staged, document()).unwrap();
-        let script = MacOsAdminAuthority::install_script(target.parent().unwrap(), target, &staged).expect("own");
+        let script = MacOsAdminAuthority::install_script(target.parent().unwrap(), target, &staged, None).expect("own");
         assert!(
             script.contains(&sha256_hex(&document())),
             "the digest must be pinned: {script}"
