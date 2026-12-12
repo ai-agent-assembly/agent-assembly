@@ -121,3 +121,42 @@ fn table_output_to_a_pipe_reports_no_progress() {
     let out = aasm(&dir.path().join("state"), &dir.path().join("ClaudeCode"), &[]);
     assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
 }
+
+/// AAASM-6506: a refused recovery under `--output json` leaves stderr parseable
+/// line by line, ending in a `failure` line rather than a bare `error:`.
+#[test]
+fn json_output_reports_a_refused_recovery_as_a_versioned_json_line() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = dir.path().join("state");
+    let root = dir.path().join("ClaudeCode");
+    std::fs::create_dir_all(&root).unwrap();
+    let target = root.join("managed-settings.json");
+    std::fs::write(&target, r#"{"owned":"by someone else"}"#).unwrap();
+    let work = work_dir(&state);
+    std::fs::create_dir_all(&work).unwrap();
+    let intent = serde_json::json!({
+        "operation": "install", "owner_pid": 0, "owner_started": null, "target": target,
+        "pre_sha256": null, "backup": null, "intended_sha256": "00".repeat(32),
+        "created_at_unix_secs": 0, "prior_record": null, "prior_backup": null,
+    });
+    std::fs::write(work.join("managed-settings.intent.json"), intent.to_string()).unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_aasm"))
+        .args(["--output", "json", "integrations", "recover"])
+        .env("AASM_STATE_DIR", &state)
+        .env("AASM_CLAUDE_MANAGED_ROOT", &root)
+        .env_remove("AASM_TEST_ELEVATION_HELPER")
+        .output()
+        .expect("spawn aasm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(9), "{stderr}");
+    let events: Vec<serde_json::Value> = stderr
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("stderr line is not JSON ({e}): {l}")))
+        .collect();
+    let last = events.last().expect("events");
+    assert_eq!(last["schema"], "aasm-progress/1");
+    assert_eq!(last["stage"], "failure");
+    assert_eq!(last["state"], "failed");
+    assert!(last["detail"].as_str().unwrap().contains("someone else"), "{last}");
+}
