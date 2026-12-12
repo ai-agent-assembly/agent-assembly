@@ -643,6 +643,60 @@ mod real_binary_governed_launch {
         masked[masked.char_indices().find(|(i, _)| *i >= start).map_or(0, |(i, _)| i)..].to_string()
     }
 
+    /// What the dedicated proxy refused, from its own log: one `rule=… host=…`
+    /// entry per distinct refused CONNECT, with a count.
+    ///
+    /// A governed launch that reaches the provider zero times has two very
+    /// different causes — the proxy refused the tunnel, or nothing connected at
+    /// all — and the launcher's stdout alone cannot tell them apart. The proxy
+    /// logs every refused CONNECT with the rule that refused it and the host
+    /// (never a credential), so the refusal is read back from there instead of
+    /// being left to die with the temporary home.
+    fn refused_connects(home: &Path) -> Vec<String> {
+        let log = home.join("Library/Application Support/aasm/logs/proxy.log");
+        let Ok(text) = std::fs::read_to_string(&log) else {
+            return Vec::new();
+        };
+        let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        for line in text.lines().filter(|l| l.contains("CONNECT denied")) {
+            let plain = strip_ansi(line);
+            let field = |name: &str| {
+                plain
+                    .split_whitespace()
+                    .find_map(|t| t.strip_prefix(name))
+                    .map_or_else(|| "?".to_string(), |v| v.trim_matches('"').to_string())
+            };
+            *counts
+                .entry(format!("rule={} host={}", field("rule="), field("host=")))
+                .or_default() += 1;
+        }
+        counts.into_iter().map(|(k, n)| format!("{k} x{n}")).collect()
+    }
+
+    /// `text` without ANSI colour escapes, which the proxy's log formatter adds.
+    fn strip_ansi(text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            if c == '\u{1b}' {
+                for n in chars.by_ref() {
+                    if n.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    /// The first non-empty line of `output`, bounded, with the secret masked.
+    fn first_line(output: &str) -> String {
+        let line = output.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+        tail(&line.chars().take(200).collect::<String>())
+    }
+
     /// The real `claude`, launched by the real `aasm run`, must not deliver the
     /// synthetic secret to the provider.
     ///
@@ -886,10 +940,18 @@ mod real_binary_governed_launch {
             // returning `Ok(())` with an explanatory line would be
             // indistinguishable from a pass to everything except a human reading
             // `--no-capture` stdout.
+            let refused = refused_connects(&home);
+            let cause = if refused.is_empty() {
+                "the proxy logged no refused CONNECT".to_string()
+            } else {
+                format!("the proxy refused CONNECT: {}", refused.join("; "))
+            };
             let detail = format!(
-                "no upstream traffic from a governed launch (launcher_exit={:?}, elapsed={:?})",
+                "no upstream traffic from a governed launch (launcher_exit={:?}, elapsed={:?}); {cause}; \
+                 launcher stdout first line: {:?}",
                 launcher_exit.code(),
                 started.elapsed(),
+                first_line(&stdout),
             );
             conformance_support::outcome::record(SCENARIO, Measurement::NotMeasured, &detail);
             println!("NOT MEASURED aasm stdout tail: {}", tail(&stdout));
