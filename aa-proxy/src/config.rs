@@ -1228,6 +1228,45 @@ mod tests {
         assert_eq!(cfg.mitm_hosts, vec!["generativelanguage.googleapis.com", "*.groq.com"]);
     }
 
+    /// Points `HOME` somewhere else and puts it back when dropped, including on a panic, so a
+    /// failing test cannot leave the process-wide variable changed for the tests after it.
+    struct HomeGuard(Option<std::ffi::OsString>);
+
+    impl HomeGuard {
+        fn set(home: &std::path::Path) -> Self {
+            let saved = std::env::var_os("HOME");
+            std::env::set_var("HOME", home);
+            Self(saved)
+        }
+    }
+
+    impl Drop for HomeGuard {
+        fn drop(&mut self) {
+            match self.0.take() {
+                Some(h) => std::env::set_var("HOME", h), // GUARD-RESTORE
+                None => std::env::remove_var("HOME"),
+            }
+        }
+    }
+
+    // AAASM-6505: a test that panics while HOME is redirected must not leave it redirected.
+    #[test]
+    fn a_panic_while_home_is_redirected_restores_home() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let before = std::env::var_os("HOME");
+        let elsewhere = tempfile::tempdir().unwrap();
+        let outcome = std::panic::catch_unwind(|| {
+            let _home = HomeGuard::set(elsewhere.path());
+            panic!("a test failing while HOME is redirected");
+        });
+        let after = std::env::var_os("HOME");
+        if let Some(h) = &before {
+            std::env::set_var("HOME", h);
+        }
+        assert!(outcome.is_err());
+        assert_eq!(after, before, "HOME was left redirected after a panic");
+    }
+
     #[test]
     fn from_env_ignores_integration_hosts_files_under_the_real_home() {
         // AAASM-6500: a host with an installed integration has `~/.aasm/integrations/mitm-hosts.d/*.hosts`;
@@ -1237,16 +1276,11 @@ mod tests {
         let hosts_dir = home.path().join(".aasm").join("integrations").join(MITM_HOSTS_DIR);
         std::fs::create_dir_all(&hosts_dir).unwrap();
         std::fs::write(hosts_dir.join("claude-code--managed.hosts"), "api.anthropic.com\n").unwrap();
-        let saved = std::env::var_os("HOME");
-        std::env::set_var("HOME", home.path());
+        let _home = HomeGuard::set(home.path());
         clear_env_vars();
 
         let cfg = ProxyConfig::from_env().unwrap();
 
-        match saved {
-            Some(h) => std::env::set_var("HOME", h),
-            None => std::env::remove_var("HOME"),
-        }
         assert!(
             cfg.mitm_hosts.is_empty(),
             "a polluted HOME leaked into the config: {:?}",
