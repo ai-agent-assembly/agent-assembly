@@ -1504,6 +1504,7 @@ impl ManagedSettingsInstaller {
     }
 
     fn rollback_recorded(&self, record: &InstallRecord) -> Result<ManagedRollbackOutcome, ManagedSettingsError> {
+        self.require_recorded_document_in_place(record)?;
         let outcome = match &record.backup {
             Some(backup) if backup.exists() => {
                 let prior = std::fs::read_to_string(backup).map_err(|e| io_error(backup, &e))?;
@@ -1551,6 +1552,41 @@ impl ManagedSettingsInstaller {
         self.finish_removal_bookkeeping()?;
         self.clear_intent();
         Ok(outcome)
+    }
+
+    /// Refuse a privileged delete or restore unless the managed file is still the
+    /// one this install placed.
+    ///
+    /// The install record is an unauthenticated hint in user-writable state, and
+    /// MDM may have replaced the file since install; deleting or restoring over
+    /// it would remove content Agent Assembly never wrote. A file that is absent,
+    /// or already holds the backed-up bytes (an interrupted removal that got as
+    /// far as the restore), needs no privileged step and passes.
+    fn require_recorded_document_in_place(&self, record: &InstallRecord) -> Result<(), ManagedSettingsError> {
+        let Some(current) = self.current()? else {
+            return Ok(());
+        };
+        let current_sha = sha256_hex(&current);
+        if current_sha == record.installed_sha256 && self.on_disk_is_own_document() {
+            return Ok(());
+        }
+        let already_restored = record
+            .backup
+            .as_ref()
+            .and_then(|backup| std::fs::read_to_string(backup).ok())
+            .is_some_and(|prior| prior == current);
+        if already_restored {
+            return Ok(());
+        }
+        Err(ManagedSettingsError::RecoveryRefused {
+            path: self.target.display().to_string(),
+            detail: format!(
+                "the managed-settings file now there (sha256:{current_sha}) is not the document this install \
+                 recorded (sha256:{}), so it is not provably Agent Assembly's; it was left alone and nothing \
+                 was deleted or restored",
+                record.installed_sha256
+            ),
+        })
     }
 
     fn finish_removal_bookkeeping(&self) -> Result<(), ManagedSettingsError> {
@@ -2850,6 +2886,26 @@ mod tests {
             other => panic!("expected a restore, got {other:?}"),
         }
         assert_eq!(std::fs::read_to_string(&host.target).unwrap(), first);
+    }
+
+    #[test]
+    fn rollback_refuses_when_the_managed_file_is_no_longer_the_recorded_install() {
+        let host = Host::new();
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone());
+        let doc = document();
+        installer
+            .install(&installer.disclose(&doc).expect("disclosure"))
+            .expect("install");
+        // MDM replaces the file after install.
+        let theirs = r#"{"allowManagedHooksOnly":true,"permissions":{"allow":["mdm-owned"]}}"#;
+        std::fs::write(&host.target, theirs).unwrap();
+        let calls_before = authority.calls().len();
+
+        let err = installer.rollback().expect_err("must refuse");
+        assert!(matches!(err, ManagedSettingsError::RecoveryRefused { .. }), "{err}");
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), theirs);
+        assert_eq!(authority.calls().len(), calls_before, "no privileged call may be made");
     }
 
     // --- interrupted install / removal (AAASM-6498) -------------------------
