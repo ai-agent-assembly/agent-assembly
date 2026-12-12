@@ -18,6 +18,8 @@ cd agent-assembly
 cargo run -p aa-gateway -- --policy policy-examples/low-risk.yaml
 ```
 
+This is the gRPC gateway for SDK shims and `aa-proxy`; it does not serve the HTTP API, so `aasm status` reports `Health: unreachable` for it. From an installed release, start the HTTP API and dashboard with `aasm start`, check it with `aasm status`, and stop it with `aasm stop` (see [aasm start / stop](cli/start-stop.md)); policies are YAML.
+
 From there, attach an SDK shim, the `aa-proxy` sidecar, or eBPF to start observing agent actions. The [Architecture](architecture/) chapter explains how those three mechanisms fit together.
 
 ## Where to go next
