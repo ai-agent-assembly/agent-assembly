@@ -167,8 +167,22 @@ pub enum RefusalRule {
     /// AAASM-6496: a governed proxy refused a connection at accept because no
     /// process of the launch's process tree could be shown to hold its client
     /// end. See `crate::origin` for exactly what that check establishes and
-    /// what it does not; the refusal reason is logged, not carried here.
+    /// what it does not. Covers a non-member of the built tree, a non-loopback
+    /// peer, and a launch root that has exited or been recycled (fail closed: the
+    /// tree can no longer be built); the three variants below name the cases where
+    /// the check could not run at all.
     ConnectionOriginNotInLaunchTree,
+    /// AAASM-6503: a governed proxy refused a connection at accept because the
+    /// bounded number of concurrent origin checks was already running. The
+    /// connection was not examined, so this says nothing about where it came from.
+    ConnectionOriginCheckCapacityExceeded,
+    /// AAASM-6503: a governed proxy refused a connection at accept because the
+    /// process table or the connection's local address could not be read. The
+    /// connection was not examined, so this says nothing about where it came from.
+    ConnectionOriginLookupFailed,
+    /// AAASM-6503: a governed proxy on a platform with no origin check refuses
+    /// every connection; this is that refusal, not a finding about any connection.
+    ConnectionOriginCheckUnsupported,
 }
 
 /// What was checked about the process that opened the connection a request
@@ -2166,6 +2180,10 @@ mod tests {
             RefusalRule::PlaintextLlmDowngrade,
             RefusalRule::McpToolCall,
             RefusalRule::CredentialRevoked,
+            RefusalRule::ConnectionOriginNotInLaunchTree,
+            RefusalRule::ConnectionOriginCheckCapacityExceeded,
+            RefusalRule::ConnectionOriginLookupFailed,
+            RefusalRule::ConnectionOriginCheckUnsupported,
         ];
         let mut seen = Vec::new();
         for rule in rules {
@@ -2185,6 +2203,18 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&RefusalRule::ConnectionOriginNotInLaunchTree).unwrap(),
             "\"connection_origin_not_in_launch_tree\""
+        );
+        assert_eq!(
+            serde_json::to_string(&RefusalRule::ConnectionOriginCheckCapacityExceeded).unwrap(),
+            "\"connection_origin_check_capacity_exceeded\""
+        );
+        assert_eq!(
+            serde_json::to_string(&RefusalRule::ConnectionOriginLookupFailed).unwrap(),
+            "\"connection_origin_lookup_failed\""
+        );
+        assert_eq!(
+            serde_json::to_string(&RefusalRule::ConnectionOriginCheckUnsupported).unwrap(),
+            "\"connection_origin_check_unsupported\""
         );
         assert_eq!(
             serde_json::to_string(&ConnectionOrigin::LaunchProcessTree).unwrap(),

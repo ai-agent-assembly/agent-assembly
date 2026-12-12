@@ -69,8 +69,30 @@
 //! * a holder the proxy may not inspect on Linux, such as a setuid or otherwise
 //!   non-dumpable process (`/proc/<pid>/fd` answers EACCES and the process is skipped).
 //!
-//! Each refusal is audited with a reason in the log, and the audit record carries
-//! [`RefusalRule::ConnectionOriginNotInLaunchTree`](crate::audit_jsonl::RefusalRule).
+//! Each refusal is audited with a reason in the log. The audit record's rule separates
+//! a connection the check examined from one it could not examine
+//! ([`OriginRefusal::audit_rule`]):
+//!
+//! * [`RefusalRule::ConnectionOriginNotInLaunchTree`]: the connection is refused as not
+//!   shown to come from the launch tree, because
+//!   - the tree was built and no member holds the client end
+//!     ([`OriginRefusal::NotHeldByLaunchTree`]), or the peer is not on a loopback address
+//!     ([`OriginRefusal::NotLoopback`]); or
+//!   - the launch root has exited or its pid was recycled, so the tree can no longer be
+//!     built ([`OriginRefusal::LaunchRootGone`]); the check fails closed, and this is not a
+//!     finding that this connection is outside a tree that exists. A root that is gone
+//!     leaves nothing to be a member of, so every connection after it is refused this way;
+//!   - [`OriginRefusal::NoLaunchRoot`] and [`OriginRefusal::ImplausibleLaunchRoot`] map here
+//!     too but cannot occur at connection time: the proxy refuses to start without a
+//!     usable root;
+//! * [`RefusalRule::ConnectionOriginCheckCapacityExceeded`]: the bound on concurrent
+//!   checks was reached, so the connection was not examined;
+//! * [`RefusalRule::ConnectionOriginLookupFailed`]: the process table or the local
+//!   address could not be read;
+//! * [`RefusalRule::ConnectionOriginCheckUnsupported`]: the platform has no check and
+//!   refuses every connection.
+//!
+//! The `403` body is the same for all four, so a client learns only that it was refused.
 //!
 //! The process-table access is duplicated from `aa-cli`'s run supervisor (its parent
 //! walk and start marker) rather than shared, because `aa-cli` depends on this crate.
@@ -78,7 +100,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use crate::audit_jsonl::ConnectionOrigin;
+use crate::audit_jsonl::{ConnectionOrigin, RefusalRule};
 
 /// The kernel facts about one process that the tree walk needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,12 +161,35 @@ pub enum OriginRefusal {
     /// The process table could not be read.
     #[error("the process table could not be read: {0}")]
     Lookup(String),
+    /// The bound on concurrent origin checks was reached, so this connection was not examined.
+    #[error("too many concurrent origin checks")]
+    CapacityExceeded,
 }
 
 impl OriginRefusal {
     /// A platform without an implementation refuses connections rather than the start.
     pub(crate) fn is_unsupported_platform(&self) -> bool {
         matches!(self, Self::UnsupportedPlatform)
+    }
+
+    /// The audit rule that records this refusal. A refusal because the check could not run
+    /// (capacity, lookup failure, unsupported platform) has its own rule so it does not read
+    /// as a finding about the connection. The rest map to
+    /// [`RefusalRule::ConnectionOriginNotInLaunchTree`]: a non-member of a built tree, a
+    /// non-loopback peer, and a launch root that is gone (fail closed, tree not buildable).
+    /// `NoLaunchRoot` and `ImplausibleLaunchRoot` map there too but only arise at start,
+    /// when the proxy refuses to run, never for an accepted connection.
+    pub(crate) fn audit_rule(&self) -> RefusalRule {
+        match self {
+            Self::CapacityExceeded => RefusalRule::ConnectionOriginCheckCapacityExceeded,
+            Self::Lookup(_) => RefusalRule::ConnectionOriginLookupFailed,
+            Self::UnsupportedPlatform => RefusalRule::ConnectionOriginCheckUnsupported,
+            Self::NoLaunchRoot
+            | Self::LaunchRootGone
+            | Self::ImplausibleLaunchRoot(_)
+            | Self::NotLoopback(_)
+            | Self::NotHeldByLaunchTree => RefusalRule::ConnectionOriginNotInLaunchTree,
+        }
     }
 }
 
@@ -964,6 +1009,37 @@ mod tests {
         assert_eq!(parse_proc_stat("garbage"), None);
     }
 
+    // AAASM-6503: only a connection the check examined and did not find is recorded as
+    // outside the tree; every case where the check could not run has its own rule.
+    #[test]
+    fn each_refusal_cause_maps_to_its_audit_rule() {
+        let cases = [
+            (
+                OriginRefusal::NotHeldByLaunchTree,
+                RefusalRule::ConnectionOriginNotInLaunchTree,
+            ),
+            (
+                OriginRefusal::NotLoopback(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))),
+                RefusalRule::ConnectionOriginNotInLaunchTree,
+            ),
+            (
+                OriginRefusal::CapacityExceeded,
+                RefusalRule::ConnectionOriginCheckCapacityExceeded,
+            ),
+            (
+                OriginRefusal::Lookup("x".into()),
+                RefusalRule::ConnectionOriginLookupFailed,
+            ),
+            (
+                OriginRefusal::UnsupportedPlatform,
+                RefusalRule::ConnectionOriginCheckUnsupported,
+            ),
+        ];
+        for (refusal, rule) in cases {
+            assert_eq!(refusal.audit_rule(), rule, "{refusal:?}");
+        }
+    }
+
     // Real processes on this host: the macOS libproc backend or the Linux /proc backend,
     // whichever this build targets.
 
@@ -972,7 +1048,42 @@ mod tests {
         use super::*;
         use std::io::Write;
         use std::net::{TcpListener, TcpStream};
-        use std::process::{Command, Stdio};
+        use std::os::unix::process::CommandExt;
+        use std::process::{Child, Command, Stdio};
+
+        /// A helper process and everything it spawned, killed and reaped when dropped, so a
+        /// test that fails (or panics) part-way cannot leave a process behind. The helper is
+        /// the leader of its own process group, which its descendants stay in even when they
+        /// are reparented, so one signal to the group reaches the whole tree.
+        struct HelperTree(Child);
+
+        impl HelperTree {
+            fn spawn(command: &mut Command) -> Self {
+                Self(command.process_group(0).spawn().unwrap())
+            }
+
+            fn id(&self) -> u32 {
+                self.0.id()
+            }
+        }
+
+        impl Drop for HelperTree {
+            fn drop(&mut self) {
+                unsafe { libc::kill(-(self.0.id() as libc::pid_t), libc::SIGKILL) }; // GUARD-KILL
+                let _ = self.0.wait();
+            }
+        }
+
+        /// Whether `pid` still names a process, waiting briefly for `init` to reap a killed one.
+        fn gone_within_a_few_seconds(pid: libc::pid_t) -> bool {
+            for _ in 0..50 {
+                if unsafe { libc::kill(pid, 0) } != 0 {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            false
+        }
 
         /// A connected loopback pair held by this process: `(client end, accepted end)`.
         fn loopback_pair() -> (TcpStream, TcpStream) {
@@ -1019,13 +1130,9 @@ mod tests {
             let port = listener.local_addr().unwrap().port();
             // The inner shell's parent exits at once, so the connecting process is reparented.
             let script = format!("( bash -c 'exec 3<>/dev/tcp/127.0.0.1/{port}; sleep 5' & )");
-            let mut spawner = Command::new("bash")
-                .args(["-c", &script])
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
+            let mut spawner = HelperTree::spawn(Command::new("bash").args(["-c", &script]).stdout(Stdio::null()));
             let (accepted, peer) = listener.accept().unwrap();
-            let _ = spawner.wait();
+            let _ = spawner.0.wait();
             let ends = ConnectionEnds {
                 client: peer,
                 proxy: accepted.local_addr().unwrap(),
@@ -1041,11 +1148,11 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             // A plain child of this process (not reparented), which keeps its socket open.
-            let mut child = Command::new("bash")
-                .args(["-c", &format!("exec 3<>/dev/tcp/127.0.0.1/{port}; sleep 5; true")])
-                .stdin(Stdio::piped())
-                .spawn()
-                .unwrap();
+            let mut child = HelperTree::spawn(
+                Command::new("bash")
+                    .args(["-c", &format!("exec 3<>/dev/tcp/127.0.0.1/{port}; sleep 5; true")])
+                    .stdin(Stdio::piped()),
+            );
             let (accepted, peer) = listener.accept().unwrap();
             let ends = ConnectionEnds {
                 client: peer,
@@ -1053,10 +1160,34 @@ mod tests {
             };
             let v = OriginChecker::for_launch(Some(std::process::id())).unwrap();
             let verdict = v.check(&ends);
-            let _ = child.stdin.take().map(|mut s| s.flush());
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = child.0.stdin.take().map(|mut s| s.flush());
             assert_eq!(verdict.map(|v| v.holder_pid()), Ok(child.id()));
+        }
+
+        // AAASM-6503: the helper's own child and a reparented grandchild outlived these tests,
+        // which nextest reports as a LEAK. Dropping the tree must take every process of it.
+        #[test]
+        fn dropping_a_helper_tree_kills_its_grandchildren() {
+            use std::io::{BufRead, BufReader};
+            let mut tree = HelperTree::spawn(
+                Command::new("bash")
+                    .args(["-c", "sleep 20 & echo $!; ( sleep 20 & echo $! ) ; sleep 20"])
+                    .stdout(Stdio::piped()),
+            );
+            let mut lines = BufReader::new(tree.0.stdout.take().unwrap()).lines();
+            let grandchildren: Vec<libc::pid_t> = (0..2)
+                .map(|_| lines.next().unwrap().unwrap().trim().parse().unwrap())
+                .collect();
+            for pid in &grandchildren {
+                assert_eq!(unsafe { libc::kill(*pid, 0) }, 0, "positive control: {pid} is alive");
+            }
+            drop(tree);
+            for pid in grandchildren {
+                assert!(
+                    gone_within_a_few_seconds(pid),
+                    "grandchild {pid} outlived its helper tree"
+                );
+            }
         }
     }
 }
