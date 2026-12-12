@@ -89,9 +89,15 @@ Existing capability (audited 2026-12-09):
      reports instead of overwriting.
    - Unrelated managed keys and resources owned by other sessions are never
      removed. A shell trap is a convenience, not the guarantee.
-5. **Every long operation is bounded and observable.** Runtime start, socket
-   readiness, IPC, network, subprocess, test and cleanup steps each have a named
-   deadline and a `TIMED_OUT` outcome. Progress uses the states `RUNNING`,
+5. **Long waits in `aasm integrations` are bounded and observable.** The stages
+   with a named deadline are: the DI-API handshake, each DI-API verb (a default
+   call deadline, longer for a GUI-authorized call because the dialog sends no
+   frame while open), runtime start, and terminal administrator authorization.
+   Runtime start and terminal authorization report `TIMED_OUT`; a verb or
+   handshake deadline surfaces as the client's timeout error. A GUI authorization
+   that expires is reported by the runtime as `PermissionRequired`, not
+   `TIMED_OUT`. Network, subprocess, test and cleanup steps outside those stages
+   have no new deadline from this record. Progress uses the states `RUNNING`,
    `WAITING_FOR_USER`, `WAITING_FOR_RESOURCE`, `RETRYING`, `TIMED_OUT`, `FAILED`,
    `ROLLING_BACK`, `COMPLETED`, shows stage and elapsed time, never fabricates a
    percentage, writes prompts to the controlling terminal, and offers a versioned
