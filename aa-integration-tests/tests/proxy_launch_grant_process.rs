@@ -59,6 +59,9 @@ fn the_grant_reaches_a_real_proxy_on_stdin_and_is_not_in_its_environment_or_argv
         .env("AA_CA_DIR", work.path().join("ca"))
         .env("AA_PROXY_SYSTEM_TRUST_INSTALL", "never")
         .env("AA_PROXY_LAUNCH_GRANT_STDIN", "1")
+        // A governed proxy refuses to start without a launch tree to check connections against
+        // (AAASM-6496); this test process stands in for the launcher.
+        .env("AA_PROXY_PARENT_PID", std::process::id().to_string())
         // A governed proxy needs a reachable gateway and ignores the fail-open knobs (AAASM-6483),
         // so it is given a real one. The test is about what the grant is visible in, not about
         // enforcement; the gateway only has to be there.

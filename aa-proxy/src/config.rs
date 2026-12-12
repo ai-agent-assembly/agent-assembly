@@ -838,7 +838,9 @@ mod tests {
         std::env::remove_var("AA_PROXY_AUDIT_RETAINED_SEGMENTS");
         std::env::remove_var("AA_PROXY_AUDIT_RETENTION_DAYS");
         std::env::remove_var("AA_PROXY_AUDIT_EXPORT_DIR");
-        std::env::remove_var("AASM_STATE_DIR");
+        // Never fall back to the real `~/.aasm`: a host with an installed integration has
+        // hosts files there, and a test that reads them reports the host, not the code.
+        std::env::set_var("AASM_STATE_DIR", "/nonexistent/aasm-state-for-tests");
         std::env::remove_var("AA_PROXY_TRUSTED_CONFIG_PATH");
     }
 
@@ -1224,6 +1226,32 @@ mod tests {
 
         let cfg = ProxyConfig::from_env().unwrap();
         assert_eq!(cfg.mitm_hosts, vec!["generativelanguage.googleapis.com", "*.groq.com"]);
+    }
+
+    #[test]
+    fn from_env_ignores_integration_hosts_files_under_the_real_home() {
+        // AAASM-6500: a host with an installed integration has `~/.aasm/integrations/mitm-hosts.d/*.hosts`;
+        // the env-driven tests must not see it.
+        let _lock = ENV_LOCK.lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let hosts_dir = home.path().join(".aasm").join("integrations").join(MITM_HOSTS_DIR);
+        std::fs::create_dir_all(&hosts_dir).unwrap();
+        std::fs::write(hosts_dir.join("claude-code--managed.hosts"), "api.anthropic.com\n").unwrap();
+        let saved = std::env::var_os("HOME");
+        std::env::set_var("HOME", home.path());
+        clear_env_vars();
+
+        let cfg = ProxyConfig::from_env().unwrap();
+
+        match saved {
+            Some(h) => std::env::set_var("HOME", h),
+            None => std::env::remove_var("HOME"),
+        }
+        assert!(
+            cfg.mitm_hosts.is_empty(),
+            "a polluted HOME leaked into the config: {:?}",
+            cfg.mitm_hosts
+        );
     }
 
     #[test]

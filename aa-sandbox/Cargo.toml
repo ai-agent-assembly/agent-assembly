@@ -13,7 +13,7 @@ thiserror     = { workspace = true }
 # route to `zstd` (wasmtime-internal-cache), whose 0.13.x line carries RUSTSEC-2026-0391/
 # 0398/0403/0410, and the sandbox compiles in memory with no on-disk compilation cache.
 # Every other default feature is kept so the engine's behaviour is otherwise unchanged.
-wasmtime      = { version = "49", default-features = false, features = [
+wasmtime      = { version = "50", default-features = false, features = [
     "anyhow",
     "async",
     "backtrace",
@@ -40,7 +40,7 @@ wasmtime      = { version = "49", default-features = false, features = [
     "compile-time-builtins",
     "wit-parser",
 ]}
-wasmtime-wasi = "49"
+wasmtime-wasi = "50"
 
 [dev-dependencies]
 tempfile = { workspace = true }
