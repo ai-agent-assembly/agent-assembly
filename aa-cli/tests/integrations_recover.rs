@@ -158,5 +158,13 @@ fn json_output_reports_a_refused_recovery_as_a_versioned_json_line() {
     assert_eq!(last["schema"], "aasm-progress/1");
     assert_eq!(last["stage"], "failure");
     assert_eq!(last["state"], "failed");
+    assert_eq!(last["exit_code"], 9, "{last}");
+    assert_eq!(last["exit_name"], "aborted", "{last}");
+    assert!(last["outcome"].is_string(), "{last}");
     assert!(last["detail"].as_str().unwrap().contains("someone else"), "{last}");
+    assert_eq!(
+        events.iter().filter(|e| e["state"] == "failed").count(),
+        1,
+        "one failure must be reported once: {events:?}"
+    );
 }

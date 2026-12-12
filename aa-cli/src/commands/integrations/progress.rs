@@ -32,6 +32,8 @@ use serde_json::{json, Map, Value};
 
 use crate::output::OutputFormat;
 
+use super::exit::{ChangeOutcome, Outcome};
+
 /// The `schema` value of every JSON progress line. Bump on a breaking change.
 pub const SCHEMA: &str = "aasm-progress/1";
 
@@ -97,14 +99,21 @@ pub fn event(stage: &'static str, state: OperationState) -> Event {
     }
 }
 
-/// Print a failure message on stderr as the one thing a reader of stderr in the
-/// current mode can parse: a plain `error:` line normally, but under
-/// `--output json|yaml`, where every other stderr line is a progress JSON line,
-/// a `failure` event of the same versioned schema.
-pub fn error(message: impl std::fmt::Display) {
+/// Print a failure on stderr as the one thing a reader of stderr in the current
+/// mode can parse: a plain `error:` line normally, but under `--output
+/// json|yaml`, where every other stderr line is a progress JSON line, a single
+/// `failure` event of the same versioned schema.
+///
+/// Every failure goes through here, so every `failure` event carries the same
+/// fields: `detail`, `outcome` (the change outcome the contract names), and the
+/// exit code and name (AAASM-6506).
+pub fn error(message: impl std::fmt::Display, outcome: Outcome) {
     if json_active() {
         event("failure", OperationState::Failed)
             .detail(message.to_string())
+            .field("outcome", ChangeOutcome::of(outcome, false).as_str())
+            .field("exit_code", outcome.code())
+            .field("exit_name", outcome.as_str())
             .emit();
     } else {
         eprintln!("error: {message}");

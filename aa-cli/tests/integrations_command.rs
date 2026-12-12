@@ -704,6 +704,8 @@ fn json_output_reports_a_failure_as_a_versioned_json_line() {
     assert_eq!(failure["schema"], "aasm-progress/1");
     assert_eq!(failure["state"], "failed");
     assert_eq!(failure["exit_code"], exit::RUNTIME_UNAVAILABLE);
+    assert_eq!(failure["exit_name"], "runtime_unavailable", "{failure}");
+    assert!(failure["outcome"].is_string(), "{failure}");
     assert!(failure["detail"].is_string(), "{failure}");
 }
 

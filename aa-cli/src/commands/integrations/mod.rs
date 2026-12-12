@@ -338,12 +338,7 @@ fn report_failure(failure: &Failure) {
     if progress::json_active() {
         // Every other stderr line is a versioned JSON line under --output
         // json|yaml, so a failure must be one too (AAASM-6506).
-        progress::event("failure", progress::OperationState::Failed)
-            .detail(failure.to_string())
-            .field("outcome", ChangeOutcome::of(failure.outcome, false).as_str())
-            .field("exit_code", failure.outcome.code())
-            .field("exit_name", failure.outcome.as_str())
-            .emit();
+        progress::error(failure, failure.outcome);
         return;
     }
     eprintln!("error: {failure}");
