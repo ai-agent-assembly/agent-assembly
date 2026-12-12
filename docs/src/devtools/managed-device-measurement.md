@@ -210,7 +210,7 @@ The "Recorded as a pass when" column is the **expected** outcome, not a result.
 The only measurement behind these rows is AAASM-6501: real Claude Code 2.1.328
 under the QA helper (test automation, not native authorization evidence) on
 2026-12-09, each key tested individually and then as the full documents, with
-two keys `NOT_VERIFIED` in two of three full-document runs; the native run
+two keys `NOT_VERIFIED` in both full-document runs because `aasm-qa-helper` refused to install the shipped document ("value for `allowManagedHooksOnly` is outside the QA allowlist"; the shipped document carries `allowManagedHooksOnly: false`), which is a limit of the test helper, not a Claude Code or product failure. The runs in which all four keys passed used a document **without** the false-valued `allowManagedHooksOnly` and `allowManagedMcpServersOnly` keys, which is not the shipped document. The native run
 (J79 Run B) is still pending. A row is a measured result only where you cite a
 run of your own.
 

@@ -94,7 +94,8 @@ Existing capability (audited 2026-12-09):
    call deadline, longer for a GUI-authorized call because the dialog sends no
    frame while open), runtime start, and terminal administrator authorization.
    Runtime start and terminal authorization report `TIMED_OUT`; a verb or
-   handshake deadline surfaces as the client's timeout error. A GUI authorization
+   handshake deadline surfaces as the client's timeout error, and a verb timeout
+   also emits a `timed_out` `request` progress event. A GUI authorization
    that expires is reported by the runtime as `PermissionRequired`, not
    `TIMED_OUT`. Network, subprocess, test and cleanup steps outside those stages
    have no new deadline from this record. Progress uses the states `RUNNING`,

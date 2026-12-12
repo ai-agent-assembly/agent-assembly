@@ -430,9 +430,8 @@ administrator-authorization evidence) on 2026-12-09, testing each key
 individually and then the full documents
 ([AAASM-6501](https://lightning-dust-mite.atlassian.net/browse/AAASM-6501)). That
 is a measurement of one version, not a guarantee for others, and it was not a
-clean pass: on the full documents `allowManagedPermissionRulesOnly` and
-`permissions.disableBypassPermissionsMode` were `NOT_VERIFIED` in two of three
-runs. The native run (J79 Run B) is still pending.
+clean pass: in both full-document runs `allowManagedPermissionRulesOnly` and
+`permissions.disableBypassPermissionsMode` were `NOT_VERIFIED` because `aasm-qa-helper` refused to install the shipped document ("value for `allowManagedHooksOnly` is outside the QA allowlist"; the shipped document carries `allowManagedHooksOnly: false`), which is a limit of the test helper, not a Claude Code or product failure. The runs in which all four keys passed used a document **without** the false-valued `allowManagedHooksOnly` and `allowManagedMcpServersOnly` keys, which is not the shipped document. The native run (J79 Run B) is still pending.
 
 Since [AAASM-5298](https://lightning-dust-mite.atlassian.net/browse/AAASM-5298),
 Agent Assembly can install that file — through an **opt-in, explicitly

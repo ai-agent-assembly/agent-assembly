@@ -211,8 +211,8 @@ unmeasured even though the file itself can now be installed (see below).
   `permissions.disableBypassPermissionsMode`, …) are documented as non-overridable. The only
   measurement is [AAASM-6501](https://lightning-dust-mite.atlassian.net/browse/AAASM-6501): a real
   Claude Code 2.1.328 run of the four keys under the QA helper, which is test automation and not
-  native authorization evidence, and whose result on the full product documents was not a clean pass
-  (two keys `NOT_VERIFIED` in two of three runs). The native administrator-authorized run (J79 Run B)
+  native authorization evidence, and which did not measure the shipped document: in both full-document
+  runs two keys were `NOT_VERIFIED` because `aasm-qa-helper` refused to install the shipped document ("value for `allowManagedHooksOnly` is outside the QA allowlist"; the shipped document carries `allowManagedHooksOnly: false`), which is a limit of the test helper, not a Claude Code or product failure. The runs in which all four keys passed used a document **without** the false-valued `allowManagedHooksOnly` and `allowManagedMcpServersOnly` keys, which is not the shipped document. The native administrator-authorized run (J79 Run B)
   is still pending, and no override has been measured on a host an administrator authorized
   natively. `HostEnforced` therefore claims *the policy is installed where you cannot rewrite it*,
   not *this bypass was demonstrated to fail*, and every status carries that caveat. The procedure that would close it is
