@@ -1654,6 +1654,23 @@ impl ManagedSettingsInstaller {
         if already_restored {
             return Ok(());
         }
+        if current_sha == record.installed_sha256 {
+            // The file is what was installed, but this build cannot vouch for it
+            // as one of its own documents: installed by another aasm version
+            // whose document differs. The record is an unauthenticated hint, so
+            // a digest match alone must not let root delete a file; refuse and
+            // say how to finish by hand.
+            return Err(ManagedSettingsError::RecoveryRefused {
+                path: self.target.display().to_string(),
+                detail: format!(
+                    "the managed-settings file matches what was installed (sha256:{current_sha}) but is not one of \
+                     the documents this aasm build writes, which usually means a different aasm version installed \
+                     it; it was left alone. Remove it with the aasm version that installed it, or after checking \
+                     it yourself with `sudo rm {}`",
+                    self.target.display()
+                ),
+            });
+        }
         Err(ManagedSettingsError::RecoveryRefused {
             path: self.target.display().to_string(),
             detail: format!(
@@ -2956,6 +2973,33 @@ mod tests {
     /// M1 (AAASM-6506): remove hands the recorded digest to the privileged step
     /// for the delete and for the restore, rather than checking it only
     /// unprivileged.
+    /// M2 (AAASM-6506): a record whose digest still matches a file this build
+    /// cannot vouch for (an older aasm's document shape) is refused with a
+    /// message that names the version skew; the record alone never authorizes a
+    /// privileged delete.
+    #[test]
+    fn rollback_of_another_versions_document_is_refused_and_says_why() {
+        let host = Host::new();
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone());
+        let older = r#"{"allowManagedHooksOnly":true,"permissions":{"allow":[],"deny":["older-shape"]}}"#;
+        host.preexisting(older);
+        installer
+            .write_record(&InstallRecord {
+                target: host.target.clone(),
+                installed_sha256: sha256_hex(older),
+                backup: None,
+                installed_at_unix_secs: 0,
+            })
+            .expect("record");
+
+        let err = installer.rollback().expect_err("must refuse");
+        assert!(matches!(err, ManagedSettingsError::RecoveryRefused { .. }), "{err}");
+        assert!(err.to_string().contains("different aasm version"), "{err}");
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), older);
+        assert!(authority.calls().is_empty(), "{:?}", authority.calls());
+    }
+
     #[test]
     fn rollback_pins_the_recorded_digest_into_the_privileged_step() {
         let host = Host::new();
