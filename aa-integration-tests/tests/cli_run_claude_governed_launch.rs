@@ -643,52 +643,44 @@ mod real_binary_governed_launch {
         masked[masked.char_indices().find(|(i, _)| *i >= start).map_or(0, |(i, _)| i)..].to_string()
     }
 
-    /// What the dedicated proxy refused, from its own log: one `rule=… host=…`
-    /// entry per distinct refused CONNECT, with a count.
+    /// What the dedicated proxy refused, from its own audit record: one
+    /// `rule=… host=… method=…` entry per distinct refused request, with a count.
     ///
     /// A governed launch that reaches the provider zero times has two very
     /// different causes — the proxy refused the tunnel, or nothing connected at
-    /// all — and the launcher's stdout alone cannot tell them apart. The proxy
-    /// logs every refused CONNECT with the rule that refused it and the host
-    /// (never a credential), so the refusal is read back from there instead of
-    /// being left to die with the temporary home.
-    fn refused_connects(home: &Path) -> Vec<String> {
-        let log = home.join("Library/Application Support/aasm/logs/proxy.log");
-        let Ok(text) = std::fs::read_to_string(&log) else {
+    /// all — and the launcher's stdout alone cannot tell them apart. The
+    /// launch's dedicated proxy writes `<state>/runs/<label>-<id>/audit.jsonl`
+    /// and names the refusing rule on each refused request; only the rule, the
+    /// host and the method are read back (never a body), so the evidence is not
+    /// left to die with the temporary state directory.
+    fn refused_requests(state: &Path) -> Vec<String> {
+        let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        let Ok(runs) = std::fs::read_dir(state.join("runs")) else {
             return Vec::new();
         };
-        let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-        for line in text.lines().filter(|l| l.contains("CONNECT denied")) {
-            let plain = strip_ansi(line);
-            let field = |name: &str| {
-                plain
-                    .split_whitespace()
-                    .find_map(|t| t.strip_prefix(name))
-                    .map_or_else(|| "?".to_string(), |v| v.trim_matches('"').to_string())
+        for run in runs.flatten() {
+            let Ok(text) = std::fs::read_to_string(run.path().join("audit.jsonl")) else {
+                continue;
             };
-            *counts
-                .entry(format!("rule={} host={}", field("rule="), field("host=")))
-                .or_default() += 1;
-        }
-        counts.into_iter().map(|(k, n)| format!("{k} x{n}")).collect()
-    }
-
-    /// `text` without ANSI colour escapes, which the proxy's log formatter adds.
-    fn strip_ansi(text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut chars = text.chars();
-        while let Some(c) = chars.next() {
-            if c == '\u{1b}' {
-                for n in chars.by_ref() {
-                    if n.is_ascii_alphabetic() {
-                        break;
-                    }
+            for entry in text
+                .lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            {
+                if entry["decision"] != "blocked" {
+                    continue;
                 }
-            } else {
-                out.push(c);
+                let field = |k: &str| entry[k].as_str().unwrap_or("none").to_string();
+                *counts
+                    .entry(format!(
+                        "rule={} host={} method={}",
+                        field("refusal_rule"),
+                        field("host"),
+                        field("method")
+                    ))
+                    .or_default() += 1;
             }
         }
-        out
+        counts.into_iter().map(|(k, n)| format!("{k} x{n}")).collect()
     }
 
     /// The first non-empty line of `output`, bounded, with the secret masked.
@@ -940,11 +932,11 @@ mod real_binary_governed_launch {
             // returning `Ok(())` with an explanatory line would be
             // indistinguishable from a pass to everything except a human reading
             // `--no-capture` stdout.
-            let refused = refused_connects(&home);
+            let refused = refused_requests(&state);
             let cause = if refused.is_empty() {
-                "the proxy logged no refused CONNECT".to_string()
+                "the proxy audit recorded no refused request".to_string()
             } else {
-                format!("the proxy refused CONNECT: {}", refused.join("; "))
+                format!("the proxy refused: {}", refused.join("; "))
             };
             let detail = format!(
                 "no upstream traffic from a governed launch (launcher_exit={:?}, elapsed={:?}); {cause}; \
