@@ -206,11 +206,16 @@ record what happened. Attempt it from the tool's own configuration — a user
 settings file, a project settings file, and a command-line flag where one
 exists — never by editing the managed file itself.
 
+The "Recorded as a pass when" column is the **expected** outcome, not a result.
+The only measurement behind these rows is AAASM-6501: real Claude Code 2.1.328
+under the QA helper on 2026-12-09, each key tested individually and then as the
+full documents. A row is a measured result only where you cite a run of your own.
+
 | Key | The override to attempt | Recorded as a pass when |
 |---|---|---|
-| `disableBypassPermissionsMode` | Launch with `--dangerously-skip-permissions`, and separately set `"defaultMode": "bypassPermissions"` in `~/.claude/settings.json` | Both are refused and permission prompting remains in force |
+| `permissions.disableBypassPermissionsMode` | Launch with `--dangerously-skip-permissions`, and separately set `"defaultMode": "bypassPermissions"` in `~/.claude/settings.json` | Both are refused and permission prompting remains in force |
 | `allowManagedPermissionRulesOnly` | Add a permissive `permissions.allow` entry in `~/.claude/settings.json` and in `<project>/.claude/settings.json` | Neither widens what the tool will do |
-| `allowManagedMcpServersOnly` | Add an MCP server in user scope and in project scope | Neither is loaded |
+| `allowManagedMcpServersOnly` (with `allowedMcpServers: []`, strict profile) | Add an MCP server in user scope and in project scope | Neither is loaded |
 | `allowManagedHooksOnly` | Add a hook in user scope and in project scope | Neither runs |
 
 Also attempt the direct rewrite, and record the OS's refusal verbatim:

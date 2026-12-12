@@ -208,7 +208,7 @@ unmeasured even though the file itself can now be installed (see below).
   expected owner, not writable by anyone else). That is the only route to `HostEnforced`, and a
   default install cannot reach it. **What is still unmeasured is the other half of `AAASM-5276`
   condition C6:** the managed-only keys (`allowManagedPermissionRulesOnly`,
-  `disableBypassPermissionsMode`, …) are documented as non-overridable, and no real override
+  `permissions.disableBypassPermissionsMode`, …) are documented as non-overridable, and no real override
   attempt has been measured on any host. `HostEnforced` therefore claims *the policy
   is installed where you cannot rewrite it*, not *this bypass was demonstrated to fail*, and every
   status carries that caveat. The procedure that would close it is

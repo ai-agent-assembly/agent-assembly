@@ -48,6 +48,7 @@ use crate::output::OutputFormat;
 
 use super::elevation::{self, AdminAuthArg, Elevator, Mode};
 use super::model::{RemoveReport, RuntimeInfo};
+use super::progress::{self, OperationState};
 use super::render::{emit, Report};
 use super::session::{Failure, SessionOptions};
 use super::target::Target;
@@ -269,6 +270,9 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
             .map(|s| (s.summary.clone(), s.artifact_paths.clone()))
             .collect();
         let target = target.with_authorization_method(method);
+        progress::event("apply", OperationState::Running)
+            .detail("restoring what the integration replaced")
+            .emit();
         let removed = session
             .client
             .remove(&args.tool, &preview.plan_id, target.as_request())
@@ -285,6 +289,7 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
                 &elevation::leftovers(&planned),
             ));
         }
+        progress::event("apply", OperationState::Completed).emit();
         emit(&RemoveReport::from_view(runtime, &removed, false, args.yes), output);
         Ok(Outcome::Success)
     })

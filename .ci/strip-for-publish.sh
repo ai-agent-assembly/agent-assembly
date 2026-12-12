@@ -168,6 +168,12 @@ DELETED_FILES=(
     # fail to compile, not merely fail to pass.
     "${REPO_ROOT}/aa-cli/tests/integrations_command.rs"
     "${REPO_ROOT}/aa-cli/tests/integrations_claude_code.rs"
+    # AAASM-6501: `integrations recover` drives the managed-settings recovery in
+    # `aa_devtool_claude_code` (publish = false). The module is only reached from
+    # the stripped `integrations` command family, so it goes with it rather than
+    # being left behind naming a held-back crate.
+    "${REPO_ROOT}/aa-cli/src/commands/integrations/recover.rs"
+    "${REPO_ROOT}/aa-cli/tests/integrations_recover.rs"
     # AAASM-2388: the audit consumer module + its integration test.
     "${REPO_ROOT}/aa-gateway/src/audit_consumer.rs"
     "${REPO_ROOT}/aa-gateway/tests/audit_consumer_e2e.rs"

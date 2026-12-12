@@ -75,6 +75,7 @@ use aa_runtime::devint::ElevationHandler;
 use clap::ValueEnum;
 
 use super::exit::Outcome;
+use super::progress::{self, OperationState};
 use super::session::Failure;
 
 /// The only `sudo` this module will run.
@@ -154,12 +155,12 @@ pub const MANAGED_DOCUMENT_RECOMMENDED: &str = concat!(
     "  \"allowManagedHooksOnly\": false,\n",
     "  \"allowManagedMcpServersOnly\": false,\n",
     "  \"allowManagedPermissionRulesOnly\": true,\n",
-    "  \"disableBypassPermissionsMode\": true,\n",
     "  \"permissionMode\": \"default\",\n",
     "  \"permissions\": {\n",
     "    \"allow\": [],\n",
     "    \"defaultMode\": \"default\",\n",
-    "    \"deny\": []\n",
+    "    \"deny\": [],\n",
+    "    \"disableBypassPermissionsMode\": \"disable\"\n",
     "  }\n",
     "}"
 );
@@ -171,12 +172,13 @@ pub const MANAGED_DOCUMENT_STRICT: &str = concat!(
     "  \"allowManagedHooksOnly\": true,\n",
     "  \"allowManagedMcpServersOnly\": true,\n",
     "  \"allowManagedPermissionRulesOnly\": true,\n",
-    "  \"disableBypassPermissionsMode\": true,\n",
+    "  \"allowedMcpServers\": [],\n",
     "  \"permissionMode\": \"plan\",\n",
     "  \"permissions\": {\n",
     "    \"allow\": [],\n",
     "    \"defaultMode\": \"plan\",\n",
-    "    \"deny\": []\n",
+    "    \"deny\": [],\n",
+    "    \"disableBypassPermissionsMode\": \"disable\"\n",
     "  }\n",
     "}"
 );
@@ -705,10 +707,47 @@ impl Drop for SignalGuard {
 struct Ran {
     success: bool,
     stderr: String,
+    /// The deadline passed and the child was terminated (AAASM-6497).
+    timed_out: bool,
+}
+
+/// How long cleanup commands (`sudo -k`, removing a temporary) may take even
+/// after the request's own budget is spent. They never prompt, so this is only
+/// a backstop against a wedged child.
+const CLEANUP_CAP: Duration = Duration::from_secs(30);
+
+/// How often the child is polled while waiting for it.
+const CHILD_POLL: Duration = Duration::from_millis(25);
+
+fn cleanup_deadline() -> Option<Instant> {
+    Some(Instant::now() + CLEANUP_CAP)
+}
+
+/// Stop `child`: SIGTERM first (sudo relays it to its command), SIGKILL after a
+/// short grace. Always reaps it.
+fn terminate(child: &mut std::process::Child) {
+    // SAFETY: `kill` on a pid this process spawned and has not yet reaped.
+    unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+    let grace = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < grace {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        std::thread::sleep(CHILD_POLL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Run `argv`, optionally feeding `input` on stdin (otherwise stdin is null).
+#[cfg(test)]
 fn run(argv: &[OsString], input: Option<&[u8]>) -> Result<Ran, String> {
+    run_until(argv, input, None)
+}
+
+/// [`run`] that gives up at `deadline`: the child is terminated and the result
+/// says so. `None` waits for as long as the child takes.
+fn run_until(argv: &[OsString], input: Option<&[u8]>, deadline: Option<Instant>) -> Result<Ran, String> {
     let (program, args) = argv.split_first().ok_or_else(|| "empty command".to_string())?;
     let _guard = SignalGuard::ignore();
     let originals = SignalGuard::originals();
@@ -746,21 +785,47 @@ fn run(argv: &[OsString], input: Option<&[u8]>) -> Result<Ran, String> {
             let _ = stdin.write_all(&bytes);
         })
     });
-    let mut captured = Vec::new();
+    // Read on a thread so a child that never exits (or leaves a grandchild
+    // holding the pipe) cannot pin this one past the deadline.
+    let (captured_tx, captured_rx) = std::sync::mpsc::channel();
     if let Some(mut stderr) = child.stderr.take() {
-        let _ = (&mut stderr).take(STDERR_CAP as u64).read_to_end(&mut captured);
-        // Past the cap, keep draining into the void: a child that writes more
-        // than the pipe holds would otherwise block forever on a reader that
-        // stopped reading, and `wait` below would never return.
-        let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        std::thread::spawn(move || {
+            let mut captured = Vec::new();
+            let _ = (&mut stderr).take(STDERR_CAP as u64).read_to_end(&mut captured);
+            let _ = captured_tx.send(captured);
+            // Past the cap, keep draining into the void: a child that writes more
+            // than the pipe holds would otherwise block forever on a reader that
+            // stopped reading.
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        });
     }
-    let status = child.wait().map_err(|e| format!("waiting for sudo failed: {e}"))?;
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(e) => return Err(format!("waiting for sudo failed: {e}")),
+        }
+        if deadline.is_some_and(|d| Instant::now() >= d) {
+            timed_out = true;
+            terminate(&mut child);
+            break None;
+        }
+        std::thread::sleep(CHILD_POLL);
+    };
     if let Some(writer) = writer {
         let _ = writer.join();
     }
+    let grace = if timed_out {
+        Duration::from_millis(500)
+    } else {
+        Duration::from_secs(2)
+    };
+    let captured = captured_rx.recv_timeout(grace).unwrap_or_default();
     Ok(Ran {
-        success: status.success(),
+        success: status.is_some_and(|s| s.success()),
         stderr: String::from_utf8_lossy(&captured).trim().to_string(),
+        timed_out,
     })
 }
 
@@ -831,6 +896,10 @@ pub enum Mode {
     /// only when the root-owned file on disk is already one of this build's
     /// documents; roll back only a completed placement.
     Repair,
+    /// `recover`: undo what an interrupted install or removal left behind —
+    /// restore a backup or delete the file — without a prior placement in this
+    /// run, because the placement being undone happened in an earlier one.
+    Recover,
 }
 
 /// Answers the runtime's elevation requests with `sudo`.
@@ -948,7 +1017,8 @@ impl Elevator {
             (Mode::Install | Mode::Repair, K::InstallFile, P::PlaceReviewed) => true,
             (Mode::Install | Mode::Repair, K::InstallFile, P::RestoreBackup)
             | (Mode::Install | Mode::Repair, K::DeleteFile, P::Remove) => rolling_back,
-            (Mode::Remove, K::DeleteFile, P::Remove) | (Mode::Remove, K::InstallFile, P::RestoreBackup) => true,
+            (Mode::Remove | Mode::Recover, K::DeleteFile, P::Remove)
+            | (Mode::Remove | Mode::Recover, K::InstallFile, P::RestoreBackup) => true,
             _ => false,
         }
     }
@@ -996,7 +1066,12 @@ impl Elevator {
         match kind {
             wire::ElevationKind::InstallFile => self.install_verified(request, purpose, &paths),
             _ => {
-                if self.mode == Mode::Remove
+                if matches!(self.mode, Mode::Remove | Mode::Recover) {
+                    if let Some(refusal) = Self::refuse_foreign_delete(&paths) {
+                        return refusal;
+                    }
+                }
+                if matches!(self.mode, Mode::Remove | Mode::Recover)
                     && !self.assume_yes
                     && !confirm_on_tty(
                         &format!("Delete the administrator-owned managed-settings file {}?", paths.target),
@@ -1013,6 +1088,32 @@ impl Elevator {
         }
     }
 
+    /// A removal or recovery only ever deletes a managed-settings file that is,
+    /// right now, byte for byte one of this build's documents in a root-owned
+    /// regular file nobody else can write (no symlink followed). The runtime's
+    /// request and the recovery record behind it are same-user inputs, so they
+    /// are treated as hints: an organisation's or MDM's file, or anything
+    /// edited since, is refused and left. An already-absent target is not a
+    /// delete at all and passes.
+    fn refuse_foreign_delete(paths: &Paths) -> Option<ElevationOutcome> {
+        let target = Path::new(&paths.target);
+        if installed_managed_profile(target, owner_for(&paths.sudo)).is_some() {
+            return None;
+        }
+        if matches!(
+            std::fs::symlink_metadata(target),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound
+        ) {
+            return None;
+        }
+        Some(ElevationOutcome::Cancelled(format!(
+            "refusing to delete {}: it is not, byte for byte, one of the documents this aasm build writes, or it \
+             is not a root-owned regular file that nobody else can write, so it is not provably Agent Assembly's; \
+             it was left alone",
+            paths.target
+        )))
+    }
+
     /// Verify the staged bytes, get the operator's say on them, and hand exactly
     /// those bytes — held in memory, the path never consulted again — to root.
     fn install_verified(
@@ -1026,6 +1127,19 @@ impl Elevator {
             Ok(body) => body,
             Err(e) => return O::Cancelled(format!("refusing to install an unverified staged file: {e}")),
         };
+        // A recovery's record and backup are unauthenticated, so it may only
+        // replace a file that is provably this build's own document.
+        if purpose == wire::ElevationPurpose::RestoreBackup
+            && self.mode == Mode::Recover
+            && installed_managed_profile(Path::new(&paths.target), owner_for(&paths.sudo)).is_none()
+        {
+            return O::Cancelled(format!(
+                "refusing to replace {}: the file there is not, byte for byte, one of the documents this aasm \
+                 build writes (or is not a root-owned regular file nobody else can write), so it is not provably \
+                 Agent Assembly's; it was left alone",
+                paths.target
+            ));
+        }
         if purpose == wire::ElevationPurpose::RestoreBackup
             && self.mode == Mode::Remove
             && known_managed_document(&body).is_none()
@@ -1219,7 +1333,7 @@ impl Elevator {
             wire::ElevationPurpose::RestoreBackup => {
                 if confirm_on_tty(
                     &format!(
-                        "Agent Assembly needs to restore the previous {profile} managed-settings document (sha256:{digest}) over {target}. Continue?"
+                        "Agent Assembly needs to put its {profile} managed-settings document (sha256:{digest}) over {target}, replacing the file there now. It is a document this build writes; that it is what was there before is not verified. Continue?"
                     ),
                     self.deadline,
                 ) {
@@ -1236,8 +1350,21 @@ impl Elevator {
 
     fn authenticate(&mut self, paths: &Paths, verb: &str) -> Option<ElevationOutcome> {
         use ElevationOutcome as O;
-        match run(&auth_argv(&paths.sudo, &paths.target, verb), None) {
+        let mut asking = progress::event("authorization", OperationState::WaitingForUser)
+            .pending("administrator authorization (sudo)")
+            .next_action("answer the sudo prompt in this terminal");
+        if let Some(deadline) = self.deadline {
+            asking = asking.remaining(deadline.saturating_duration_since(Instant::now()));
+        }
+        asking.emit();
+        match run_until(&auth_argv(&paths.sudo, &paths.target, verb), None, self.deadline) {
+            Ok(ran) if ran.timed_out => {
+                // A killed `sudo -v` may already have written its timestamp.
+                self.authenticated_with = Some(paths.sudo.clone());
+                Some(self.timed_out("authorization"))
+            }
             Ok(ran) if ran.success => {
+                progress::event("authorization", OperationState::Completed).emit();
                 self.authenticated_with = Some(paths.sudo.clone());
                 None
             }
@@ -1256,7 +1383,7 @@ impl Elevator {
     /// Forget the sudo timestamp now. Idempotent; `Drop` is the backstop.
     fn drop_ticket(&mut self) {
         if let Some(sudo) = self.authenticated_with.take() {
-            let _ = run(&drop_argv(&sudo), None);
+            let _ = run_until(&drop_argv(&sudo), None, cleanup_deadline());
         }
     }
 
@@ -1297,7 +1424,7 @@ impl Elevator {
                 return O::Unavailable(why);
             }
         } else {
-            match run(&mkdir_argv(&paths.sudo, &paths.dir), None) {
+            match run_until(&mkdir_argv(&paths.sudo, &paths.dir), None, self.deadline) {
                 Ok(ran) if ran.success => {}
                 Ok(ran) => return self.noninteractive_or(ran, "creating the managed directory"),
                 Err(e) => return O::Unavailable(e),
@@ -1305,14 +1432,19 @@ impl Elevator {
         }
         let created_dir = !existed;
         let outcome = self.write_and_install(paths, body);
+        if outcome != O::Completed {
+            progress::event("rollback", OperationState::RollingBack)
+                .detail("removing what this attempt left in the managed directory")
+                .emit();
+        }
         // The temporary goes on every path, success included; a leftover is
         // reported, never papered over.
-        let _ = run(&remove_argv(&paths.sudo, &paths.tmp), None);
+        let _ = run_until(&remove_argv(&paths.sudo, &paths.tmp), None, cleanup_deadline());
         // Unknown (cannot be inspected) counts as still there.
         let leftover = entry_exists(Path::new(&paths.tmp)).unwrap_or(true);
         if outcome != O::Completed && created_dir {
             // Only a directory this run created, and `rmdir` refuses a non-empty one.
-            let _ = run(&rmdir_argv(&paths.sudo, &paths.dir), None);
+            let _ = run_until(&rmdir_argv(&paths.sudo, &paths.dir), None, cleanup_deadline());
         }
         // A real failure stays the answer; only a success is overridden, because a
         // placement that leaves its temporary behind is not a clean success.
@@ -1330,7 +1462,7 @@ impl Elevator {
         if let Some(late) = self.out_of_time() {
             return late;
         }
-        match run(&tee_argv(&paths.sudo, &paths.tmp), Some(body.as_bytes())) {
+        match run_until(&tee_argv(&paths.sudo, &paths.tmp), Some(body.as_bytes()), self.deadline) {
             Ok(ran) if ran.success => {}
             Ok(ran) => return self.noninteractive_or(ran, "writing the temporary file"),
             Err(e) => return O::Unavailable(e),
@@ -1338,7 +1470,11 @@ impl Elevator {
         if let Some(late) = self.out_of_time() {
             return late;
         }
-        match run(&install_argv(&paths.sudo, &paths.tmp, &paths.target), None) {
+        match run_until(
+            &install_argv(&paths.sudo, &paths.tmp, &paths.target),
+            None,
+            self.deadline,
+        ) {
             Ok(ran) if ran.success => {
                 self.placed_this_op = true;
                 O::Completed
@@ -1356,7 +1492,7 @@ impl Elevator {
             Some(denied) => denied,
             None => match self.out_of_time() {
                 Some(late) => late,
-                None => match run(&remove_argv(&paths.sudo, &paths.target), None) {
+                None => match run_until(&remove_argv(&paths.sudo, &paths.target), None, self.deadline) {
                     Ok(ran) if ran.success => O::Completed,
                     Ok(ran) => self.noninteractive_or(ran, "removing the file"),
                     Err(e) => O::Unavailable(e),
@@ -1367,12 +1503,32 @@ impl Elevator {
         outcome
     }
 
+    /// The request's budget ran out while `doing` was in flight and the sudo
+    /// child was terminated. Reported as `Cancelled`, the outcome the placement
+    /// rollback already treats as "undo what this operation did".
+    fn timed_out(&self, doing: &str) -> ElevationOutcome {
+        progress::event("authorization", OperationState::TimedOut)
+            .detail(format!(
+                "{doing} did not finish within the authorization budget; sudo was stopped"
+            ))
+            .next_action("re-run the command and answer the prompt sooner")
+            .emit();
+        ElevationOutcome::Cancelled(format!(
+            "{doing} did not finish within the authorization budget ({}s) and sudo was stopped; the runtime has \
+             stopped waiting; nothing further was changed",
+            self.budget.as_secs()
+        ))
+    }
+
     /// A `-n` invocation that fails because `sudo` would not reuse the
     /// authentication (`timestamp_timeout=0`, a per-command ticket policy) is
     /// not a refusal by the operator; it is a host that cannot do this, and the
     /// remedy is the other method.
     fn noninteractive_or(&self, ran: Ran, doing: &str) -> ElevationOutcome {
         use ElevationOutcome as O;
+        if ran.timed_out {
+            return self.timed_out(doing);
+        }
         let text = ran.stderr.to_ascii_lowercase();
         if text.contains("password is required") || text.contains("a terminal is required") || text.contains("no tty") {
             return O::Unavailable(
@@ -1395,6 +1551,63 @@ impl Elevator {
 impl Drop for Elevator {
     fn drop(&mut self) {
         self.drop_ticket();
+    }
+}
+
+/// Answers the installer's own elevation requests in-process, for commands that
+/// drive the installer directly instead of through the runtime (`recover`).
+///
+/// Every request still goes through [`Elevator::perform`], so the same document
+/// allowlist, tty confirmations and `sudo -k` apply as on the runtime-brokered
+/// path.
+pub struct LocalBroker {
+    elevator: Mutex<Elevator>,
+}
+
+impl LocalBroker {
+    /// A broker over `elevator`.
+    pub fn new(elevator: Elevator) -> Self {
+        Self {
+            elevator: Mutex::new(elevator),
+        }
+    }
+}
+
+impl std::fmt::Debug for LocalBroker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalBroker").finish_non_exhaustive()
+    }
+}
+
+impl aa_core::integration::ElevationBroker for LocalBroker {
+    fn perform(&self, operation: &aa_core::integration::ElevatedOperation) -> ElevationOutcome {
+        use aa_core::integration::{ElevatedKind, ElevationPurpose};
+        let request = wire::ElevationRequest {
+            kind: match operation.kind {
+                ElevatedKind::InstallFile => wire::ElevationKind::InstallFile,
+                ElevatedKind::DeleteFile => wire::ElevationKind::DeleteFile,
+            } as i32,
+            purpose: match operation.purpose {
+                ElevationPurpose::PlaceReviewed => wire::ElevationPurpose::PlaceReviewed,
+                ElevationPurpose::RestoreBackup => wire::ElevationPurpose::RestoreBackup,
+                ElevationPurpose::Remove => wire::ElevationPurpose::Remove,
+            } as i32,
+            target: operation.target.display().to_string(),
+            staged_path: operation
+                .staged
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+            staged_sha256: operation.staged_sha256.clone().unwrap_or_default(),
+            ..Default::default()
+        };
+        let mut elevator = self.elevator.lock().unwrap_or_else(|e| e.into_inner());
+        elevator.begin();
+        let outcome = elevator.perform(&request);
+        if outcome == ElevationOutcome::Completed || elevator.placed_this_op {
+            elevator.record.lock().expect("elevation record").changed = true;
+        }
+        outcome
     }
 }
 
@@ -2831,6 +3044,30 @@ esac
     }
 
     #[test]
+    fn a_removal_or_recovery_never_deletes_a_file_that_is_not_this_builds_own_document() {
+        let paths_for = |target: &Path| Paths::new("/nonexistent/stub-sudo", &target.display().to_string());
+
+        // An organisation's file: refused and left, whatever the request said.
+        let (dir, foreign) = installed_file(r#"{"allowManagedHooksOnly":true,"org":"mdm"}"#, 0o644);
+        let refusal = Elevator::refuse_foreign_delete(&paths_for(&foreign)).expect("refused");
+        assert!(matches!(refusal, ElevationOutcome::Cancelled(_)), "{refusal:?}");
+        assert!(foreign.exists());
+
+        // This build's own document: the delete may proceed.
+        let (_own_dir, own) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        assert!(Elevator::refuse_foreign_delete(&paths_for(&own)).is_none());
+
+        // Already absent: nothing to delete, so not a refusal.
+        assert!(Elevator::refuse_foreign_delete(&paths_for(&dir.path().join("absent.json"))).is_none());
+
+        // A symlink to this build's document is not trusted.
+        let (link_dir, real) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        let link = link_dir.path().join("link.json");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        assert!(Elevator::refuse_foreign_delete(&paths_for(&link)).is_some());
+    }
+
+    #[test]
     fn a_group_or_world_writable_file_is_not_evidence_of_the_installed_profile() {
         for mode in [0o664, 0o666] {
             let (_dir, target) = installed_file(MANAGED_DOCUMENT_STRICT, mode);
@@ -3144,5 +3381,50 @@ esac
             "it must not suggest placing the refused file in the managed path: {advice}"
         );
         assert!(!advice.contains("--admin-auth"), "{advice}");
+    }
+
+    /// A `sudo` stand-in that never returns, optionally leaving a grandchild
+    /// holding its stderr — the shape of a wedged password prompt.
+    fn hanging_sudo(dir: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("sudo");
+        std::fs::write(&path, "#!/bin/sh\n[ \"$1\" = \"-k\" ] && exit 0\nsleep 60\n").expect("write stub");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        path.to_string_lossy().into_owned()
+    }
+
+    /// AAASM-6497: a sudo that outlives the budget is killed and reported as
+    /// timed out, in about the budget rather than the sleep.
+    #[test]
+    fn run_until_kills_a_child_that_outlives_its_deadline() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sudo = hanging_sudo(dir.path());
+        let started = Instant::now();
+        let ran = run_until(
+            &[OsString::from(sudo)],
+            None,
+            Some(Instant::now() + Duration::from_millis(300)),
+        )
+        .expect("spawned");
+        assert!(ran.timed_out && !ran.success);
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    }
+
+    /// AAASM-6497: the authorization step surfaces the expiry as the existing
+    /// `Cancelled` outcome, which is what sends the placement down its rollback.
+    #[test]
+    fn authentication_that_outlives_the_budget_is_cancelled() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sudo = hanging_sudo(dir.path());
+        let mut elevator = Elevator::new(Mode::Install, None, new_record());
+        elevator.deadline = Some(Instant::now() + Duration::from_millis(300));
+        let paths = Paths::new(&sudo, "/nonexistent/managed-settings.json");
+        let outcome = elevator.authenticate(&paths, "place").expect("must not authenticate");
+        match outcome {
+            ElevationOutcome::Cancelled(why) => assert!(why.contains("sudo was stopped"), "{why}"),
+            other => panic!("expected Cancelled, got {other:?}"),
+        }
+        // A killed `sudo -v` may have left a timestamp, so `sudo -k` is still owed.
+        assert!(elevator.authenticated_with.is_some());
     }
 }
