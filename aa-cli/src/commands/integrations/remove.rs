@@ -279,7 +279,8 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
             .await
             .map_err(|e| match elevation::restore_refusal(&record) {
                 Some(refusal) => elevation::partial_removal_failure(&refusal, &elevation::leftovers(&planned)),
-                None => elevation::failure_after(verb_failure(e), &record),
+                None => refused_document_failure(&e, &planned)
+                    .unwrap_or_else(|| elevation::failure_after(verb_failure(e), &record)),
             })?;
         // A runtime that reports success after the restore was refused has not
         // restored anything either.
@@ -293,4 +294,22 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
         emit(&RemoveReport::from_view(runtime, &removed, false, args.yes), output);
         Ok(Outcome::Success)
     })
+}
+
+/// The report for a removal the runtime refused because the installed
+/// managed-settings document is not one this build can vouch for (see
+/// [`elevation::preserved_document_failure`]).
+fn refused_document_failure(
+    error: &aa_runtime::devint::ClientError,
+    planned: &[(String, Vec<String>)],
+) -> Option<Failure> {
+    let aa_runtime::devint::ClientError::Denied(denied) = error else {
+        return None;
+    };
+    let installer = aa_devtool_claude_code::ClaudeCodeIntegration::new().managed_installer()?;
+    elevation::preserved_document_failure(
+        &denied.message,
+        &installer.backup_path(),
+        &elevation::leftovers(planned),
+    )
 }

@@ -1850,12 +1850,8 @@ pub fn leftovers(planned: &[(String, Vec<String>)]) -> Vec<(String, Option<bool>
         .collect()
 }
 
-/// The failure for a removal whose restore was refused: not a success, not
-/// "nothing was changed", and not a permission problem, so it names what was
-/// removed and what was left. Exit status 1 (outcome `failed`): the exit-code
-/// contract has no code for a partly completed removal and this does not mint
-/// one.
-pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Option<bool>)]) -> Failure {
+/// What a removal that did not complete did to each of its parts, in words.
+fn removal_report(refusal: &RestoreRefusal, others: &[(String, Option<bool>)]) -> String {
     let managed = match &refusal.managed_file {
         ManagedFileFate::Removed => "REMOVED instead (it was, byte for byte, a document this build writes)".to_string(),
         ManagedFileFate::NotPresent => "NOT PRESENT (there was no installed document to remove)".to_string(),
@@ -1880,6 +1876,16 @@ pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Opti
         };
         detail.push_str(&format!("\n  - {summary}: {state}"));
     }
+    detail
+}
+
+/// The failure for a removal whose restore was refused: not a success, not
+/// "nothing was changed", and not a permission problem, so it names what was
+/// removed and what was left. Exit status 1 (outcome `failed`): the exit-code
+/// contract has no code for a partly completed removal and this does not mint
+/// one.
+pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Option<bool>)]) -> Failure {
+    let detail = removal_report(refusal, others);
     let dir = Path::new(&refusal.backup)
         .parent()
         .map_or_else(|| "its directory".to_string(), |d| d.display().to_string());
@@ -1896,6 +1902,52 @@ pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Opti
             refusal.backup
         ),
     )
+}
+
+/// The failure for a removal the runtime refused before any administrator step
+/// because the managed-settings file there is not one this build can vouch for:
+/// modified since the install, a symlink or oversize file, or a document another
+/// aasm version wrote whose digest merely matches the recorded one.
+///
+/// The library refuses first, so the elevator never sees the request and records
+/// nothing; this gives the operator the same truthful report as a refused
+/// restore: the installed document is PRESERVED, the removal did NOT complete,
+/// and the previous file is still at `backup`. `None` when `message` is not that
+/// refusal, or when there is no backup to point at, so the caller reports the
+/// failure as it arrived.
+pub fn preserved_document_failure(message: &str, backup: &Path, others: &[(String, Option<bool>)]) -> Option<Failure> {
+    let marker = format!("({})", managed_recovery_refused_label());
+    if !message.contains(&marker) || !backup.exists() {
+        return None;
+    }
+    let refusal = RestoreRefusal {
+        why: "the removal was refused before any administrator step, so nothing was restored".to_string(),
+        managed_file: ManagedFileFate::Preserved(format!(
+            "it is not a document this build can vouch for as its own, so it was left alone: {message}"
+        )),
+        backup: backup.display().to_string(),
+    };
+    Some(Failure::new(
+        Outcome::InternalError,
+        removal_report(&refusal, others),
+        format!(
+            "the managed-settings file was left exactly as it was: nothing was deleted or restored, and no \
+             administrator command was run. The previous file is still at {}. Review the managed-settings file \
+             yourself; if it is one you want gone, remove it as the message above says, then re-run \
+             `aasm integrations remove claude-code` to finish. The integration receipt is still present, so \
+             `aasm integrations status claude-code` shows what remains",
+            refusal.backup
+        ),
+    ))
+}
+
+/// The label the managed-settings installer gives a recovery refusal.
+fn managed_recovery_refused_label() -> &'static str {
+    aa_devtool_claude_code::ManagedSettingsError::RecoveryRefused {
+        path: String::new(),
+        detail: String::new(),
+    }
+    .summary()
 }
 
 #[cfg(test)]
