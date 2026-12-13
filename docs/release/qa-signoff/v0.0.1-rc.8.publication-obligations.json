@@ -8,17 +8,17 @@
           "id": "j08-c-artifacts-bound-to-candidate",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-artifacts-bound-to-candidate@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-artifacts-bound-to-candidate@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_tampered_wheel_digest_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "fw_control.py": "sha256:e34d767b0a8853be401e9710534d4b4c4beb74fb11e29b36a504b9e732f0cff3",
             "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
             "golden-path.v2-read-deny.yaml": "sha256:c840f8ab2892a9ca7de5d6164e8b73a6fb9ad254419acda9426528fdaf4878c5",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8",
             "sdk_driver.py": "sha256:f4684c23de1fb4adba758518100b998ec8dcb1ccb1ccbebcf24144ad9fa13a79"
           }
         },
@@ -26,50 +26,50 @@
           "id": "j08-c-binary-identity",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-binary-identity@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-binary-identity@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_wrong_version_fails",
           "artifact_digests": {
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j08-c-install-clean-venv-native-core",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-install-clean-venv-native-core@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-install-clean-venv-native-core@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_missing_native_core_fails",
           "artifact_digests": {
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j08-c-register-governed-agent",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-register-governed-agent@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-register-governed-agent@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_registration_failing_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j08-c-allow-deny",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-allow-deny@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-allow-deny@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_delete_allowed_leaves_side_effect_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         }
       ],
@@ -110,9 +110,9 @@
           "id": "j08-c-readme-snippet-matches-wiring",
           "status": "PASS",
           "fidelity": "static_analysis",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-readme-snippet-matches-wiring@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-readme-snippet-matches-wiring@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "artifact_digests": {
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           },
           "reason": "static_analysis is not in the registry fidelity enum or in CANDIDATE_FIDELITIES, so the check cannot be a candidate check; it is a text search of the wheel, not a behaviour proof. The runtime j08-c-allow-deny check covers the behaviour. This is a recorded gap, not a PASS credited to the obligation."
         }
@@ -124,55 +124,55 @@
       "candidate_checks": [
         {
           "artifact_digests": {
-            "installer:install-cli.sh": "sha256:02a3ef6349fb228167a1add47c8427f0348a2df9134172c272ad18275d4b2aed",
+            "installer:install-cli.sh": "sha256:d20d4090fb1a9e1aed5080a96dec3f80f536ea36de5d2a5811e796c44e1e8e68",
             "policy:low-risk.yaml": "sha256:61e40c48e806e353e6810c29152b6c54efeb9127eb068d9698b3b150193e4858"
           },
-          "candidate_sha": "d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
-          "detail": "checkout HEAD is d4093e89b07d8ba1c38e6caa92637d2e8edb65d7; installer, policy, harness and common module equal their candidate blobs",
-          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717",
+          "detail": "checkout HEAD is 81027a26773b3c1b1fc09b4dddcd130ea25f6717; installer, policy, harness and common module equal their candidate blobs",
+          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha 81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "fidelity": "real_local_process",
           "id": "j17.source_matches_candidate_sha",
           "status": "PASS"
         },
         {
           "artifact_digests": {
-            "SHA256SUMS": "sha256:4a414246eb01394d8cb3a4c996aec3b539bd941ecc6655cb9b0f3f514bd609cb",
-            "aasm-aarch64-apple-darwin.tar.gz": "sha256:04275498b8d1fc8637f03a543c3f6a86c93e4972a925d74fb5c62346451f0dbe",
-            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:6ae5a3a3721b0a3c7bc7884931ad05d91ed15d4cd78f512a128dad239ad50fdc",
-            "installer:install-cli.sh": "sha256:02a3ef6349fb228167a1add47c8427f0348a2df9134172c272ad18275d4b2aed"
+            "SHA256SUMS": "sha256:1c28d2d4df68de306b912e790ff04325d0c255d4d86432cb588f2731a089f19a",
+            "aasm-aarch64-apple-darwin.tar.gz": "sha256:53d9ee3f3941160809ab7fb6fe06e466fc50b32905ef58c3652117d64d596411",
+            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:5b8d61007aedffbb8b7983a03b90fce08cfa18ec8e58bef7f9d61ee9e3afb104",
+            "installer:install-cli.sh": "sha256:d20d4090fb1a9e1aed5080a96dec3f80f536ea36de5d2a5811e796c44e1e8e68"
           },
-          "candidate_sha": "d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "detail": "aa-gateway installed beside aasm (where `aasm gateway start` looks)",
-          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha 81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "fidelity": "real_local_process",
           "id": "j17.installer_places_gateway_beside_aasm",
           "status": "PASS"
         },
         {
           "artifact_digests": {
-            "SHA256SUMS": "sha256:4a414246eb01394d8cb3a4c996aec3b539bd941ecc6655cb9b0f3f514bd609cb",
-            "aasm-aarch64-apple-darwin.tar.gz": "sha256:04275498b8d1fc8637f03a543c3f6a86c93e4972a925d74fb5c62346451f0dbe",
-            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:6ae5a3a3721b0a3c7bc7884931ad05d91ed15d4cd78f512a128dad239ad50fdc",
-            "installer:install-cli.sh": "sha256:02a3ef6349fb228167a1add47c8427f0348a2df9134172c272ad18275d4b2aed"
+            "SHA256SUMS": "sha256:1c28d2d4df68de306b912e790ff04325d0c255d4d86432cb588f2731a089f19a",
+            "aasm-aarch64-apple-darwin.tar.gz": "sha256:53d9ee3f3941160809ab7fb6fe06e466fc50b32905ef58c3652117d64d596411",
+            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:5b8d61007aedffbb8b7983a03b90fce08cfa18ec8e58bef7f9d61ee9e3afb104",
+            "installer:install-cli.sh": "sha256:d20d4090fb1a9e1aed5080a96dec3f80f536ea36de5d2a5811e796c44e1e8e68"
           },
-          "candidate_sha": "d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
-          "detail": "aa-gateway --version rc=0 output='aa-gateway 0.0.1-rc.8\\nbuild-sha: d4093e89b07d8ba1c38e6caa92637d2e8edb65d7\\nbuild-identity-source: checkout\\nbuild-source-path: <a local scratch directory, elided>' expected to contain '0.0.1-rc.8'",
-          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717",
+          "detail": "aa-gateway --version rc=0 output='aa-gateway 0.0.1-rc.8\\nbuild-sha: 81027a26773b3c1b1fc09b4dddcd130ea25f6717\\nbuild-identity-source: checkout\\nbuild-source-path: /Users/bryant/Bryant-Developments/AI-agent-assembly/agent-assembly-rc8-I3-8' expected to contain '0.0.1-rc.8'",
+          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha 81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "fidelity": "real_local_process",
           "id": "j17.installed_gateway_version_output",
           "status": "PASS"
         },
         {
           "artifact_digests": {
-            "SHA256SUMS": "sha256:4a414246eb01394d8cb3a4c996aec3b539bd941ecc6655cb9b0f3f514bd609cb",
-            "aasm-aarch64-apple-darwin.tar.gz": "sha256:04275498b8d1fc8637f03a543c3f6a86c93e4972a925d74fb5c62346451f0dbe",
-            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:6ae5a3a3721b0a3c7bc7884931ad05d91ed15d4cd78f512a128dad239ad50fdc",
-            "installer:install-cli.sh": "sha256:02a3ef6349fb228167a1add47c8427f0348a2df9134172c272ad18275d4b2aed",
+            "SHA256SUMS": "sha256:1c28d2d4df68de306b912e790ff04325d0c255d4d86432cb588f2731a089f19a",
+            "aasm-aarch64-apple-darwin.tar.gz": "sha256:53d9ee3f3941160809ab7fb6fe06e466fc50b32905ef58c3652117d64d596411",
+            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:5b8d61007aedffbb8b7983a03b90fce08cfa18ec8e58bef7f9d61ee9e3afb104",
+            "installer:install-cli.sh": "sha256:d20d4090fb1a9e1aed5080a96dec3f80f536ea36de5d2a5811e796c44e1e8e68",
             "policy:low-risk.yaml": "sha256:61e40c48e806e353e6810c29152b6c54efeb9127eb068d9698b3b150193e4858"
           },
-          "candidate_sha": "d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
-          "detail": "accepted TCP on 127.0.0.1:57312; control (missing policy): exited early rc=1: '\\x1b[32m INFO\\x1b[0m \\x1b[2maa_gateway::server\\x1b[0m\\x1b[2m:\\x1b[0m budget state loaded \\x1b[3mpath\\x1b[0m\\x1b[2m=\\x1b[0m<harness temp dir>/03-install/home/.aa/budget.json\\nError: \"failed to load policy: Io(Os { code: 2, kind: NotFound, message: \\\\\"No such file or directory\\\\\" })\"\\n'",
-          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717",
+          "detail": "accepted TCP on 127.0.0.1:54838; control (missing policy): exited early rc=1: '\\x1b[32m INFO\\x1b[0m \\x1b[2maa_gateway::server\\x1b[0m\\x1b[2m:\\x1b[0m budget state loaded \\x1b[3mpath\\x1b[0m\\x1b[2m=\\x1b[0m/var/folders/b7/6_9p89_119bcsnt8jqn98_7h0000gn/T/b1-harness-sovzaelx/03-install/home/.aa/budget.json\\nError: \"failed to load policy: Io(Os { code: 2, kind: NotFound, message: \\\\\"No such file or directory\\\\\" })\"\\n'",
+          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha 81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "fidelity": "real_local_process",
           "id": "j17.gateway_serves_sample_policy",
           "negative_control": "same start check with a nonexistent --policy path must FAIL (it did)",
@@ -180,15 +180,15 @@
         },
         {
           "artifact_digests": {
-            "SHA256SUMS": "sha256:4a414246eb01394d8cb3a4c996aec3b539bd941ecc6655cb9b0f3f514bd609cb",
-            "aasm-aarch64-apple-darwin.tar.gz": "sha256:04275498b8d1fc8637f03a543c3f6a86c93e4972a925d74fb5c62346451f0dbe",
-            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:6ae5a3a3721b0a3c7bc7884931ad05d91ed15d4cd78f512a128dad239ad50fdc",
-            "installer:install-cli.sh": "sha256:02a3ef6349fb228167a1add47c8427f0348a2df9134172c272ad18275d4b2aed",
+            "SHA256SUMS": "sha256:1c28d2d4df68de306b912e790ff04325d0c255d4d86432cb588f2731a089f19a",
+            "aasm-aarch64-apple-darwin.tar.gz": "sha256:53d9ee3f3941160809ab7fb6fe06e466fc50b32905ef58c3652117d64d596411",
+            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:5b8d61007aedffbb8b7983a03b90fce08cfa18ec8e58bef7f9d61ee9e3afb104",
+            "installer:install-cli.sh": "sha256:d20d4090fb1a9e1aed5080a96dec3f80f536ea36de5d2a5811e796c44e1e8e68",
             "policy:low-risk.yaml": "sha256:61e40c48e806e353e6810c29152b6c54efeb9127eb068d9698b3b150193e4858"
           },
-          "candidate_sha": "d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "detail": "listener=up `aasm gateway status` exit 0; `aasm gateway status` non-zero before start: True",
-          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha 81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "fidelity": "real_local_process",
           "id": "j17.aasm_gateway_start_status_stop",
           "negative_control": "`aasm gateway status` must be non-zero before start and zero after",
@@ -196,15 +196,15 @@
         },
         {
           "artifact_digests": {
-            "SHA256SUMS": "sha256:4a414246eb01394d8cb3a4c996aec3b539bd941ecc6655cb9b0f3f514bd609cb",
-            "aasm-aarch64-apple-darwin.tar.gz": "sha256:04275498b8d1fc8637f03a543c3f6a86c93e4972a925d74fb5c62346451f0dbe",
-            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:6ae5a3a3721b0a3c7bc7884931ad05d91ed15d4cd78f512a128dad239ad50fdc",
+            "SHA256SUMS": "sha256:1c28d2d4df68de306b912e790ff04325d0c255d4d86432cb588f2731a089f19a",
+            "aasm-aarch64-apple-darwin.tar.gz": "sha256:53d9ee3f3941160809ab7fb6fe06e466fc50b32905ef58c3652117d64d596411",
+            "aasm-api-v0.0.1-rc.8-darwin-arm64.tar.gz": "sha256:5b8d61007aedffbb8b7983a03b90fce08cfa18ec8e58bef7f9d61ee9e3afb104",
             "control-installer:install-cli.pre-aaasm-6414.sh": "sha256:70c96c54070263ccf01cbe0cffdba16f65730b597d9934ad7132c8ecc4aea1c4",
-            "installer:install-cli.sh": "sha256:02a3ef6349fb228167a1add47c8427f0348a2df9134172c272ad18275d4b2aed"
+            "installer:install-cli.sh": "sha256:d20d4090fb1a9e1aed5080a96dec3f80f536ea36de5d2a5811e796c44e1e8e68"
           },
-          "candidate_sha": "d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "detail": "control showed the AAASM-6414 defect signature",
-          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "candidate_harness.py j17 --version v0.0.1-rc.8 --candidate-sha 81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "fidelity": "real_local_process",
           "id": "j17.negative_control_old_installer_has_no_gateway",
           "negative_control": "old installer must exit 0, install aasm only (no aa-gateway, no aa-api-server); pinned sha 70c96c54070263ccf01cbe0cffdba16f65730b597d9934ad7132c8ecc4aea1c4",
@@ -285,71 +285,71 @@
           "id": "j53-artifacts-bound-to-candidate",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-artifacts-bound-to-candidate@f0d5f7593663060a452e57410200225469f9e319",
+          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-artifacts-bound-to-candidate@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_tampered_binary_fails",
           "artifact_digests": {
-            "aa-gateway": "sha256:a0a25523655c1629d0da940cf0417453c8ad75e9be3ed2d48e0f26e55b7d1619",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
             "aa-gateway/Dockerfile": "sha256:7577a0d5ad61cadba1dd528ffd50dce93e9cac4c5596b6a8456aeb315fc9b273",
             "docker.yml": "sha256:d3d5b6fda83e9ceb7d0229038dcd468a99a009247779e651a762ab2a59b11192",
             "policy-sample": "sha256:c71130f01895e08aa0e22a33df3b0b3b0cb0f238255d5fb7439a73b211ea5587"
           },
-          "candidate_sha": "f0d5f7593663060a452e57410200225469f9e319"
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717"
         },
         {
           "id": "j53-dockerfile-contract",
           "status": "PASS",
           "fidelity": "mock",
-          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-dockerfile-contract@f0d5f7593663060a452e57410200225469f9e319",
+          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-dockerfile-contract@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_dockerfile_without_entrypoint_fails",
           "artifact_digests": {
             "aa-gateway/Dockerfile": "sha256:7577a0d5ad61cadba1dd528ffd50dce93e9cac4c5596b6a8456aeb315fc9b273"
           },
-          "candidate_sha": "f0d5f7593663060a452e57410200225469f9e319"
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717"
         },
         {
           "id": "j53-publish-workflow-contract",
           "status": "PASS",
           "fidelity": "mock",
-          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-publish-workflow-contract@f0d5f7593663060a452e57410200225469f9e319",
+          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-publish-workflow-contract@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_workflow_without_sbom_fails",
           "artifact_digests": {
             "docker.yml": "sha256:d3d5b6fda83e9ceb7d0229038dcd468a99a009247779e651a762ab2a59b11192"
           },
-          "candidate_sha": "f0d5f7593663060a452e57410200225469f9e319"
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717"
         },
         {
           "id": "j53-gateway-binary-identity",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-gateway-binary-identity@f0d5f7593663060a452e57410200225469f9e319",
+          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-gateway-binary-identity@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_wrong_version_fails",
           "artifact_digests": {
-            "aa-gateway": "sha256:a0a25523655c1629d0da940cf0417453c8ad75e9be3ed2d48e0f26e55b7d1619"
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271"
           },
-          "candidate_sha": "f0d5f7593663060a452e57410200225469f9e319"
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717"
         },
         {
           "id": "j53-gateway-start-health-stop",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-gateway-start-health-stop@f0d5f7593663060a452e57410200225469f9e319",
+          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-gateway-start-health-stop@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_gateway_that_never_listens_fails",
           "artifact_digests": {
-            "aa-gateway": "sha256:a0a25523655c1629d0da940cf0417453c8ad75e9be3ed2d48e0f26e55b7d1619",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
             "policy-sample": "sha256:c71130f01895e08aa0e22a33df3b0b3b0cb0f238255d5fb7439a73b211ea5587"
           },
-          "candidate_sha": "f0d5f7593663060a452e57410200225469f9e319"
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717"
         },
         {
           "id": "j53-docs-container-operation",
           "status": "PASS",
           "fidelity": "mock",
-          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-docs-container-operation@f0d5f7593663060a452e57410200225469f9e319",
+          "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-docs-container-operation@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_docs_missing_digest_pull_fails",
           "artifact_digests": {
             "docs-tree": "sha256:730e5dd6b4b0272f84496426ade59d917f875813371316314c7a8b5094921319"
           },
-          "candidate_sha": "f0d5f7593663060a452e57410200225469f9e319"
+          "candidate_sha": "81027a26773b3c1b1fc09b4dddcd130ea25f6717"
         }
       ],
       "pending_checks": [
@@ -425,17 +425,17 @@
           "id": "j56-c-artifacts-bound-to-candidate",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-artifacts-bound-to-candidate@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-artifacts-bound-to-candidate@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_tampered_wheel_digest_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "fw_control.py": "sha256:e34d767b0a8853be401e9710534d4b4c4beb74fb11e29b36a504b9e732f0cff3",
             "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
             "golden-path.v2-read-deny.yaml": "sha256:c840f8ab2892a9ca7de5d6164e8b73a6fb9ad254419acda9426528fdaf4878c5",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8",
             "sdk_driver.py": "sha256:f4684c23de1fb4adba758518100b998ec8dcb1ccb1ccbebcf24144ad9fa13a79"
           }
         },
@@ -443,138 +443,138 @@
           "id": "j56-c-binary-identity",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-binary-identity@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-binary-identity@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_wrong_version_fails",
           "artifact_digests": {
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j56-c-install-clean-venv-native-core",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-install-clean-venv-native-core@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-install-clean-venv-native-core@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_missing_native_core_fails",
           "artifact_digests": {
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j56-c-register-authenticated",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-register-authenticated@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-register-authenticated@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_registration_failing_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j56-c-allow-read-file",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-allow-read-file@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-allow-read-file@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_read_file_blocked_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j56-c-deny-delete-file-typed-no-sideeffect",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-deny-delete-file-typed-no-sideeffect@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-deny-delete-file-typed-no-sideeffect@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_delete_allowed_leaves_side_effect_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j56-c-applied-policy-stays-enforced",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-applied-policy-stays-enforced@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-applied-policy-stays-enforced@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_applied_policy_that_reverts_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j56-c-send-email-approval-or-gap",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-send-email-approval-or-gap@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-send-email-approval-or-gap@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_send_email_executed_without_approval_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j56-c-audit-correlation",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-audit-correlation@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-audit-correlation@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_audit_without_the_deny_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j56-c-policy-flip-changes-behavior",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-policy-flip-changes-behavior@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-policy-flip-changes-behavior@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_policy_flip_ignored_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
             "golden-path.v2-read-deny.yaml": "sha256:c840f8ab2892a9ca7de5d6164e8b73a6fb9ad254419acda9426528fdaf4878c5",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j56-c-unwired-callbacks-control",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-unwired-callbacks-control@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-unwired-callbacks-control@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_unwired_control_still_blocked_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
-            "python-sdk-wheel": "sha256:eb4800761386757fd9f811f61110c39d1fce6e52e87feabbe29e8f425ee9806b"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         }
       ],
@@ -619,18 +619,18 @@
           "id": "j59-artifacts-bound-to-candidate",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-artifacts-bound-to-candidate@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-artifacts-bound-to-candidate@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_tampered_binary_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "dashboard_ops.mjs": "sha256:6e3a1786e83266508d5e2ca6aaa97c08862a9cc6299edb2f96b2b18f10314b0e",
             "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
             "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc",
             "malformed.yaml": "sha256:073de9825f9a39aff7b986844507146f45b01f762381cb052b49f78855721e9f",
-            "python-sdk-wheel": "sha256:20210011a990cf7b1460a8667b748e142f947a9c5abc3bc218c0015e45a2c3f8",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8",
             "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768",
             "tool-calls.jsonl": "sha256:e4fc11a3fbbdc57e6a6aa6efd9357bdea8d0906a56ab8e7b99f8eeba6da108ff"
           }
@@ -639,44 +639,44 @@
           "id": "j59-binary-identity",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-binary-identity@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-binary-identity@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_wrong_version_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j59-s2-start-health",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s2-start-health@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s2-start-health@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_start_failure_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j59-s3-auth-enforced",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s3-auth-enforced@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s3-auth-enforced@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_unauthenticated_api_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j59-s4-policy-load",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s4-policy-load@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s4-policy-load@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_policy_apply_failure_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77"
           }
         },
@@ -684,11 +684,11 @@
           "id": "j59-s5-engine-allow-deny-approval",
           "status": "PASS",
           "fidelity": "controlled_fake",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s5-engine-allow-deny-approval@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s5-engine-allow-deny-approval@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_engine_that_denies_everything_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
             "tool-calls.jsonl": "sha256:e4fc11a3fbbdc57e6a6aa6efd9357bdea8d0906a56ab8e7b99f8eeba6da108ff"
           }
@@ -697,33 +697,33 @@
           "id": "j59-s6-s7-cli-operations",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s6-s7-cli-operations@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s6-s7-cli-operations@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_cli_command_failure_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j59-s6-dashboard-asset-served",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s6-dashboard-asset-served@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s6-dashboard-asset-served@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_dashboard_placeholder_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j59-s8-policy-change-apply",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s8-policy-change-apply@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s8-policy-change-apply@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_policy_apply_failure_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc"
           }
         },
@@ -731,11 +731,11 @@
           "id": "j59-s9-change-flips-outcome",
           "status": "PASS",
           "fidelity": "controlled_fake",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s9-change-flips-outcome@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s9-change-flips-outcome@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_engine_that_ignores_policy_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
             "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc",
             "tool-calls.jsonl": "sha256:e4fc11a3fbbdc57e6a6aa6efd9357bdea8d0906a56ab8e7b99f8eeba6da108ff"
@@ -745,11 +745,11 @@
           "id": "j59-s10-diagnose-failures",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s10-diagnose-failures@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s10-diagnose-failures@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_rejected_apply_that_changes_state_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "malformed.yaml": "sha256:073de9825f9a39aff7b986844507146f45b01f762381cb052b49f78855721e9f"
           }
         },
@@ -757,40 +757,40 @@
           "id": "j59-s11-rollback",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s11-rollback@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s11-rollback@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_rollback_not_restoring_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j59-live-stack-up",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-live-stack-up@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-live-stack-up@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_live_agent.py::test_stack_start_failure_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
-            "python-sdk-wheel": "sha256:20210011a990cf7b1460a8667b748e142f947a9c5abc3bc218c0015e45a2c3f8"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j59-s5-live-agent-action-governed",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s5-live-agent-action-governed@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s5-live-agent-action-governed@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_live_agent.py::test_s5_delete_executing_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
-            "python-sdk-wheel": "sha256:20210011a990cf7b1460a8667b748e142f947a9c5abc3bc218c0015e45a2c3f8",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8",
             "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768"
           }
         },
@@ -798,53 +798,53 @@
           "id": "j59-s7-audit-events-of-governed-action",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s7-audit-events-of-governed-action@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s7-audit-events-of-governed-action@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_live_agent.py::test_s7_missing_deny_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j59-s3-tenancy-team-model",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s3-tenancy-team-model@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s3-tenancy-team-model@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_live_agent.py::test_s3_single_team_topology_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02"
           }
         },
         {
           "id": "j59-s3-org-scoped-audit-filter",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s3-org-scoped-audit-filter@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s3-org-scoped-audit-filter@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_live_agent.py::test_s3_org_filter_without_org_support_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
-            "python-sdk-wheel": "sha256:20210011a990cf7b1460a8667b748e142f947a9c5abc3bc218c0015e45a2c3f8"
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8"
           }
         },
         {
           "id": "j59-s6-dashboard-operations",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s6-dashboard-operations@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s6-dashboard-operations@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_live_agent.py::test_s6_ui_claims_without_server_effect_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "dashboard_ops.mjs": "sha256:6e3a1786e83266508d5e2ca6aaa97c08862a9cc6299edb2f96b2b18f10314b0e"
           }
         },
@@ -852,16 +852,16 @@
           "id": "j59-s12-core-value-no-agent-change",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s12-core-value-no-agent-change@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s12-core-value-no-agent-change@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_live_agent.py::test_s12_policy_change_ignored_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
             "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc",
-            "python-sdk-wheel": "sha256:20210011a990cf7b1460a8667b748e142f947a9c5abc3bc218c0015e45a2c3f8",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8",
             "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768"
           }
         },
@@ -869,15 +869,15 @@
           "id": "j59-s9-applied-policy-stays-enforced",
           "status": "PASS",
           "fidelity": "real_local_process",
-          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s9-applied-policy-stays-enforced@d4093e89b07d8ba1c38e6caa92637d2e8edb65d7",
+          "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s9-applied-policy-stays-enforced@81027a26773b3c1b1fc09b4dddcd130ea25f6717",
           "negative_control": "scripts/tests/test_j59_live_agent.py::test_s9_applied_policy_reverting_fails",
           "artifact_digests": {
-            "aa-api-server": "sha256:867139e02c728cd47fefe795861202924d749464c9e89bbe031c3cdf929d2c82",
-            "aa-gateway": "sha256:860f7adf5fd6f5e2e0cbe94ea33f12c0373250e439479edd1112fe83e8cb83c4",
-            "aa-runtime": "sha256:69847bba6185f7a3ca71a41050f923b65347ee971687684e2fd802439cfb0769",
-            "aasm": "sha256:e0a52dc4871172e21cb38e17e198bfb5b55fd7d5c451fc678de47a26f85e4a02",
+            "aa-api-server": "sha256:f369ef24e42cf883571ee488a7f9d6eccd324373fede37f45deb665b575853eb",
+            "aa-gateway": "sha256:c2c1607e64443e66af2a86aadd64bbb1646a2af77480a017e359789c7554d271",
+            "aa-runtime": "sha256:814f458414c925a476e1a258ad895b947761f534feb0b2229cc5836fcad20f5b",
+            "aasm": "sha256:39ac8a08dc4fb6aa898d34e934201e96c6ef2a5ad31a7d1d0168922db399bd02",
             "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
-            "python-sdk-wheel": "sha256:20210011a990cf7b1460a8667b748e142f947a9c5abc3bc218c0015e45a2c3f8",
+            "python-sdk-wheel": "sha256:ffb0abae74d50501003c2ca9d23ff62fc7ed9196dd87d5d45a78df33f82c64b8",
             "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768"
           }
         }
