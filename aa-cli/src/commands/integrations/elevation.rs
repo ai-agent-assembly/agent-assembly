@@ -1916,7 +1916,7 @@ pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Opti
 /// refusal, or when there is no backup to point at, so the caller reports the
 /// failure as it arrived.
 pub fn preserved_document_failure(message: &str, backup: &Path, others: &[(String, Option<bool>)]) -> Option<Failure> {
-    let marker = format!("({})", managed_recovery_refused_label());
+    let marker = format!("({RECOVERY_REFUSED_LABEL})");
     if !message.contains(&marker) || !backup.exists() {
         return None;
     }
@@ -1941,16 +1941,10 @@ pub fn preserved_document_failure(message: &str, backup: &Path, others: &[(Strin
     ))
 }
 
-// strip-for-publish:begin devtool
-/// The label the managed-settings installer gives a recovery refusal.
-fn managed_recovery_refused_label() -> &'static str {
-    aa_devtool_claude_code::ManagedSettingsError::RecoveryRefused {
-        path: String::new(),
-        detail: String::new(),
-    }
-    .summary()
-}
-// strip-for-publish:end devtool
+/// The label the managed-settings installer gives a recovery refusal
+/// (`ManagedSettingsError::summary`). Restated here because this file must not
+/// name the held-back devtool crate; `integrations_claude_code.rs` pins it.
+pub const RECOVERY_REFUSED_LABEL: &str = "Recovery refused";
 
 #[cfg(test)]
 mod tests {

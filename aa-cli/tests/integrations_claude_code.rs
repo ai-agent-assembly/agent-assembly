@@ -2343,3 +2343,15 @@ fn the_removal_preview_names_the_method_before_it_asks_for_confirmation() {
     assert!(h.managed_target().exists());
     assert_eq!(h.stub_calls().len(), before);
 }
+
+#[test]
+fn the_cli_recognises_the_label_the_installer_gives_a_recovery_refusal() {
+    let refusal = aa_devtool_claude_code::ManagedSettingsError::RecoveryRefused {
+        path: String::new(),
+        detail: String::new(),
+    };
+    assert_eq!(
+        refusal.summary(),
+        aa_cli::commands::integrations::elevation::RECOVERY_REFUSED_LABEL
+    );
+}

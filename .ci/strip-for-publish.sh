@@ -64,8 +64,7 @@ MARKED_FILES=(
     "${REPO_ROOT}/aa-cli/src/commands/policy/validate.rs"
     "${REPO_ROOT}/aa-cli/src/commands/lease.rs"
     # AAASM-6506: the preserved-document report names `aa_devtool_claude_code`
-    # (publish = false); it sits in `devtool` regions of these two files.
-    "${REPO_ROOT}/aa-cli/src/commands/integrations/elevation.rs"
+    # (publish = false); it sits in a `devtool` region of this file.
     "${REPO_ROOT}/aa-cli/src/commands/integrations/remove.rs"
     # AAASM-2388: gateway NATS audit consumer (async-nats + publish=false
     # aa-storage-postgres). Removed so the published gateway has no held-back deps.
