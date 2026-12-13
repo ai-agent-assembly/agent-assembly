@@ -296,6 +296,7 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
     })
 }
 
+// strip-for-publish:begin devtool
 /// The report for a removal the runtime refused because the installed
 /// managed-settings document is not one this build can vouch for (see
 /// [`elevation::preserved_document_failure`]).
@@ -313,3 +314,4 @@ fn refused_document_failure(
         &elevation::leftovers(planned),
     )
 }
+// strip-for-publish:end devtool

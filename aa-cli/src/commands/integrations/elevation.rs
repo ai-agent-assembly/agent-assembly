@@ -1941,6 +1941,7 @@ pub fn preserved_document_failure(message: &str, backup: &Path, others: &[(Strin
     ))
 }
 
+// strip-for-publish:begin devtool
 /// The label the managed-settings installer gives a recovery refusal.
 fn managed_recovery_refused_label() -> &'static str {
     aa_devtool_claude_code::ManagedSettingsError::RecoveryRefused {
@@ -1949,6 +1950,7 @@ fn managed_recovery_refused_label() -> &'static str {
     }
     .summary()
 }
+// strip-for-publish:end devtool
 
 #[cfg(test)]
 mod tests {
