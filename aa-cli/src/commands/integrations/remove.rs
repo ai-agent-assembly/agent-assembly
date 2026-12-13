@@ -279,7 +279,7 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
             .await
             .map_err(|e| match elevation::restore_refusal(&record) {
                 Some(refusal) => elevation::partial_removal_failure(&refusal, &elevation::leftovers(&planned)),
-                None => refused_document_failure(&e, &planned)
+                None => refused_document_failure(&e, &planned, &record)
                     .unwrap_or_else(|| elevation::failure_after(verb_failure(e), &record)),
             })?;
         // A runtime that reports success after the restore was refused has not
@@ -303,7 +303,13 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
 fn refused_document_failure(
     error: &aa_runtime::devint::ClientError,
     planned: &[(String, Vec<String>)],
+    record: &elevation::Record,
 ) -> Option<Failure> {
+    // An administrator step that already ran makes "no administrator command was
+    // run" false; `failure_after` reports that case.
+    if record.lock().expect("elevation record").changed {
+        return None;
+    }
     let aa_runtime::devint::ClientError::Denied(denied) = error else {
         return None;
     };

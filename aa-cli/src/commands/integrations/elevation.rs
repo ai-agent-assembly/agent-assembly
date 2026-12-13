@@ -1905,9 +1905,9 @@ pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Opti
 }
 
 /// The failure for a removal the runtime refused before any administrator step
-/// because the managed-settings file there is not one this build can vouch for:
-/// modified since the install, a symlink or oversize file, or a document another
-/// aasm version wrote whose digest merely matches the recorded one.
+/// because it could not safely act on the managed-settings file there (modified
+/// since the install, a symlink or oversize file, a document another aasm version
+/// wrote, or the recovery state could not be taken). The message says which.
 ///
 /// The library refuses first, so the elevator never sees the request and records
 /// nothing; this gives the operator the same truthful report as a refused
@@ -1923,7 +1923,7 @@ pub fn preserved_document_failure(message: &str, backup: &Path, others: &[(Strin
     let refusal = RestoreRefusal {
         why: "the removal was refused before any administrator step, so nothing was restored".to_string(),
         managed_file: ManagedFileFate::Preserved(format!(
-            "it is not a document this build can vouch for as its own, so it was left alone: {message}"
+            "the runtime refused to touch it, so it was left alone: {message}"
         )),
         backup: backup.display().to_string(),
     };
@@ -1932,8 +1932,8 @@ pub fn preserved_document_failure(message: &str, backup: &Path, others: &[(Strin
         removal_report(&refusal, others),
         format!(
             "the managed-settings file was left exactly as it was: nothing was deleted or restored, and no \
-             administrator command was run. The previous file is still at {}. Review the managed-settings file \
-             yourself; if it is one you want gone, remove it as the message above says, then re-run \
+             administrator command was run. The previous file is still at {}. Follow what the message above says \
+             (for a file you want gone, remove it as it instructs), then re-run \
              `aasm integrations remove claude-code` to finish. The integration receipt is still present, so \
              `aasm integrations status claude-code` shows what remains",
             refusal.backup
