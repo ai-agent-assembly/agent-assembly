@@ -279,7 +279,8 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
             .await
             .map_err(|e| match elevation::restore_refusal(&record) {
                 Some(refusal) => elevation::partial_removal_failure(&refusal, &elevation::leftovers(&planned)),
-                None => elevation::failure_after(verb_failure(e), &record),
+                None => refused_document_failure(&e, &planned, &record)
+                    .unwrap_or_else(|| elevation::failure_after(verb_failure(e), &record)),
             })?;
         // A runtime that reports success after the restore was refused has not
         // restored anything either.
@@ -294,3 +295,29 @@ pub fn run(args: RemoveArgs, options: SessionOptions, output: OutputFormat) -> E
         Ok(Outcome::Success)
     })
 }
+
+// strip-for-publish:begin devtool
+/// The report for a removal the runtime refused because the installed
+/// managed-settings document is not one this build can vouch for (see
+/// [`elevation::preserved_document_failure`]).
+fn refused_document_failure(
+    error: &aa_runtime::devint::ClientError,
+    planned: &[(String, Vec<String>)],
+    record: &elevation::Record,
+) -> Option<Failure> {
+    // An administrator step that already ran makes "no administrator command was
+    // run" false; `failure_after` reports that case.
+    if record.lock().expect("elevation record").changed {
+        return None;
+    }
+    let aa_runtime::devint::ClientError::Denied(denied) = error else {
+        return None;
+    };
+    let installer = aa_devtool_claude_code::ClaudeCodeIntegration::new().managed_installer()?;
+    elevation::preserved_document_failure(
+        &denied.message,
+        &installer.backup_path(),
+        &elevation::leftovers(planned),
+    )
+}
+// strip-for-publish:end devtool

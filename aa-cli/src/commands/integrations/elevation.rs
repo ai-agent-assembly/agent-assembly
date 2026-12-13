@@ -1850,12 +1850,8 @@ pub fn leftovers(planned: &[(String, Vec<String>)]) -> Vec<(String, Option<bool>
         .collect()
 }
 
-/// The failure for a removal whose restore was refused: not a success, not
-/// "nothing was changed", and not a permission problem, so it names what was
-/// removed and what was left. Exit status 1 (outcome `failed`): the exit-code
-/// contract has no code for a partly completed removal and this does not mint
-/// one.
-pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Option<bool>)]) -> Failure {
+/// What a removal that did not complete did to each of its parts, in words.
+fn removal_report(refusal: &RestoreRefusal, others: &[(String, Option<bool>)]) -> String {
     let managed = match &refusal.managed_file {
         ManagedFileFate::Removed => "REMOVED instead (it was, byte for byte, a document this build writes)".to_string(),
         ManagedFileFate::NotPresent => "NOT PRESENT (there was no installed document to remove)".to_string(),
@@ -1880,6 +1876,16 @@ pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Opti
         };
         detail.push_str(&format!("\n  - {summary}: {state}"));
     }
+    detail
+}
+
+/// The failure for a removal whose restore was refused: not a success, not
+/// "nothing was changed", and not a permission problem, so it names what was
+/// removed and what was left. Exit status 1 (outcome `failed`): the exit-code
+/// contract has no code for a partly completed removal and this does not mint
+/// one.
+pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Option<bool>)]) -> Failure {
+    let detail = removal_report(refusal, others);
     let dir = Path::new(&refusal.backup)
         .parent()
         .map_or_else(|| "its directory".to_string(), |d| d.display().to_string());
@@ -1897,6 +1903,48 @@ pub fn partial_removal_failure(refusal: &RestoreRefusal, others: &[(String, Opti
         ),
     )
 }
+
+/// The failure for a removal the runtime refused before any administrator step
+/// because it could not safely act on the managed-settings file there (modified
+/// since the install, a symlink or oversize file, a document another aasm version
+/// wrote, or the recovery state could not be taken). The message says which.
+///
+/// The library refuses first, so the elevator never sees the request and records
+/// nothing; this gives the operator the same truthful report as a refused
+/// restore: the installed document is PRESERVED, the removal did NOT complete,
+/// and the previous file is still at `backup`. `None` when `message` is not that
+/// refusal, or when there is no backup to point at, so the caller reports the
+/// failure as it arrived.
+pub fn preserved_document_failure(message: &str, backup: &Path, others: &[(String, Option<bool>)]) -> Option<Failure> {
+    let marker = format!("({RECOVERY_REFUSED_LABEL})");
+    if !message.contains(&marker) || !backup.exists() {
+        return None;
+    }
+    let refusal = RestoreRefusal {
+        why: "the removal was refused before any administrator step, so nothing was restored".to_string(),
+        managed_file: ManagedFileFate::Preserved(format!(
+            "the runtime refused to touch it, so it was left alone: {message}"
+        )),
+        backup: backup.display().to_string(),
+    };
+    Some(Failure::new(
+        Outcome::InternalError,
+        removal_report(&refusal, others),
+        format!(
+            "the managed-settings file was left exactly as it was: nothing was deleted or restored, and no \
+             administrator command was run. The previous file is still at {}. Follow what the message above says \
+             (for a file you want gone, remove it as it instructs), then re-run \
+             `aasm integrations remove claude-code` to finish. The integration receipt is still present, so \
+             `aasm integrations status claude-code` shows what remains",
+            refusal.backup
+        ),
+    ))
+}
+
+/// The label the managed-settings installer gives a recovery refusal
+/// (`ManagedSettingsError::summary`). Restated here because this file must not
+/// name the held-back devtool crate; `integrations_claude_code.rs` pins it.
+pub const RECOVERY_REFUSED_LABEL: &str = "Recovery refused";
 
 #[cfg(test)]
 mod tests {
@@ -3374,6 +3422,40 @@ esac
             );
             assert!(!failure.detail.contains("nothing was changed"), "{}", failure.detail);
         }
+    }
+
+    #[test]
+    fn a_refused_removal_is_reported_as_preserved_and_incomplete_with_the_backup_named() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backup = dir.path().join("managed-settings.backup.json");
+        std::fs::write(&backup, "{}").expect("backup");
+        let refused = "step \"endpoint-managed-settings\" could not be reversed: /Library/x (Recovery refused): \
+                       cannot recover the interrupted operation: it was left alone; remove it with `sudo rm /Library/x`";
+        let failure = preserved_document_failure(refused, &backup, &[("the hosts file".to_string(), Some(false))])
+            .expect("a recovery refusal is reported");
+        assert_eq!(failure.outcome, Outcome::InternalError);
+        for needed in [
+            "the removal did NOT complete",
+            "PRESERVED, not removed",
+            "sudo rm /Library/x",
+            &backup.display().to_string(),
+            "the hosts file: not present",
+        ] {
+            assert!(failure.detail.contains(needed), "{needed}: {}", failure.detail);
+        }
+        assert!(!failure.detail.contains("nothing was changed"), "{}", failure.detail);
+        assert!(failure.remediation.contains("no administrator command was run"));
+    }
+
+    #[test]
+    fn only_a_recovery_refusal_with_a_backup_to_point_at_gets_the_preserved_report() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("absent.json");
+        let present = dir.path().join("managed-settings.backup.json");
+        std::fs::write(&present, "{}").expect("backup");
+        let refused = "could not be reversed: /x (Recovery refused): left alone";
+        assert!(preserved_document_failure(refused, &missing, &[]).is_none());
+        assert!(preserved_document_failure("could not be reversed: /x (Failed): io", &present, &[]).is_none());
     }
 
     #[test]

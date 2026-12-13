@@ -1008,7 +1008,8 @@ impl ManagedSettingsInstaller {
         self.work_dir.join(STAGED_FILE)
     }
 
-    fn backup_path(&self) -> PathBuf {
+    /// Where the file this install replaced is kept.
+    pub fn backup_path(&self) -> PathBuf {
         self.work_dir.join(BACKUP_FILE)
     }
 
