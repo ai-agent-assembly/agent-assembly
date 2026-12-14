@@ -1497,7 +1497,9 @@ exit 1
     /// Everything under the harness directory, concatenated, for secret scans.
     fn everything_on_disk(&self) -> String {
         fn walk(dir: &std::path::Path, out: &mut String) {
-            let Ok(entries) = std::fs::read_dir(dir);
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
@@ -1518,7 +1520,9 @@ exit 1
     /// Every file under the harness directory, for a failure message.
     fn everything_listed(&self) -> String {
         fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
-            let Ok(entries) = std::fs::read_dir(dir);
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
@@ -2196,7 +2200,9 @@ fn the_cli_owns_copies_of_the_managed_documents_that_equal_the_adapters() {
 #[test]
 fn osascript_appears_only_in_the_gui_authority() {
     fn scan(dir: &std::path::Path, hits: &mut Vec<String>) {
-        let Ok(entries) = std::fs::read_dir(dir);
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
