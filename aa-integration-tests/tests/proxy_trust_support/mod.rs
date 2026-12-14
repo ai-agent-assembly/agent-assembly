@@ -22,16 +22,22 @@
 
 use std::path::{Path, PathBuf};
 
-/// The workspace `target/` directory, honoring `CARGO_TARGET_DIR`.
+mod target_dir;
+
+/// Cargo's target directory: `CARGO_TARGET_DIR`, else what cargo itself reports
+/// (honouring `build.target-dir` in cargo config), else `<workspace>/target`.
+/// Memoised: it cannot change within a test binary and `cargo metadata` is not free.
 pub fn cargo_target_dir() -> PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .expect("aa-integration-tests always has a workspace-root parent")
-                .join("target")
-        })
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        target_dir::resolve(
+            std::env::var_os("CARGO_TARGET_DIR"),
+            || target_dir::run_cargo_metadata(env!("CARGO"), manifest_dir),
+            manifest_dir,
+        )
+    })
+    .clone()
 }
 
 /// Absolute path to a **freshly built** binary from this workspace.
@@ -82,6 +88,9 @@ fn build_target(package: &str, kind: &str, name: &str, output: PathBuf) -> PathB
     // there, so `cargo run`-style resolution is not an option).
     let status = std::process::Command::new(env!("CARGO"))
         .args(["build", "--quiet", "-p", package, kind, name])
+        // Build into the directory the artefact is then looked up in, whatever
+        // redirected it.
+        .env("CARGO_TARGET_DIR", cargo_target_dir())
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()
         .unwrap_or_else(|e| panic!("failed to invoke cargo to build {name}: {e}"));
