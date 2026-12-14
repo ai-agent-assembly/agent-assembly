@@ -965,12 +965,16 @@ mod credential_broker_e2e {
 
         // `sh` holds the planted file open on fd 3, carries the value in argv and in
         // its environment, and stays alive long enough to be scanned.
+        // Own process group, so the `sleep` child dies with the shell (a bare `kill()`
+        // orphans it and nextest flags LEAK, AAASM-6508).
+        use std::os::unix::process::CommandExt;
         let mut holder = std::process::Command::new("sh")
             .args(["-c", "exec 3<\"$1\"; sleep 20", "sh"])
             .arg(&planted)
             .arg(&synth.0)
             .env_clear()
             .env("J84_CONTROL", &synth.0)
+            .process_group(0)
             .spawn()
             .expect("spawn holder");
         std::thread::sleep(Duration::from_millis(500));
@@ -981,7 +985,7 @@ mod credential_broker_e2e {
             bytes: tree_bytes(dir.path()),
         });
         let hits = leaking(&surfaces, &synth);
-        let _ = holder.kill();
+        kill_own_group(&mut holder);
         let _ = holder.wait();
         for must_flag in ["ps_eww:holder", "lsof:holder", "tree:planted"] {
             assert!(hits.contains_key(must_flag), "scanner missed {must_flag}: {hits:?}");
