@@ -34,6 +34,11 @@
 //! and the runner counted five-and-twenty vacuous passes (AAASM-5465); each
 //! scenario now records `Measured` in the shared evidence ledger instead, and
 //! `.ci/test-evidence-summary.sh` can net it like any other lane.
+//!
+//! Two scenarios exercise the macOS-only managed-settings authorization flow and
+//! are compiled only there; the Linux behaviour of the same surface is asserted
+//! by `a_managed_install_plan_and_install_are_unsupported_off_macos`. Neither
+//! platform ever returns early to pass.
 
 use std::process::Output;
 use std::sync::Arc;
@@ -565,6 +570,15 @@ fn the_command_family_drives_the_native_claude_code_integration() {
 /// declaration, so the assertion is agreement rather than a fixed verdict —
 /// which is also what keeps it honest on a Linux host that happens to have the
 /// tool installed, where the adapter genuinely answers unsupported.
+///
+/// macOS only (AAASM-6507): `status` here reads the harness's `FakeAuthority`,
+/// which answers "available" on every platform, while `plan` reads the real
+/// adapter, which answers "unsupported" off macOS. Off macOS the two surfaces
+/// therefore disagree by construction of the harness, not by a product defect,
+/// so this scenario is not compiled there rather than made to pass vacuously.
+/// The Linux behaviour is asserted by
+/// `a_managed_install_plan_and_install_are_unsupported_off_macos`.
+#[cfg(target_os = "macos")]
 #[test]
 fn status_and_plan_agree_with_the_real_adapter_about_host_enforcement() {
     measured("status_and_plan_agree_with_the_real_adapter_about_host_enforcement");
@@ -665,8 +679,49 @@ fn the_managed_install_plan_discloses_path_content_diff_backup_and_rollback() {
     );
 }
 
+/// Off macOS the endpoint-managed mechanism does not exist: the plan does not
+/// claim host enforcement, and the install is refused as `unsupported` (exit 3)
+/// with nothing written (AAASM-6507).
+///
+/// This is the Linux counterpart of the macOS-only scenarios around it, which
+/// exercise the sudo/GUI authorization flow and so only have a meaning where
+/// that flow exists. The wording is `Failure` text from
+/// `commands::integrations::elevation::preflight_with`.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_managed_install_plan_and_install_are_unsupported_off_macos() {
+    measured("a_managed_install_plan_and_install_are_unsupported_off_macos");
+    let h = Harness::start();
+    let managed_file = h.dir.path().join("ClaudeCode").join("managed-settings.json");
+
+    let plan = h.aasm(&["plan", "claude-code", "--install-managed-settings"]);
+    let planned = format!("{}{}", stdout(&plan), stderr(&plan));
+    assert!(plan.status.success(), "{planned}");
+    assert!(
+        planned.contains("planned level:   gateway_protected"),
+        "off macOS the managed plan must not promise host enforcement: {planned}"
+    );
+    assert!(!planned.contains("planned level:   host_enforced"), "{planned}");
+
+    let out = h.aasm(&["install", "claude-code", "--install-managed-settings", "--yes"]);
+    let message = format!("{}{}", stdout(&out), stderr(&out));
+    assert_eq!(out.status.code(), Some(3), "unsupported is exit 3: {message}");
+    assert!(
+        message.contains("endpoint-managed settings are a macOS mechanism; nothing was changed"),
+        "{message}"
+    );
+    assert!(message.contains("outcome: refused (exit 3 unsupported)"), "{message}");
+    assert!(!managed_file.exists(), "nothing may be written off macOS: {message}");
+}
+
 /// A non-interactive run fails immediately rather than blocking on a credential
 /// prompt nobody can answer — and reports it as Unavailable, not as a success.
+///
+/// macOS only (AAASM-6507): "Unavailable"/"Permission Required" come from the
+/// terminal-authorization preflight, which off macOS is never reached because
+/// the platform check refuses first; see
+/// `a_managed_install_plan_and_install_are_unsupported_off_macos`.
+#[cfg(target_os = "macos")]
 #[test]
 fn a_non_interactive_managed_install_fails_safely_instead_of_waiting() {
     measured("a_non_interactive_managed_install_fails_safely_instead_of_waiting");
