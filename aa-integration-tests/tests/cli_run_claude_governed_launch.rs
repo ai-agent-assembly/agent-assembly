@@ -893,12 +893,22 @@ mod real_binary_governed_launch {
         //
         // With every host MitM'd onto one mock the binary never exits on its
         // own: its side channels never get the answers they expect. The evidence
-        // is complete once traffic has been captured, so the session is closed
+        // is complete once the scanned prompt has been captured, so the session is closed
         // the way an operator closes one — `SIGTERM` to `aasm run`, which
         // forwards it to the tool.
         let started = std::time::Instant::now();
         while started.elapsed() < EVIDENCE_PATIENCE {
-            if child.try_wait()?.is_some() || upstream.request_count() > 0 {
+            // Not `request_count() > 0`: the first requests a cold `claude` makes are its
+            // own startup side channels (feature-flag evaluation, server-url directory)
+            // within half a second, long before the prompt is sent. Stopping on the first
+            // request ended the session before the prompt existed on the wire, which then
+            // read as "the prompt never crossed the scanned path" (AAASM-6504). Wait for
+            // the evidence the assertion needs: a body the scanner has rewritten.
+            let prompt_scanned = upstream
+                .bodies()
+                .iter()
+                .any(|b| String::from_utf8_lossy(b).contains(PLACEHOLDER));
+            if child.try_wait()?.is_some() || prompt_scanned {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
