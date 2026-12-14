@@ -740,9 +740,9 @@ mod real_binary_governed_launch {
              \x20 name: aaasm1112-real-governed-launch\n\
              spec:\n\
              \x20 tools:\n\
-             \x20   read_file:\n\
+             \x20   Read:\n\
              \x20     allow: true\n\
-             \x20   shell:\n\
+             \x20   Bash:\n\
              \x20     allow: false\n",
         )?;
 
@@ -763,7 +763,11 @@ mod real_binary_governed_launch {
         let proxy_url = proxy.expected_proxy_url();
 
         // ── the gateway ────────────────────────────────────────────────────
-        let gateway = GrpcGateway::start().await?;
+        // The real provider host is what the launched tool dials, so the proxy asks the
+        // gateway's policy service whether it may; with no such service the answer is an RPC
+        // error and a governed launch denies (fail-closed), which measures nothing. Allow-all
+        // here because egress policy is not this scenario's subject.
+        let gateway = GrpcGateway::start_with_policy().await?;
 
         // ── the install whose launch environment is the thing in question ──
         //
