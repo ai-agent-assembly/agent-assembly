@@ -26,26 +26,21 @@
 //! `Harness` under construction on another thread blocks until the first is
 //! dropped, instead of racing it for the same globals.
 //!
-//! # Skipping
+//! # Running without a `claude` binary
 //!
-//! Detection runs against the real `claude` binary, so on a host without one
-//! (Linux CI) every test prints `SKIP:` and returns. A skip is visible in the
-//! output rather than looking like a pass.
-//!
-//! **This suite is the extreme case** (AAASM-5465): *every* test here is gated,
-//! so on Linux CI the binary reports every test as passed having asserted
-//! nothing at all.
-//! Each skip is therefore also recorded in the shared evidence ledger, and
-//! `.ci/test-evidence-summary.sh` nets those records against the runner's pass
-//! count so a lane with zero substantive cases cannot read as a lane that
-//! measured five.
+//! Detection is pinned to a test-owned stand-in (see [`registration`]), so
+//! these scenarios run — and measure — on hosts with no `claude`, which includes
+//! hosted Linux CI (AAASM-6507). Before that, every case returned early there
+//! and the runner counted five-and-twenty vacuous passes (AAASM-5465); each
+//! scenario now records `Measured` in the shared evidence ledger instead, and
+//! `.ci/test-evidence-summary.sh` can net it like any other lane.
 
 use std::process::Output;
 use std::sync::Arc;
 
 use aa_core::integration::ReceiptStore;
 use aa_devtool_claude_code::managed_settings::testing::FakeAuthority;
-use aa_devtool_claude_code::ClaudeCodeIntegration;
+use aa_devtool_claude_code::{ClaudeCodeAdapter, ClaudeCodeIntegration};
 use aa_runtime::devint::adapters::claude_code_registration;
 use aa_runtime::devint::{DevIntServer, DevIntServerConfig, DevIntServices, EngineLifecycle, TokenStore};
 use tokio_util::sync::CancellationToken;
@@ -66,29 +61,47 @@ use tokio_util::task::TaskTracker;
 #[path = "../../aa-integration-tests/tests/evidence/mod.rs"]
 mod evidence;
 
-/// Locate the real `claude` binary, or declare the skip against `scenario`.
+/// Record that `scenario` ran against a test-owned `claude`, not a host one.
 ///
-/// `scenario` is the test's own name: the ledger keys one record per scenario,
-/// and a suite where every case declines has to be able to say *which* five.
-fn require_claude(scenario: &str) -> bool {
-    let found = std::process::Command::new("which")
-        .arg("claude")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    if !found {
-        let reason = "no `claude` binary on PATH (expected on Linux CI)";
-        println!("SKIP [{scenario}]: {reason}");
-        evidence::record(scenario, evidence::Measurement::ToolAbsent, reason);
-    }
-    found
+/// AAASM-6507: this used to be `require_claude`, which returned early when
+/// `which claude` failed. Hosted Linux CI has no `claude`, so every scenario
+/// passed having asserted nothing — a regression in the managed-restore
+/// refusal mapping was green there (nextest, ~0.004s) while failing locally.
+///
+/// The scenarios only need the integration to be *detected* — the daemon
+/// resolves a binary path and asks it for a version. Neither needs the real
+/// tool, so [`registration`] injects a detection adapter pointed at a
+/// test-owned file with a pinned version, and no scenario can decline for a
+/// missing binary any more. Recording `Measured` keeps the evidence ledger
+/// able to tell this suite apart from one that declined.
+fn measured(scenario: &str) {
+    evidence::record(
+        scenario,
+        evidence::Measurement::Measured,
+        "ran against a test-owned claude stand-in; no host claude binary needed",
+    );
 }
+
+/// The version the test-owned stand-in reports. Any value at or above
+/// `aa_devtool_claude_code::MIN_VERSION` is detected as supported.
+const STAND_IN_CLAUDE_VERSION: &str = "2.1.220";
 
 /// The native Claude Code registration, with `recording` in the GUI authority
 /// slot (AAASM-6491).
-fn registration(recording: &Arc<FakeAuthority>) -> aa_runtime::devint::RegisteredIntegration {
+///
+/// Detection is pinned to `claude_stand_in` (a file the harness owns) reporting
+/// [`STAND_IN_CLAUDE_VERSION`], so the integration is installed-and-supported on
+/// every host regardless of what is on `PATH` (AAASM-6507).
+fn registration(
+    recording: &Arc<FakeAuthority>,
+    claude_stand_in: &std::path::Path,
+) -> aa_runtime::devint::RegisteredIntegration {
+    let adapter = ClaudeCodeAdapter::with_overrides(Some(claude_stand_in.to_path_buf()), None)
+        .with_version_override(Some(STAND_IN_CLAUDE_VERSION.to_string()));
     claude_code_registration(Arc::new(
-        ClaudeCodeIntegration::new().with_managed_authority(recording.clone()),
+        ClaudeCodeIntegration::new()
+            .with_adapter(adapter)
+            .with_managed_authority(recording.clone()),
     ))
 }
 
@@ -157,9 +170,13 @@ impl Harness {
         // the write unprivileged, and keeps the smoke run off the real path.
         std::env::set_var("AASM_CLAUDE_MANAGED_ROOT", dir.path().join("ClaudeCode"));
 
+        let claude_stand_in = dir.path().join("bin").join("claude");
+        std::fs::create_dir_all(claude_stand_in.parent().expect("parent")).expect("stand-in dir");
+        std::fs::write(&claude_stand_in, "").expect("claude stand-in");
+
         let recording = FakeAuthority::granting();
         let lifecycle = Arc::new(EngineLifecycle::new(
-            vec![registration(&recording)],
+            vec![registration(&recording, &claude_stand_in)],
             ReceiptStore::at(dir.path().join("state").join("integrations")),
         ));
 
@@ -227,7 +244,10 @@ impl Harness {
         let prior = std::env::current_dir().expect("cwd");
         std::env::set_current_dir(boot_cwd).expect("chdir to the new boot directory");
         let lifecycle = Arc::new(EngineLifecycle::new(
-            vec![registration(&self.recording)],
+            vec![registration(
+                &self.recording,
+                &self.dir.path().join("bin").join("claude"),
+            )],
             ReceiptStore::at(self.dir.path().join("state").join("integrations")),
         ));
         std::env::set_current_dir(prior).expect("restore cwd");
@@ -383,9 +403,7 @@ impl Drop for Cwd {
 /// The whole user journey, through the compiled binary.
 #[test]
 fn the_command_family_drives_the_native_claude_code_integration() {
-    if !require_claude("the_command_family_drives_the_native_claude_code_integration") {
-        return;
-    }
+    measured("the_command_family_drives_the_native_claude_code_integration");
     let h = Harness::start();
 
     // The user already has configuration of their own.
@@ -549,9 +567,7 @@ fn the_command_family_drives_the_native_claude_code_integration() {
 /// tool installed, where the adapter genuinely answers unsupported.
 #[test]
 fn status_and_plan_agree_with_the_real_adapter_about_host_enforcement() {
-    if !require_claude("status_and_plan_agree_with_the_real_adapter_about_host_enforcement") {
-        return;
-    }
+    measured("status_and_plan_agree_with_the_real_adapter_about_host_enforcement");
     let h = Harness::start();
     assert!(h
         .aasm(&["install", "claude-code", "--scope", "user", "--yes"])
@@ -608,9 +624,7 @@ fn status_and_plan_agree_with_the_real_adapter_about_host_enforcement() {
 /// `--scope managed` alone is not the explicit opt-in the privileged write needs.
 #[test]
 fn a_managed_scope_install_is_refused_and_names_the_flag_that_opts_in() {
-    if !require_claude("a_managed_scope_install_is_refused_and_names_the_flag_that_opts_in") {
-        return;
-    }
+    measured("a_managed_scope_install_is_refused_and_names_the_flag_that_opts_in");
     let h = Harness::start();
     let out = h.aasm(&["plan", "claude-code", "--scope", "managed"]);
     assert!(!out.status.success());
@@ -627,9 +641,7 @@ fn a_managed_scope_install_is_refused_and_names_the_flag_that_opts_in() {
 /// still changes nothing.
 #[test]
 fn the_managed_install_plan_discloses_path_content_diff_backup_and_rollback() {
-    if !require_claude("the_managed_install_plan_discloses_path_content_diff_backup_and_rollback") {
-        return;
-    }
+    measured("the_managed_install_plan_discloses_path_content_diff_backup_and_rollback");
     let h = Harness::start();
     let out = h.aasm(&["plan", "claude-code", "--install-managed-settings"]);
     let rendered = format!("{}{}", stdout(&out), stderr(&out));
@@ -657,9 +669,7 @@ fn the_managed_install_plan_discloses_path_content_diff_backup_and_rollback() {
 /// prompt nobody can answer — and reports it as Unavailable, not as a success.
 #[test]
 fn a_non_interactive_managed_install_fails_safely_instead_of_waiting() {
-    if !require_claude("a_non_interactive_managed_install_fails_safely_instead_of_waiting") {
-        return;
-    }
+    measured("a_non_interactive_managed_install_fails_safely_instead_of_waiting");
     let h = Harness::start();
     let out = h.aasm(&["install", "claude-code", "--install-managed-settings", "--yes"]);
     let message = format!("{}{}", stdout(&out), stderr(&out));
@@ -678,9 +688,7 @@ fn a_non_interactive_managed_install_fails_safely_instead_of_waiting() {
 /// And without `--yes`, a non-interactive run does not even reach the service.
 #[test]
 fn a_managed_install_without_confirmation_changes_nothing() {
-    if !require_claude("a_managed_install_without_confirmation_changes_nothing") {
-        return;
-    }
+    measured("a_managed_install_without_confirmation_changes_nothing");
     let h = Harness::start();
     let out = h.aasm(&["install", "claude-code", "--install-managed-settings"]);
     let message = format!("{}{}", stdout(&out), stderr(&out));
@@ -710,9 +718,7 @@ fn a_managed_install_without_confirmation_changes_nothing() {
 /// own review conventions warn against).
 #[test]
 fn project_scope_install_stays_out_of_home_and_managed_scope() {
-    if !require_claude("project_scope_install_stays_out_of_home_and_managed_scope") {
-        return;
-    }
+    measured("project_scope_install_stays_out_of_home_and_managed_scope");
     let project = tempfile::tempdir().expect("project tempdir");
     let _cwd = Cwd::set(project.path());
 
@@ -833,9 +839,7 @@ fn planned_settings_path(out: &Output) -> String {
 /// project B. B is written, A is not, and the machine-wide user surface is not.
 #[test]
 fn a_project_scope_install_reaches_the_callers_project_and_not_the_services() {
-    if !require_claude("a_project_scope_install_reaches_the_callers_project_and_not_the_services") {
-        return;
-    }
+    measured("a_project_scope_install_reaches_the_callers_project_and_not_the_services");
     let a = project("service-boot-project-a");
     let b = project("caller-project-b");
 
@@ -902,9 +906,7 @@ fn a_project_scope_install_reaches_the_callers_project_and_not_the_services() {
 /// names its own project and neither names the other's or the service's.
 #[test]
 fn two_project_roots_against_one_service_do_not_cross_contaminate() {
-    if !require_claude("two_project_roots_against_one_service_do_not_cross_contaminate") {
-        return;
-    }
+    measured("two_project_roots_against_one_service_do_not_cross_contaminate");
     let a = project("service-boot-project-a");
     let b = project("caller-project-b");
     let c = project("caller-project-c");
@@ -1006,9 +1008,7 @@ fn two_project_roots_against_one_service_do_not_cross_contaminate() {
 /// deleted from a *different* repository's checked-in configuration.
 #[test]
 fn a_restarted_service_answers_the_callers_project_and_refuses_a_strangers() {
-    if !require_claude("a_restarted_service_answers_the_callers_project_and_refuses_a_strangers") {
-        return;
-    }
+    measured("a_restarted_service_answers_the_callers_project_and_refuses_a_strangers");
     let a = project("service-boot-project-a");
     let b = project("caller-project-b");
     let c = project("service-reboot-project-c");
@@ -1167,9 +1167,7 @@ fn a_restarted_service_answers_the_callers_project_and_refuses_a_strangers() {
 /// what it was before the install.
 #[test]
 fn interleaved_callers_each_get_their_own_project_and_no_stale_one() {
-    if !require_claude("interleaved_callers_each_get_their_own_project_and_no_stale_one") {
-        return;
-    }
+    measured("interleaved_callers_each_get_their_own_project_and_no_stale_one");
     let a = project("service-boot-project-a");
     let b = project("caller-project-b");
     let d = project("unrelated-project-d");
@@ -1499,9 +1497,7 @@ exit 1
     /// Everything under the harness directory, concatenated, for secret scans.
     fn everything_on_disk(&self) -> String {
         fn walk(dir: &std::path::Path, out: &mut String) {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                return;
-            };
+            let Ok(entries) = std::fs::read_dir(dir);
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
@@ -1522,9 +1518,7 @@ exit 1
     /// Every file under the harness directory, for a failure message.
     fn everything_listed(&self) -> String {
         fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                return;
-            };
+            let Ok(entries) = std::fs::read_dir(dir);
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
@@ -1562,9 +1556,7 @@ exit 1
 #[test]
 fn terminal_authorization_installs_through_one_sudo_call_and_never_the_dialog() {
     let scenario = "terminal_authorization_installs_through_one_sudo_call_and_never_the_dialog";
-    if !require_claude(scenario) {
-        return;
-    }
+    measured(scenario);
     let h = Harness::start();
     let out = h.aasm_with_stub(
         &["install", "claude-code", "--install-managed-settings", "--yes"],
@@ -1713,11 +1705,7 @@ struct RemovalRun {
 /// The backup lives in a directory the user can write, so it is the one input
 /// to a restore the CLI cannot trust: only its own two documents may reach root.
 #[cfg(debug_assertions)]
-fn remove_after_replacing(
-    scenario: &str,
-    backup_body: &str,
-    alter_installed: impl FnOnce(&Harness),
-) -> Option<RemovalRun> {
+fn remove_after_replacing(scenario: &str, backup_body: &str, alter_installed: impl FnOnce(&Harness)) -> RemovalRun {
     remove_after_replacing_answering(scenario, backup_body, alter_installed, "y")
 }
 
@@ -1728,10 +1716,8 @@ fn remove_after_replacing_answering(
     backup_body: &str,
     alter_installed: impl FnOnce(&Harness),
     answer: &str,
-) -> Option<RemovalRun> {
-    if !require_claude(scenario) {
-        return None;
-    }
+) -> RemovalRun {
+    measured(scenario);
     let h = Harness::start();
     for profile in ["recommended", "strict"] {
         let out = h.aasm_with_stub(
@@ -1767,14 +1753,14 @@ fn remove_after_replacing_answering(
     let out = h.aasm_with_stub_confirming(&["remove", "claude-code", "--yes"], Some(PASSWORD), Some(answer));
     let message = format!("{}{}", stdout(&out), stderr(&out));
     println!("--- remove ({scenario}) ---\n{message}");
-    Some(RemovalRun {
+    RemovalRun {
         h,
         out,
         message,
         calls_before,
         placed_before,
         backup,
-    })
+    }
 }
 
 /// Valid JSON that loosens Claude Code instead of locking it down.
@@ -1804,9 +1790,7 @@ fn a_refused_restore_removes_the_intact_agent_assembly_document_and_says_so() {
             USERS_OWN_POLICY,
         ),
     ] {
-        let Some(run) = remove_after_replacing(scenario, backup_body, |_| {}) else {
-            return;
-        };
+        let run = remove_after_replacing(scenario, backup_body, |_| {});
         let RemovalRun {
             h,
             message,
@@ -1857,13 +1841,11 @@ fn a_refused_restore_removes_the_intact_agent_assembly_document_and_says_so() {
 #[test]
 fn a_refused_restore_preserves_a_modified_managed_document_and_reports_it() {
     let scenario = "a_refused_restore_preserves_a_modified_managed_document_and_reports_it";
-    let Some(run) = remove_after_replacing(scenario, TAMPERED_BACKUP, |h| {
+    let run = remove_after_replacing(scenario, TAMPERED_BACKUP, |h| {
         let target = h.managed_target();
         let modified = format!("{} ", std::fs::read_to_string(&target).expect("placed"));
         std::fs::write(&target, modified).expect("modify the installed document");
-    }) else {
-        return;
-    };
+    });
     let RemovalRun {
         h,
         message,
@@ -1891,7 +1873,7 @@ fn a_refused_restore_preserves_a_modified_managed_document_and_reports_it() {
 fn a_refused_restore_preserves_an_untrustworthy_managed_target() {
     for shape in ["symlink", "oversize"] {
         let scenario = format!("a_refused_restore_preserves_an_untrustworthy_managed_target/{shape}");
-        let Some(run) = remove_after_replacing(&scenario, TAMPERED_BACKUP, |h| {
+        let run = remove_after_replacing(&scenario, TAMPERED_BACKUP, |h| {
             let target = h.managed_target();
             let placed = std::fs::read_to_string(&target).expect("placed");
             match shape {
@@ -1903,9 +1885,7 @@ fn a_refused_restore_preserves_an_untrustworthy_managed_target() {
                 }
                 _ => std::fs::write(&target, format!("{placed}{}", " ".repeat(70 * 1024))).expect("oversize"),
             }
-        }) else {
-            return;
-        };
+        });
         let RemovalRun {
             h,
             message,
@@ -1933,7 +1913,7 @@ fn a_refused_restore_preserves_an_untrustworthy_managed_target() {
 #[test]
 fn a_refused_restore_preserves_a_digest_matching_document_this_build_did_not_write() {
     let scenario = "a_refused_restore_preserves_a_digest_matching_document_this_build_did_not_write";
-    let Some(run) = remove_after_replacing(scenario, TAMPERED_BACKUP, |h| {
+    let run = remove_after_replacing(scenario, TAMPERED_BACKUP, |h| {
         let foreign = "{\"permissions\":{\"deny\":[\"WebFetch\"]},\"aasmVersionSkew\":true}";
         std::fs::write(h.managed_target(), foreign).expect("foreign document");
         let record = h
@@ -1944,9 +1924,7 @@ fn a_refused_restore_preserves_a_digest_matching_document_this_build_did_not_wri
             serde_json::from_str(&std::fs::read_to_string(&record).expect("record")).expect("record json");
         json["installed_sha256"] = serde_json::Value::String(aa_core::integration::sha256_hex(foreign));
         std::fs::write(&record, json.to_string()).expect("forge the record to match the foreign document");
-    }) else {
-        return;
-    };
+    });
     let RemovalRun {
         h,
         message,
@@ -1977,9 +1955,7 @@ fn a_refused_restore_preserves_a_digest_matching_document_this_build_did_not_wri
 #[test]
 fn answering_no_to_the_removal_instead_preserves_the_document_and_says_so() {
     let scenario = "answering_no_to_the_removal_instead_preserves_the_document_and_says_so";
-    let Some(run) = remove_after_replacing_answering(scenario, TAMPERED_BACKUP, |_| {}, "n") else {
-        return;
-    };
+    let run = remove_after_replacing_answering(scenario, TAMPERED_BACKUP, |_| {}, "n");
     let RemovalRun {
         h,
         out,
@@ -2013,9 +1989,7 @@ fn answering_no_to_the_removal_instead_preserves_the_document_and_says_so() {
 fn a_legitimate_backup_is_still_restored() {
     use aa_cli::commands::integrations::elevation as cli;
     let scenario = "a_legitimate_backup_is_still_restored";
-    let Some(run) = remove_after_replacing(scenario, cli::MANAGED_DOCUMENT_RECOMMENDED, |_| {}) else {
-        return;
-    };
+    let run = remove_after_replacing(scenario, cli::MANAGED_DOCUMENT_RECOMMENDED, |_| {});
     let RemovalRun {
         h,
         out,
@@ -2051,9 +2025,7 @@ fn a_legitimate_backup_is_still_restored() {
 #[test]
 fn a_removal_that_replaced_a_refused_restore_is_a_reported_partial_failure() {
     let scenario = "a_removal_that_replaced_a_refused_restore_is_a_reported_partial_failure";
-    let Some(run) = remove_after_replacing(scenario, TAMPERED_BACKUP, |_| {}) else {
-        return;
-    };
+    let run = remove_after_replacing(scenario, TAMPERED_BACKUP, |_| {});
     let RemovalRun { out, message, .. } = run;
     assert_eq!(
         out.status.code(),
@@ -2075,9 +2047,7 @@ fn a_removal_that_replaced_a_refused_restore_is_a_reported_partial_failure() {
 #[test]
 fn without_a_terminal_the_install_exits_promptly_and_changes_nothing() {
     let scenario = "without_a_terminal_the_install_exits_promptly_and_changes_nothing";
-    if !require_claude(scenario) {
-        return;
-    }
+    measured(scenario);
     let h = Harness::start();
     let started = std::time::Instant::now();
     let out = h.aasm_with_stub(&["install", "claude-code", "--install-managed-settings", "--yes"], None);
@@ -2102,9 +2072,7 @@ fn without_a_terminal_the_install_exits_promptly_and_changes_nothing() {
 #[test]
 fn a_refused_password_is_permission_required_and_leaves_no_remnants() {
     let scenario = "a_refused_password_is_permission_required_and_leaves_no_remnants";
-    if !require_claude(scenario) {
-        return;
-    }
+    measured(scenario);
     let h = Harness::start();
     let out = h.aasm_with_stub(
         &["install", "claude-code", "--install-managed-settings", "--yes"],
@@ -2134,9 +2102,7 @@ fn a_refused_password_is_permission_required_and_leaves_no_remnants() {
 #[test]
 fn gui_authorization_is_reached_only_when_asked_for_by_name() {
     let scenario = "gui_authorization_is_reached_only_when_asked_for_by_name";
-    if !require_claude(scenario) {
-        return;
-    }
+    measured(scenario);
     let h = Harness::start();
     let out = h.aasm_with_stub(
         &[
@@ -2167,9 +2133,7 @@ fn gui_authorization_is_reached_only_when_asked_for_by_name() {
 #[test]
 fn planning_and_the_default_flow_never_reach_the_dialog_authority() {
     let scenario = "planning_and_the_default_flow_never_reach_the_dialog_authority";
-    if !require_claude(scenario) {
-        return;
-    }
+    measured(scenario);
     let h = Harness::start();
     let plan = h.aasm(&["plan", "claude-code", "--install-managed-settings"]);
     let rendered = format!("{}{}", stdout(&plan), stderr(&plan));
@@ -2232,9 +2196,7 @@ fn the_cli_owns_copies_of_the_managed_documents_that_equal_the_adapters() {
 #[test]
 fn osascript_appears_only_in_the_gui_authority() {
     fn scan(dir: &std::path::Path, hits: &mut Vec<String>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
+        let Ok(entries) = std::fs::read_dir(dir);
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
@@ -2272,9 +2234,7 @@ fn osascript_appears_only_in_the_gui_authority() {
 #[test]
 fn remove_and_repair_without_a_terminal_exit_before_any_mutation() {
     let scenario = "remove_and_repair_without_a_terminal_exit_before_any_mutation";
-    if !require_claude(scenario) {
-        return;
-    }
+    measured(scenario);
     let h = Harness::start();
     let install = h.aasm_with_stub(
         &["install", "claude-code", "--install-managed-settings", "--yes"],
@@ -2315,9 +2275,7 @@ fn remove_and_repair_without_a_terminal_exit_before_any_mutation() {
 #[test]
 fn the_removal_preview_names_the_method_before_it_asks_for_confirmation() {
     let scenario = "the_removal_preview_names_the_method_before_it_asks_for_confirmation";
-    if !require_claude(scenario) {
-        return;
-    }
+    measured(scenario);
     let h = Harness::start();
     let install = h.aasm_with_stub(
         &["install", "claude-code", "--install-managed-settings", "--yes"],
