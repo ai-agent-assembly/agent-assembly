@@ -114,9 +114,11 @@ mod tests {
     }
 
     fn sleep_child(secs: f64) -> Child {
+        // `exec` replaces the shell, so `Child::kill` reaches the sleeper itself; without
+        // it the `sleep` is an orphaned grandchild and nextest reports LEAK (AAASM-6508).
         std::process::Command::new("sh")
             .arg("-c")
-            .arg(format!("sleep {secs}"))
+            .arg(format!("exec sleep {secs}"))
             .spawn()
             .expect("spawn sh")
     }
