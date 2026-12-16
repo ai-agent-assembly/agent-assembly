@@ -643,6 +643,52 @@ mod real_binary_governed_launch {
         masked[masked.char_indices().find(|(i, _)| *i >= start).map_or(0, |(i, _)| i)..].to_string()
     }
 
+    /// What the dedicated proxy refused, from its own audit record: one
+    /// `rule=… host=… method=…` entry per distinct refused request, with a count.
+    ///
+    /// A governed launch that reaches the provider zero times has two very
+    /// different causes — the proxy refused the tunnel, or nothing connected at
+    /// all — and the launcher's stdout alone cannot tell them apart. The
+    /// launch's dedicated proxy writes `<state>/runs/<label>-<id>/audit.jsonl`
+    /// and names the refusing rule on each refused request; only the rule, the
+    /// host and the method are read back (never a body), so the evidence is not
+    /// left to die with the temporary state directory.
+    fn refused_requests(state: &Path) -> Vec<String> {
+        let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        let Ok(runs) = std::fs::read_dir(state.join("runs")) else {
+            return Vec::new();
+        };
+        for run in runs.flatten() {
+            let Ok(text) = std::fs::read_to_string(run.path().join("audit.jsonl")) else {
+                continue;
+            };
+            for entry in text
+                .lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            {
+                if entry["decision"] != "blocked" {
+                    continue;
+                }
+                let field = |k: &str| entry[k].as_str().unwrap_or("none").to_string();
+                *counts
+                    .entry(format!(
+                        "rule={} host={} method={}",
+                        field("refusal_rule"),
+                        field("host"),
+                        field("method")
+                    ))
+                    .or_default() += 1;
+            }
+        }
+        counts.into_iter().map(|(k, n)| format!("{k} x{n}")).collect()
+    }
+
+    /// The first non-empty line of `output`, bounded, with the secret masked.
+    fn first_line(output: &str) -> String {
+        let line = output.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+        tail(&line.chars().take(200).collect::<String>())
+    }
+
     /// The real `claude`, launched by the real `aasm run`, must not deliver the
     /// synthetic secret to the provider.
     ///
@@ -694,9 +740,9 @@ mod real_binary_governed_launch {
              \x20 name: aaasm1112-real-governed-launch\n\
              spec:\n\
              \x20 tools:\n\
-             \x20   read_file:\n\
+             \x20   Read:\n\
              \x20     allow: true\n\
-             \x20   shell:\n\
+             \x20   Bash:\n\
              \x20     allow: false\n",
         )?;
 
@@ -717,7 +763,11 @@ mod real_binary_governed_launch {
         let proxy_url = proxy.expected_proxy_url();
 
         // ── the gateway ────────────────────────────────────────────────────
-        let gateway = GrpcGateway::start().await?;
+        // The real provider host is what the launched tool dials, so the proxy asks the
+        // gateway's policy service whether it may; with no such service the answer is an RPC
+        // error and a governed launch denies (fail-closed), which measures nothing. Allow-all
+        // here because egress policy is not this scenario's subject.
+        let gateway = GrpcGateway::start_with_policy().await?;
 
         // ── the install whose launch environment is the thing in question ──
         //
@@ -843,12 +893,22 @@ mod real_binary_governed_launch {
         //
         // With every host MitM'd onto one mock the binary never exits on its
         // own: its side channels never get the answers they expect. The evidence
-        // is complete once traffic has been captured, so the session is closed
+        // is complete once the scanned prompt has been captured, so the session is closed
         // the way an operator closes one — `SIGTERM` to `aasm run`, which
         // forwards it to the tool.
         let started = std::time::Instant::now();
         while started.elapsed() < EVIDENCE_PATIENCE {
-            if child.try_wait()?.is_some() || upstream.request_count() > 0 {
+            // Not `request_count() > 0`: the first requests a cold `claude` makes are its
+            // own startup side channels (feature-flag evaluation, server-url directory)
+            // within half a second, long before the prompt is sent. Stopping on the first
+            // request ended the session before the prompt existed on the wire, which then
+            // read as "the prompt never crossed the scanned path" (AAASM-6504). Wait for
+            // the evidence the assertion needs: a body the scanner has rewritten.
+            let prompt_scanned = upstream
+                .bodies()
+                .iter()
+                .any(|b| String::from_utf8_lossy(b).contains(PLACEHOLDER));
+            if child.try_wait()?.is_some() || prompt_scanned {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -886,10 +946,18 @@ mod real_binary_governed_launch {
             // returning `Ok(())` with an explanatory line would be
             // indistinguishable from a pass to everything except a human reading
             // `--no-capture` stdout.
+            let refused = refused_requests(&state);
+            let cause = if refused.is_empty() {
+                "the proxy audit recorded no refused request".to_string()
+            } else {
+                format!("the proxy refused: {}", refused.join("; "))
+            };
             let detail = format!(
-                "no upstream traffic from a governed launch (launcher_exit={:?}, elapsed={:?})",
+                "no upstream traffic from a governed launch (launcher_exit={:?}, elapsed={:?}); {cause}; \
+                 launcher stdout first line: {:?}",
                 launcher_exit.code(),
                 started.elapsed(),
+                first_line(&stdout),
             );
             conformance_support::outcome::record(SCENARIO, Measurement::NotMeasured, &detail);
             println!("NOT MEASURED aasm stdout tail: {}", tail(&stdout));
