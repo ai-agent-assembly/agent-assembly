@@ -222,4 +222,15 @@ Legitimate clients that are refused (the check fails closed):
 - A client in another network namespace or a VM, which reaches the proxy from a non-loopback address or a socket the proxy cannot see.
 - A client that closes its socket before the lookup finishes, and a process the proxy cannot read (another user, a `hidepid` `/proc`).
 
+A refused connection is answered `403` with the same body in every case, so the client learns only that it was refused. The audit record's `refusal_rule` says why. The first value means the connection was not shown to come from the launch tree; the other three mean the check could not examine the connection, and say nothing about where it came from:
+
+| `refusal_rule` | Meaning |
+|---|---|
+| `connection_origin_not_in_launch_tree` | The connection is not shown to come from the launch tree (a non-member, a non-loopback peer, or a launch root that has exited or been recycled). |
+| `connection_origin_check_capacity_exceeded` | The bound on concurrent checks (128) was reached, so the connection was refused without being examined. |
+| `connection_origin_lookup_failed` | The process table or the connection's local address could not be read, so the connection was refused without being examined. |
+| `connection_origin_check_unsupported` | The platform has no check, so every connection is refused. |
+
+All four refuse; none widens what is claimed.
+
 Linux reads `/proc/net/tcp` and `/proc/net/tcp6` and the descriptors of tree processes; macOS reads each tree process's socket descriptors through `libproc`. On any other platform a governed proxy refuses every connection. A governed proxy started with no `AA_PROXY_PARENT_PID` refuses to start. A proxy with no grant (standalone `aasm proxy start`) is unchanged: it has no tree, serves any local process, and records `not_verified`.
