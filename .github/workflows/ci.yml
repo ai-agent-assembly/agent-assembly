@@ -4170,6 +4170,201 @@ jobs:
             exit 1
           fi
 
+  isolation-backend-native-linux-arm64:
+    needs: [changes]
+    # Manual dispatch only. On aarch64 this backend's seccomp syscall filter is
+    # not built (`aa-isolation-native` gates it to x86_64), so five syscall-domain
+    # scenarios are refused by design and the lane is PARTIAL on every run; a job
+    # that is red on every PR is noise, so it never runs on PR or schedule.
+    if: github.event_name == 'workflow_dispatch'
+    # AAASM-6513 (J94, Linux aarch64) — measures the AASM-native backend on an
+    # arm64 kernel. A SEPARATE, NON-REQUIRED job: it is deliberately absent from
+    # `ci-success`'s `needs:` (like `isolation-benchmark-three-arm`) because
+    # whether the hosted arm64 image exposes Landlock is not something this
+    # repository controls, and a required check must not depend on it. The
+    # existing x86_64 jobs and their check names are untouched.
+    #
+    # Honesty over a green tick: the gates below are the x86_64 lane's, verbatim.
+    # A runner without Landlock makes every measurement scenario decline, and
+    # "Fail on any decline" then turns this job red with the decline records
+    # printed — it must never pass having measured nothing. The final step also
+    # writes an explicit MEASURED / NOT_VERIFIED verdict to the job summary from
+    # the Landlock ABI the kernel itself reported.
+    #
+    # Not mirrored here: `isolation-backend-linux` (Sandlock). It installs a
+    # digest-pinned x86_64 release tarball and metadata/isolation-backends.json
+    # records no aarch64 digest, so mirroring it would measure an unrecorded
+    # binary.
+    name: Isolation backend confinement (Linux arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      AA_CONFORMANCE_OUTCOME_DIR: ${{ github.workspace }}/.isolation-native-arm64-outcomes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Record the host this lane measured
+        # First, and unconditionally. When a scenario declines because the kernel
+        # is too old, these are the numbers that say so, and reconstructing them
+        # afterwards from a skip message is guesswork. The ABI is read the same
+        # way the backend reads it — by asking the kernel — rather than inferred
+        # from the release string, because a distribution kernel's release and
+        # its Landlock ABI are independent facts.
+        run: |
+          echo "kernel: $(uname -r)"
+          echo "lsm: $(cat /sys/kernel/security/lsm 2>/dev/null || echo '<securityfs not readable>')"
+          cat > /tmp/landlock-abi.c <<'EOF'
+          #include <linux/landlock.h>
+          #include <sys/syscall.h>
+          #include <unistd.h>
+          #include <stdio.h>
+          int main(void) {
+            long v = syscall(__NR_landlock_create_ruleset, NULL, 0,
+                             LANDLOCK_CREATE_RULESET_VERSION);
+            printf("landlock abi: %ld\n", v);
+            return 0;
+          }
+          EOF
+          { cc -o /tmp/landlock-abi /tmp/landlock-abi.c && /tmp/landlock-abi || \
+            echo "landlock abi: <could not be queried>"; } | tee /tmp/landlock-abi.out
+          echo "uname -m: $(uname -m)"
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          # AAASM-5448: shared debug cache -- see the `timescaledb-tests` job.
+          shared-key: workspace-debug-arm64
+          save-if: "false"
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@83c419a40a2e48673b2c523337e57f602dfe53c9 # cargo-nextest
+      - name: Run the confinement suite
+        # `--no-capture` so a `SKIP [...]` line is visible in the log; without it
+        # a declining scenario reads exactly like a measuring one.
+        # `--profile evidence` writes the JUnit report the summary step needs for
+        # its denominator: the ledger says which cases declined, and only the
+        # runner knows how many there were.
+        #
+        # One invocation, because the summary step reads a single JUnit report
+        # and a second `nextest run` would overwrite the first — halving the
+        # denominator it nets declines against.
+        #
+        # `-p aa-isolation-native` alone: this backend needs no gateway, no
+        # database and no `protoc`, so nothing else has to compile for the lane
+        # to measure what it is here to measure.
+        #
+        # `--no-fail-fast` because of how this lane's two later gates read the
+        # ledger. Without it the first failing scenario cancels the rest, and the
+        # "declared vs measured" diff then reports every cancelled scenario as
+        # declared-but-unmeasured — on the lane's first run that turned one real
+        # failure into sixteen lines of noise, fifteen of which were scenarios
+        # that had never been given the chance to run. The job still fails on the
+        # test failure; this only stops the diff from describing the cancellation
+        # instead of the defect.
+        run: |
+          cargo nextest run --profile evidence --no-capture --no-fail-fast -p aa-isolation-native
+      - name: Report what this lane measured
+        # `always()`: a lane that failed still has an outcome worth reading, and
+        # the ledger is most useful exactly when something went wrong.
+        #
+        # `--require-evidence`: this lane exists to take a measurement. Every
+        # scenario declining means the runner could not confine anything, which
+        # is a broken lane rather than an honest opt-out — and the one failure
+        # mode `ci-success` cannot see on its own.
+        if: always()
+        run: |
+          .ci/test-evidence-summary.sh \
+            --lane "isolation backend, AASM-native (Linux arm64)" \
+            --junit target/nextest/evidence/junit.xml \
+            --evidence-dir "${AA_CONFORMANCE_OUTCOME_DIR}" \
+            --require-evidence
+      - name: Fail on any decline, not merely on a lane that declined everything
+        # `--require-evidence` fails only when the substantive count reaches
+        # zero, and this suite contains scenarios that need no kernel (an absent
+        # launcher must refuse before launch). Those portable cases would hold
+        # the count above zero while every measurement scenario declined — a
+        # green lane over a suite that measured nothing about confinement, which
+        # is the exact reading this lane exists to prevent.
+        #
+        # On *this* runner both decline reasons are defects rather than honest
+        # opt-outs: the job builds the launcher itself, so `tool_absent` means
+        # the build is broken, and it selects the runner, so
+        # `unsupported_platform` means the image's kernel no longer meets the
+        # backend's measured ABI floor.
+        if: always()
+        run: |
+          set -euo pipefail
+          # `|| true` on every grep: zero matches is the expected, healthy answer
+          # here and grep reports it as exit 1, which `pipefail` would otherwise
+          # turn into a step failure — a check that fails precisely when it has
+          # nothing to report.
+          declined_records() {
+            grep -l '"outcome": "\(unsupported_platform\|tool_absent\|not_measured\)"' \
+              "${AA_CONFORMANCE_OUTCOME_DIR}"/*.json 2>/dev/null || true
+          }
+          declines=$(declined_records | grep -c . || true)
+          measured=$({ grep -l '"outcome": "measured"' \
+            "${AA_CONFORMANCE_OUTCOME_DIR}"/*.json 2>/dev/null || true; } | grep -c . || true)
+          echo "measured=${measured} declined=${declines}"
+          if [ "${declines}" -ne 0 ]; then
+            echo "::error title=AASM-native isolation lane (arm64) declined a measurement::${declines} scenario(s) declined on a runner that builds the launcher and selects the kernel. Records:"
+            declined_records | while IFS= read -r record; do cat "$record" >&2; done
+            exit 1
+          fi
+      - name: Assert the lane measured the scenario set it declares
+        # AAASM-5712's "declared vs measured" pattern, applied to this lane's own
+        # manifest. A raised floor would not do: the ledger writes one file per
+        # scenario NAME, so a duplicated name collapses into one record and a
+        # count is equally consistent with N distinct scenarios and with N-1 plus
+        # a duplicate. This diffs the SET of names against
+        # `.ci/isolation-native-lane-scenarios.txt` — a second artifact, so a
+        # deleted or renamed scenario reddens here until someone records the
+        # change there. The expected count is read off that file rather than
+        # typed into this step, which is how the previous number went stale.
+        if: always()
+        run: |
+          set -euo pipefail
+          measured_records=$(mktemp)
+          declared_records=$(mktemp)
+          # `|| true`: an empty ledger is a reading this step reports through the
+          # diff below, and `pipefail` would turn grep's exit 1 into an abort
+          # before it gets there.
+          { grep -l '"outcome": "measured"' \
+            "${AA_CONFORMANCE_OUTCOME_DIR}"/*.json 2>/dev/null || true; } \
+            | while IFS= read -r record; do
+                sed -n 's/^  "scenario": "\(.*\)",$/\1/p' "${record}"
+              done | LC_ALL=C sort -u > "${measured_records}"
+          grep -v -e '^#' -e '^[[:space:]]*$' .ci/isolation-native-lane-scenarios.txt \
+            | LC_ALL=C sort -u > "${declared_records}"
+          echo "declared=$(wc -l < "${declared_records}") measured=$(wc -l < "${measured_records}")"
+          if ! diff -u --label declared --label measured "${declared_records}" "${measured_records}"; then
+            echo "::error title=AASM-native isolation lane (arm64) did not measure the scenario set it declares::the scenario names carrying \"outcome\": \"measured\" differ from .ci/isolation-native-lane-scenarios.txt. In the diff above, a '-' line is declared and unmeasured (deleted, renamed, or it declined) and a '+' line is measured and undeclared (added without updating the file)."
+            exit 1
+          fi
+      - name: Verdict (MEASURED, PARTIAL or NOT_VERIFIED)
+        # AAASM-6513. Reports what this arm64 runner could establish, from the
+        # kernel's own Landlock ABI answer, the ledger and the status of the
+        # gates above, so a reader of the job summary does not have to infer it
+        # from a tick. It never turns a failed lane green: the earlier gates own
+        # the exit code, and a lane whose gates failed is reported PARTIAL here,
+        # never MEASURED.
+        if: always()
+        env:
+          LANE_STATUS: ${{ job.status }}
+        run: |
+          abi=$(sed -n 's/^landlock abi: \(-\{0,1\}[0-9]\{1,\}\)$/\1/p' /tmp/landlock-abi.out 2>/dev/null || true)
+          measured=$({ grep -l '"outcome": "measured"' \
+            "${AA_CONFORMANCE_OUTCOME_DIR}"/*.json 2>/dev/null || true; } | grep -c . || true)
+          declared=$(grep -v -e '^#' -e '^[[:space:]]*$' .ci/isolation-native-lane-scenarios.txt | grep -c . || true)
+          if [ -z "${abi}" ] || [ "${abi}" -lt 1 ]; then
+            verdict="NOT_VERIFIED: runner kernel reports no usable Landlock (abi='${abi:-unqueryable}'); no confinement was measured on aarch64"
+          elif [ "${measured}" -eq 0 ]; then
+            verdict="NOT_VERIFIED: Landlock abi ${abi} present but no scenario recorded a measurement"
+          elif [ "${LANE_STATUS}" != "success" ]; then
+            verdict="PARTIAL: Landlock abi ${abi}; ${measured} of ${declared} declared scenario(s) measured; lane status ${LANE_STATUS} (see the failing steps above)"
+          else
+            verdict="MEASURED: Landlock abi ${abi}; ${measured} of ${declared} declared scenario(s) measured, none declined"
+          fi
+          echo "${verdict}"
+          { echo "### Isolation backend confinement (Linux arm64)"; echo "${verdict}"; } >> "${GITHUB_STEP_SUMMARY}"
+
   # AAASM-2599: single aggregate gate that succeeds only when every functional
   # CI job passed or was intentionally skipped (path-routed). This is the one
   # status to make a required check in branch protection — it stays green for
