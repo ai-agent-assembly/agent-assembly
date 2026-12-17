@@ -2295,6 +2295,8 @@ journeys:
   - aa-devtool-claude-code/src/**
   - aa-runtime/src/devint/**
   - aa-cli/src/commands/integrations/**
+  - proto/devint.proto
+  - aa-core/src/integration/elevation.rs
   release_blocking: true
   lifecycle_state: manual_live
   evidence:

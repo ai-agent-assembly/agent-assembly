@@ -129,8 +129,8 @@ Existing capability (audited 2026-12-09):
 ## Review record
 
 The review that the original status line asked for was done on the merged text
-(PR #2910, merge commit `b9bdd12a7`, head `aaf19a19e`; AAASM-6499 comment of
-2026-12-11). It found one High: the record said the QA helper's maximum lease is
+(PR #2910, merge commit `b9bdd12a7`, head `aaf19a19e`; as recorded in
+AAASM-6499 comment 32400 of 2026-12-11, not re-verified in this amendment). It found one High: the record said the QA helper's maximum lease is
 900 s while the helper enforces 300 s. The fix, with the residual-risk and scope
 wording, is commit `175b41566`. The corrected text was not given a second review
 pass (textual change only). One stale `900s` string remains in the helper's
@@ -149,6 +149,8 @@ them. The set is defined conservatively, as these in-repository paths:
 - `aa-devtool-claude-code/src/**`
 - `aa-runtime/src/devint/**`
 - `aa-cli/src/commands/integrations/**`
+- `proto/devint.proto`
+- `aa-core/src/integration/elevation.rs`
 
 A Run B record is reusable at a later commit only if the git blob hash of every
 tracked file under these paths is identical to the one recorded with the
@@ -158,16 +160,18 @@ dialog: a change that does not touch the dialog still forces a new observation,
 which costs one human run and never a false reuse. It is declared in the J79
 entry of `qa/golden-journeys.yaml` (`run_b_gui_path`). It does not name files
 outside this repository (the QA helper) and does not narrow later if a smaller
-set is argued for; narrowing needs a new amendment. Known limit: the wire
-`ElevationPurpose` type is defined in `aa-devtool-contract/src/lib.rs`, outside
-this set, so a change confined to that type would not invalidate a Run B record
-by this rule alone; the set is not widened here, and a reviewer of such a change
-must require a new observation by hand.
+set is argued for; narrowing needs a new amendment. Purpose semantics are defined outside the first three paths, so the set
+includes their definition sites: `proto/devint.proto` (the wire `ElevationPurpose` enum, line
+496, from which `aa_proto::assembly::devint::v1::ElevationPurpose`, the type
+`aa-cli/src/commands/integrations/elevation.rs` uses, is generated) and
+`aa-core/src/integration/elevation.rs` (the domain enum, line 80;
+`aa-devtool-contract/src/lib.rs` only re-exports it). A change to what a purpose
+means must invalidate a Run B record.
 
 **A2. What the QA helper accepts, and what it can and cannot show.** The
 installed helper (`/usr/local/libexec/aasm-qa-helper`, sha256 prefix
-`7115528cc1be`, which is the v2 recorded in the AAASM-6499 comment of
-2026-12-09; digest read on 2026-12-17) refuses any key outside `WRITABLE_KEYS`
+`7115528cc1be`, which is the v2 whose digest AAASM-6499 comment 32151
+records; the installed file's digest was read locally on 2026-12-17) refuses any key outside `WRITABLE_KEYS`
 and accepts only: the value `true` for each of the four managed booleans
 (`allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`,
 `disableBypassPermissionsMode`, `allowManagedMcpServersOnly`); `permissionMode`
@@ -208,14 +212,18 @@ not a deliverable.
 
 ## Technical review (2026-12-17)
 
-Recommendation: keep Proposed; the founder may accept decisions 1 to 7 as the
+Recommendation: keep Proposed; the founder may accept decisions 1, 2, 4, 5 and 7 as the
 verification policy on the following evidence, with A3 and A4 stated as limits.
+Acceptance of decision 3 and decision 6 (the Run B reuse rule, through A1) should
+wait for the final-candidate Run B record: they rest on an observation that does
+not exist yet and on the A1 scope.
 
 - Supported by evidence: the product-side transactional recovery (decision 4)
   is merged and independently reviewed (PR #2908, review PASS on `7a6e977af`);
   bounded and observable waits (decision 5) landed with it (AAASM-6497); the
   helper's 300 s lease and 60 s reaper were measured (file removed 315 s after
-  install, journal cleared; AAASM-6499 comment of 2026-12-09); the four-key
+  install, journal cleared; recorded in AAASM-6499 comment 32151, not
+  re-measured here); the four-key
   helper runs executed with positive controls and are recorded as `qa_helper`
   authorization, never as native evidence.
 - Authorship: this section and A1-A4 were written by the implementing agent and
