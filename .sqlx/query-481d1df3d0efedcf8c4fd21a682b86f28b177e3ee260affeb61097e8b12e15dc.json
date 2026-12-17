@@ -6,22 +6,46 @@
       {
         "name": "approval_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pending_escalations",
+            "name": "approval_id"
+          }
+        }
       },
       {
         "name": "team_id",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pending_escalations",
+            "name": "team_id"
+          }
+        }
       },
       {
         "name": "escalation_role",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pending_escalations",
+            "name": "escalation_role"
+          }
+        }
       },
       {
         "name": "from_role",
         "ordinal": 3,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pending_escalations",
+            "name": "from_role"
+          }
+        }
       }
     ],
     "parameters": {
