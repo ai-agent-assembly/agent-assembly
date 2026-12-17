@@ -881,6 +881,12 @@ enum IntentOperation {
     Remove,
 }
 
+/// **Not authenticated.** The intent, the backup and the install record all live in
+/// the invoking user's state directory, so none of them is authenticated against
+/// a writer running as that same user (AAASM-6505): recovery re-checks the root-
+/// owned file on disk and the authorization prompt is the last gate, but a
+/// same-user process that forges all three can still drive a prompted restore.
+///
 /// Written durably *before* the first privileged mutation and deleted only after
 /// the final read-back, so a crash anywhere between leaves a record that says
 /// what was being attempted and what the host looked like before.
@@ -1893,9 +1899,12 @@ impl ManagedSettingsInstaller {
     /// ever written after the read-back that ends a successful install, so on
     /// every recovery path the record on disk already is the one the interrupted
     /// operation found; copying the intent's `prior_record` over it added
-    /// nothing a genuine crash needed and let a forged intent write an
-    /// arbitrary record — one that could make `classify_existing` call another
-    /// party's file Agent Assembly's own and so defeat the foreign-file guard.
+    /// nothing a genuine crash needed. Dropping the copy is defense in depth:
+    /// it closes only the path where *recovery itself* writes an install record
+    /// on the strength of the intent. It is not an authentication boundary —
+    /// the install record, the intent and the backup are all written by the
+    /// invoking user, so a process running as that user can still write the
+    /// install record directly (or forge all three) and recovery cannot tell.
     ///
     /// `prior_backup` is the one thing an install does rewrite, so it is
     /// restored, but only when it is one of this build's documents: a prior
