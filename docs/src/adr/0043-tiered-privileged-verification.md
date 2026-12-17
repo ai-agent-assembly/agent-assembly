@@ -189,18 +189,16 @@ recovery journal and the intent record live in user-writable state. Recovery
 treats them as hints and acts only on a target that passes the own-document,
 root-owned, not-group-or-world-writable check, and refuses when the target
 digest matches neither the recorded pre-state nor the intended state (PR #2908).
-Two weaknesses remain open and are tracked in AAASM-6505, items 1 and 2:
-restoring bookkeeping copies `prior_record` / `prior_backup` from the intent
-file back into state without authentication, so a forged record whose
-`installed_sha256` equals another file's digest can weaken the foreign-file
-conflict guard; and a forged intent plus a backup holding the recommended
-document can make `recover` replace an installed strict document (a
-strict-to-recommended downgrade, shown to the operator only as "not verified").
-Neither is a new capability for a process that can already write the record,
-but recovery performs the write. Decision 4's statement that recovery "refuses
-when the target digest matches neither" is true; it must not be read as
-authenticating the record. If the AAASM-6505 fix lands, this paragraph is
-replaced by a reference to it.
+AAASM-6505 hardens recovery against a forged `prior_record` (PR to follow in
+AAASM-6505): recovery stops copying it back into state, and the restore
+authorization prompt names a strict-to-recommended weakening. The residual
+remains and is stated here: a same-uid process that writes the intent, the
+backup and the install record can still cause a prompted downgrade, because
+nothing user-writable can authenticate those records; the operator's answer to
+the authorization prompt is the only check. Decision 4's statement that
+recovery "refuses when the target digest matches neither" is true; it must not
+be read as authenticating the record. The AAASM-6505 pull request states the
+same residual.
 
 **A4. Unmet and unbuilt items.** AAASM-6498 acceptance criterion 5 (real-binary
 evidence in the isolated guest) is unmet: tier T3 has not been built, and no
