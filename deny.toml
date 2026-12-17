@@ -32,11 +32,11 @@ ignore = [
     # (humantime 2.4.0) -- all three are UNMAINTAINED notices (not vulnerabilities, not unsound) and
     # no released version of any of them clears the notice. They are shipped paths: chrono is used by
     # aa-api, aa-cli, aa-core, aa-gateway, aa-policy and aa-storage-postgres and, transitively, by
-    # chrono-tz, cron and sqlx-core/-postgres/-sqlite 0.8.6 (which we cannot migrate); chrono-tz by
+    # chrono-tz, cron and sqlx-core/-postgres/-sqlite 0.9.1; chrono-tz by
     # aa-api, aa-gateway and aa-policy; humantime by aa-gateway and aa-policy. Owner-authorized
     # 2026-11-21 for rc.8 only; removal tracked in AAASM-6478. Declining would leave the Dependency
     # gate red, so no PR could merge.
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice; no fix available, sqlx 0.8.6 requires it; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice; no fix available, sqlx 0.9.1 still requires it; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained notice; no fix available; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
     { id = "RUSTSEC-2026-0542", reason = "humantime unmaintained notice; no fix available; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
     # RUSTSEC-2026-0620 -- curve25519-dalek 4.1.3 (x86_64): the AVX-512 backend can return wrong
