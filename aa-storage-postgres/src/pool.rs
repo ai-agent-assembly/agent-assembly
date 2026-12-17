@@ -45,9 +45,12 @@ impl PostgresPool {
         if statement_timeout_ms > 0 {
             options = options.after_connect(move |conn, _meta| {
                 Box::pin(async move {
-                    sqlx::query(&format!("SET statement_timeout = {statement_timeout_ms}"))
-                        .execute(conn)
-                        .await?;
+                    // `statement_timeout_ms` is a `u64`, so the interpolation cannot inject SQL.
+                    sqlx::query(sqlx::AssertSqlSafe(format!(
+                        "SET statement_timeout = {statement_timeout_ms}"
+                    )))
+                    .execute(conn)
+                    .await?;
                     Ok(())
                 })
             });

@@ -130,7 +130,7 @@ bytes = "1"
 # level split the sqlx-core feature unification. Members that want it off
 # (aa-storage-postgres, aa-integration-tests) set `default-features = false`
 # themselves, matching their pre-centralization manifests.
-sqlx = { version = "0.8" }
+sqlx = { version = "0.9.1" }
 redis = { version = "1.2", default-features = false }
 async-nats = "0.50"
 testcontainers-modules = "0.16"
