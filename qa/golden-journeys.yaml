@@ -2283,6 +2283,18 @@ journeys:
   # itself) but not AAASM-5276 condition C6's runtime-precedence half (each
   # managed-only key's resistance to a real user override) — that half stays
   # open on AAASM-5308, tracked separately, not this journey's own claim.
+  # AAASM-6516 (Core ADR 0043 amendment A1): the files that implement the
+  # `--admin-auth gui` path. A Run B (native dialog) observation is reusable at a
+  # later commit only if the git blob hash of every tracked file under these
+  # globs is identical to the one recorded with the observation; any change,
+  # addition or deletion under them invalidates it. Deliberately wider than the
+  # code that opens the dialog: a needless re-observation costs one human run, a
+  # false reuse costs a wrong native-authorization claim. Declaration only; no
+  # checker consumes it yet.
+  run_b_gui_path:
+  - aa-devtool-claude-code/src/**
+  - aa-runtime/src/devint/**
+  - aa-cli/src/commands/integrations/**
   release_blocking: true
   lifecycle_state: manual_live
   evidence:
@@ -2423,11 +2435,11 @@ journeys:
   gap_owner: AAASM-6273
   deferral:
     scope: rc.8 release-blocking set only
-    decision: Founder-approved release-scope deferral, not a PASS. The rc.8 candidate F (79a0f2d96) does not contain the handoff; the implementation lives on the AAASM-6273 branch and its ADR 0038 amendment is PROPOSED, not accepted.
-    state: implemented-on-branch-with-stated-limits
+    decision: Founder-approved release-scope deferral, not a PASS. The deferral does not depend on any candidate SHA and holds for every rc.8 candidate until the B3 kernel evidence gate and the section 29.1 tests exist, whatever the handoff's merge state. The handoff (AAASM-6273, PRs 2875 and 2881) is merged to main, and the Core ADR 0038 AAASM-6273 amendment was ACCEPTED in its narrower variant on 2026-11-21 (limits below stand as limits, never as passes).
+    state: implemented-with-stated-limits
     reason: 'AAASM-6273 implements a cross-process handoff for unmodified `aasm run` descendants: the tree-root supervisor holds each hop''s ParentAuthority in memory, places a descendant by the authority channel it inherited on fd 61 (declaration or no declaration, any environment; the parent-pid path is only a fallback when no channel is inherited, and an unreachable supervisor refuses). A descendant that lost the channel (Node child_process and Python subprocess close fd 61 by default) and was reparented is refused through the AA_GOVERNED_HOP marker every governed hop exports (AAASM-6273 M2); a path admission is bound to the hop the marker names (ParentHopMismatch), and re-issues only equal-or-narrower leases through the DelegationLedger; revoking the root refuses later admissions below it. Evidence is real `aasm run` processes against a real gateway, `--isolation none`, same uid (aa-cli/tests/run_process_tree.rs, including the M2 reparented-descendant tests, each refusal paired with a control; mutations each turn the intended tests red). NOT provided and not claimed: containment of an adversarial agent (a patched `aasm` can skip the lookup; a deliberate env -u AA_GOVERNED_HOP together with a closed channel and a reparent, a process started outside the tree such as via launchctl, systemd-run, cron or ssh, a different uid, and on Linux a third-party subreaper with a scrubbed marker are not contained), pid-namespaced or VM-confined descendants (not exercised), ADR 0038 section 28 registry write-protection, the section 30 B3 kernel evidence gate, and roots that carry no lease (rc.7 compatibility residual, no supervisor).'
     owner: AAASM-6273
-    prerequisites: Founder decision on the PROPOSED ADR 0038 amendment (docs/src/adr/0038-capability-leases-and-explicit-authority-contract.md, last section); the B3 kernel evidence gate and the section 29.1 tests remain unproduced
+    prerequisites: The B3 kernel evidence gate and the section 29.1 tests of Core ADR 0038 (docs/src/adr/0038-capability-leases-and-explicit-authority-contract.md) remain unproduced; the founder decision on the amendment is recorded in that file
     refusal_test: aa-cli/tests/run_process_tree.rs::a_child_that_omits_the_parent_declaration_and_scrubs_its_environment_is_still_capped
     not_deferred: J83, J27, J91
     blocking_defect_rule: Any path requiring attenuated child authority silently runs with broader authority is a blocking defect regardless of this deferral.
