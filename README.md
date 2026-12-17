@@ -462,8 +462,15 @@ The sidecar exposes:
 - Readiness probe at `http://localhost:8080/ready`
 
 To run the local stack from an installed release (no source build), start the
-HTTP API and dashboard with `aasm start`, check it with `aasm status`, and stop it
-with `aasm stop`. `aasm start` launches `aa-api-server`, which must be installed
+HTTP API and dashboard, check it, and stop it:
+
+```sh
+aasm start
+aasm status
+aasm stop
+```
+
+`aasm start` launches `aa-api-server`, which must be installed
 alongside `aasm` or on `$PATH` (the release tarball `aasm-api-<tag>-<platform>` or
 the installer's `api` component, installed by default). `aasm start` serves the HTTP
 API and dashboard on `http://localhost:7391` (loopback only), `aasm status` reports
