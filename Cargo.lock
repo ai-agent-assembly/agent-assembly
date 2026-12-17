@@ -24,6 +24,7 @@ dependencies = [
  "axum-test",
  "chrono",
  "chrono-tz",
+ "clap",
  "dashmap",
  "futures",
  "hex",

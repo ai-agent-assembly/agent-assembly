@@ -28,15 +28,46 @@
 use std::net::SocketAddr;
 
 use aa_api::LocalAuth;
+use clap::Parser;
+
+/// `aa-api-server` takes no arguments; configuration is environment-only.
+///
+/// The struct exists so `--version` can state the commit this binary was
+/// compiled from (AAASM-6514), like `aa-gateway` and `aa-proxy`. Release
+/// verification binds an installed binary to its candidate commit by that
+/// banner, and an api-server that starts a server on any invocation could not
+/// be probed without binding a port. `long_version` is read from
+/// `aa_runtime::build_identity` so it cannot disagree with the other binaries
+/// built in the same `cargo build`. Unknown arguments are now rejected (exit 2).
+#[derive(Parser)]
+#[command(
+    name = "aa-api-server",
+    version,
+    long_version = aa_runtime::build_identity::LONG_VERSION,
+    about
+)]
+struct Cli {}
 
 /// Default bind address when `AA_API_ADDR` is unset.
 const DEFAULT_ADDR: &str = "127.0.0.1:7700";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Parsed first so `--version`/`--help` exit before any env-derived state
+    // (`LocalAuth::from_env` can generate a key) is touched.
+    Cli::parse();
+
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
+
+    let identity = aa_runtime::build_identity::BuildIdentity::of_this_build();
+    tracing::info!(
+        build_sha = %identity.build_sha,
+        build_identity_source = %identity.sha_source.as_str(),
+        version = %identity.core_version,
+        "aa-api-server starting",
+    );
 
     let raw = std::env::var("AA_API_ADDR").unwrap_or_else(|_| DEFAULT_ADDR.to_string());
     let addr: SocketAddr = raw.parse().unwrap_or_else(|e| {

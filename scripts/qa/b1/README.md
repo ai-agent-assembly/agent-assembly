@@ -55,12 +55,18 @@ Candidate (fidelity `real_local_process`):
   `j04.installer_uninstall_removes_binaries`, `j04.installer_components_cli_runtime`,
   `j04.installer_profile_local_installs_runtime`, `j04.installer_profile_full`,
   `j04.installed_aasm_version_output`, `j04.installed_gateway_version_output`,
-  `j04.installed_api_server_starts` (aa-api-server has no `--version`; any run starts the
-  server, so it is started on a free loopback port with a throwaway key),
+  `j04.installed_api_server_version_output`, `j04.installed_api_server_starts` (the server is
+  started on a free loopback port with a throwaway key). The installed `aa-gateway`, `aa-proxy`
+  and `aa-api-server` must each print `build-sha: <candidate_sha>` in `--version` (AAASM-6514),
+  so a binary built at another commit fails even when its semver matches. J04 is 16 checks.
   `j04.negative_control_old_installer_fails`.
-- J17: `j17.installer_places_gateway_beside_aasm`, `j17.installed_gateway_version_output`,
+- J17: `j17.installer_places_gateway_beside_aasm`, `j17.installed_gateway_version_output` (also sha-bound),
   `j17.gateway_serves_sample_policy` (control: a missing policy path must fail),
   `j17.aasm_gateway_start_status_stop` (control: `aasm gateway status` non-zero before start),
+  `j17.aasm_start_status_stop` (AAASM-6515: the documented installed quickstart `aasm start --mode local` →
+  `aasm status` shows `Health: ok` → `aasm agent list` + `aasm topology overview` (authenticated) → `aasm stop`;
+  controls that must FAIL: status is not healthy before start or after stop, and `aasm agent list` is refused
+  with a key the server was not started with),
   `j17.negative_control_old_installer_has_no_gateway`.
 
 PENDING (publication; never executed here): `j04.published_install_sh_default`,

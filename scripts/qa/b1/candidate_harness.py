@@ -488,8 +488,9 @@ def gateway_starts(binary: Path, policy: Path, home: Path, timeout: float = 30.0
 
 
 def api_server_starts(binary: Path, home: Path, timeout: float = 30.0) -> tuple[bool, str]:
-    # aa-api-server has no --version: any invocation starts the server, so the
-    # probe starts it on a free loopback port with a throwaway key.
+    # Starts the server on a free loopback port with a throwaway key: this proves
+    # it serves. Its build identity is checked separately through --version
+    # (AAASM-6514), which exits before the server starts.
     port = free_port()
     d = home / "api"
     d.mkdir(parents=True, exist_ok=True)
@@ -539,6 +540,81 @@ def aasm_gateway_lifecycle(aasm: Path, policy: Path, home: Path, timeout: float 
     return ok, detail, pre
 
 
+def aasm_start_status_stop(aasm: Path, home: Path, timeout: float = 60.0) -> tuple[bool, str, bool]:
+    """The documented installed quickstart: `aasm start --mode local`, `aasm status`,
+    `aasm agent list` / `aasm topology overview`, `aasm stop` (README "Running with Docker
+    Compose", first-run.md step 3). Returns (ok, detail, controls_ok); `controls_ok` is False
+    when a control that must FAIL did not, so the check cannot be satisfied by a command that
+    prints success regardless of state:
+      - `aasm status` before start must not report `Health: ok`;
+      - `aasm agent list` with a different (well-formed) key must exit non-zero, proving the
+        authenticated assertion can fail;
+      - `aasm status` after `aasm stop` must not report `Health: ok`."""
+    port = free_port()
+    key = "aa_" + secrets.token_hex(16)
+    env = {"PATH": f"{aasm.parent}:/usr/bin:/bin", "HOME": str(home), "NO_COLOR": "1", "AASM_API_KEY": key}
+    log = home / "start-status-stop.log"
+
+    def sh(*args: str, key_override: str | None = None, t: float = 60.0) -> tuple[int, str]:
+        e = dict(env)
+        if key_override:
+            e["AASM_API_KEY"] = key_override
+        # Output goes to a file, never a pipe: `aasm start` detaches a server that inherits
+        # its stdout/stderr, so a captured pipe would not reach EOF.
+        with open(log, "w+b") as out:
+            try:
+                rc = subprocess.run([str(aasm), *args], env=e, stdout=out, stderr=subprocess.STDOUT, timeout=t,
+                                    stdin=subprocess.DEVNULL).returncode
+            except (OSError, subprocess.TimeoutExpired):
+                rc = 124
+            out.seek(0)
+            return rc, out.read().decode("utf-8", "replace")
+
+    def healthy(text: str) -> bool:
+        return re.search(r"Health:\s+\S*\s*ok\b", text) is not None
+
+    problems: list[str] = []
+    controls = True
+    pre_rc, pre_out = sh("status", "--api-url", f"http://127.0.0.1:{port}")
+    if pre_rc == 0 or healthy(pre_out):
+        controls = False
+        problems.append("CONTROL FAILED: `aasm status` reported health before anything was started")
+    try:
+        rc, out = sh("start", "--mode", "local", "--port", str(port), t=timeout)
+        if rc != 0:
+            return False, f"`aasm start --mode local` exit {rc}: {out.strip()[-200:]!r}", controls
+        deadline = time.monotonic() + timeout
+        st_rc, st_out = 1, ""
+        while time.monotonic() < deadline:
+            st_rc, st_out = sh("status")
+            if st_rc == 0 and healthy(st_out):
+                break
+            time.sleep(0.5)
+        if st_rc != 0 or not healthy(st_out):
+            problems.append(f"`aasm status` after start: exit {st_rc}, no `Health: ok`: {st_out.strip()[-200:]!r}")
+        for cmd in (("agent", "list"), ("topology", "overview")):
+            rc, out = sh(*cmd)
+            if rc != 0:
+                problems.append(f"`aasm {' '.join(cmd)}` exit {rc}: {out.strip()[-160:]!r}")
+        wrong_rc, _ = sh("agent", "list", key_override="aa_" + secrets.token_hex(16))
+        if wrong_rc == 0:
+            controls = False
+            problems.append("CONTROL FAILED: `aasm agent list` succeeded with a key the server was not started with")
+    finally:
+        stop_rc, stop_out = sh("stop")
+        # The PID file is written by the candidate under test, so its PID is untrusted input:
+        # signal it only if it provably executes a binary from the installed dir.
+        common.kill_owned_daemon(home / ".aasm" / "gateway.pid", aasm.parent)
+    if stop_rc != 0:
+        problems.append(f"`aasm stop` exit {stop_rc}: {stop_out.strip()[-160:]!r}")
+    post_rc, post_out = sh("status", "--api-url", f"http://127.0.0.1:{port}")
+    if post_rc == 0 or healthy(post_out):
+        controls = False
+        problems.append("CONTROL FAILED: `aasm status` still reported health after `aasm stop`")
+    detail = "; ".join(problems) or "start -> status (Health ok) -> agent list + topology overview (authenticated) -> stop"
+    return not problems, detail, controls
+
+
 # ---------------------------------------------------------------- checks
 
 def _git(*args: str) -> subprocess.CompletedProcess:
@@ -581,14 +657,19 @@ def source_matches_candidate_sha(ctx: Ctx) -> None:
                [], extra={"policy:" + Path(ctx.a.policy).name: digest(Path(ctx.a.policy))})
 
 
-def native_version_output(binary: Path, home: Path, want: str) -> tuple[bool, str]:
+def native_version_output(binary: Path, home: Path, want: str, want_sha: str | None = None) -> tuple[bool, str]:
+    """`want_sha`, when given, must appear as the banner's `build-sha:` line (a prefix
+    match, since --candidate-sha may be abbreviated). The semver alone cannot tell a
+    binary built at the candidate commit from one built at another commit."""
     try:
         e = subprocess.run([str(binary), "--version"], capture_output=True, text=True, timeout=60,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(home)}, stdin=subprocess.DEVNULL)
         out, rc = e.stdout + e.stderr, e.returncode
     except (OSError, subprocess.TimeoutExpired) as ex:
         rc, out = 1, str(ex)
-    return rc == 0 and want in out, f"{binary.name} --version rc={rc} output={out.strip()[:200]!r} expected to contain {want!r}"
+    wanted = [want] + ([f"build-sha: {want_sha}"] if want_sha else [])
+    return rc == 0 and all(w in out for w in wanted), \
+        f"{binary.name} --version rc={rc} output={out.strip()[:200]!r} expected to contain {wanted!r}"
 
 
 def negative_control(ctx: Ctx, cid: str, base: list[str]) -> None:
@@ -695,7 +776,7 @@ def j04_checks(ctx: Ctx) -> None:
         # supports, so on a native host the INSTALLED one is executed. --version
         # does not start the proxy: no CA is created and no trust store is touched.
         if plat.native and r.installed("aa-proxy"):
-            ok, d = native_version_output(r.dest / "aa-proxy", r.home, v.lstrip("v"))
+            ok, d = native_version_output(r.dest / "aa-proxy", r.home, v.lstrip("v"), ctx.a.candidate_sha)
             ctx.record("j04.installed_proxy_version_output", ok, d, base + [px])
         elif not plat.native:
             ctx.skip("j04.installed_proxy_version_output",
@@ -707,12 +788,15 @@ def j04_checks(ctx: Ctx) -> None:
         r = run_installer(ctx.sb, plat, ctx.installer, ctx.mirror, v, [])
         ok, d = native_version_output(r.dest / "aasm", r.home, v.lstrip("v"))
         ctx.record("j04.installed_aasm_version_output", ok, d, base)
-        ok, d = native_version_output(r.dest / "aa-gateway", r.home, v.lstrip("v"))
+        ok, d = native_version_output(r.dest / "aa-gateway", r.home, v.lstrip("v"), ctx.a.candidate_sha)
         ctx.record("j04.installed_gateway_version_output", ok, d, base)
+        ok, d = native_version_output(r.dest / "aa-api-server", r.home, v.lstrip("v"), ctx.a.candidate_sha)
+        ctx.record("j04.installed_api_server_version_output", ok, d, base)
         ok, d = api_server_starts(r.dest / "aa-api-server", r.home)
         ctx.record("j04.installed_api_server_starts", ok, d, base)
     else:
-        for cid in ("j04.installed_aasm_version_output", "j04.installed_gateway_version_output", "j04.installed_api_server_starts"):
+        for cid in ("j04.installed_aasm_version_output", "j04.installed_gateway_version_output",
+                    "j04.installed_api_server_version_output", "j04.installed_api_server_starts"):
             ctx.skip(cid, f"candidate platform {plat.os}/{plat.arch} is not the host {'/'.join(plat.host)}; run on a matching host")
 
     negative_control(ctx, "j04.negative_control_old_installer_fails", base)
@@ -730,7 +814,7 @@ def j17_checks(ctx: Ctx) -> None:
                "; ".join(prob) or "aa-gateway installed beside aasm (where `aasm gateway start` looks)", base)
 
     if plat.native and r.installed("aa-gateway") and r.installed("aasm"):
-        ok, d = native_version_output(r.dest / "aa-gateway", r.home, v.lstrip("v"))
+        ok, d = native_version_output(r.dest / "aa-gateway", r.home, v.lstrip("v"), ctx.a.candidate_sha)
         ctx.record("j17.installed_gateway_version_output", ok, d, base)
 
         ok, detail = gateway_starts(r.dest / "aa-gateway", ctx.policy, r.home)
@@ -744,8 +828,17 @@ def j17_checks(ctx: Ctx) -> None:
         ctx.record("j17.aasm_gateway_start_status_stop", ok and pre,
                    f"{detail}; `aasm gateway status` non-zero before start: {pre}", base,
                    negative_control="`aasm gateway status` must be non-zero before start and zero after", extra=pol)
+        if r.installed("aa-api-server"):
+            ok, detail, controls = aasm_start_status_stop(r.dest / "aasm", r.home)
+            ctx.record("j17.aasm_start_status_stop", ok and controls, detail, base,
+                       negative_control="`aasm status` must not report Health ok before start or after stop, and "
+                       "`aasm agent list` must be refused with a key the server was not started with"
+                       + (" (they were)" if controls else " (THEY WERE NOT)"))
+        else:
+            ctx.skip("j17.aasm_start_status_stop", "aa-api-server not installed beside aasm")
     else:
-        for cid in ("j17.installed_gateway_version_output", "j17.gateway_serves_sample_policy", "j17.aasm_gateway_start_status_stop"):
+        for cid in ("j17.installed_gateway_version_output", "j17.gateway_serves_sample_policy",
+                    "j17.aasm_gateway_start_status_stop", "j17.aasm_start_status_stop"):
             ctx.skip(cid, f"candidate platform {plat.os}/{plat.arch} is not the host {'/'.join(plat.host)} "
                           "(or aasm/aa-gateway not installed); run on a matching host")
 

@@ -29,6 +29,8 @@ aa-sandbox = { path = "../aa-sandbox" }
 argon2 = "0.6"
 async-trait = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
+# AAASM-6514: `--version` banner naming the build commit (aa-api-server takes no other args).
+clap = { workspace = true, features = ["derive"] }
 dashmap = { workspace = true }
 http = { workspace = true }
 hyper = { workspace = true, features = ["full"] }
