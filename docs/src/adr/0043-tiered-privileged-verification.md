@@ -1,8 +1,8 @@
 # ADR 0043: Tiered Privileged Verification and Transactional Host Mutation
 
-- Status: Proposed (founder authorized the redesign and simplified it on 2026-12-09; this record needs independent review before it is Accepted)
+- Status: Proposed (founder authorized the redesign and simplified it on 2026-12-09; an independent review of the original text is recorded under "Review record"; the 2026-12-17 amendments A1-A4 and the "Technical review (2026-12-17)" were written by the same author and have had no independent review; acceptance is the founder's and is pending)
 - Date: 2026-12-09
-- Ticket: AAASM-6499 (privileged QA automation). Related: AAASM-6493, AAASM-6497, AAASM-6498, AAASM-6500. Builds on ADR 0035 (isolation backends, for the optional guest tier); amends nothing in it.
+- Ticket: AAASM-6499 (privileged QA automation). Related: AAASM-6493, AAASM-6497, AAASM-6498, AAASM-6500. Builds on Core ADR 0035 (isolation backends, for the optional guest tier); amends nothing in it. Amended 2026-12-17 under AAASM-6516 (A1-A4 below).
 
 ## Context
 
@@ -125,3 +125,112 @@ Existing capability (audited 2026-12-09):
   (AAASM-6498) that needs its own tests, including `SIGKILL` and reboot simulation.
 - Rows that depend on the macOS path keep an honest `NOT_VERIFIED` until T3-macOS
   or T4 evidence exists.
+
+## Review record
+
+The review that the original status line asked for was done on the merged text
+(PR #2910, merge commit `b9bdd12a7`, head `aaf19a19e`; as recorded in
+AAASM-6499 comment 32400 of 2026-12-11, not re-verified in this amendment). It found one High: the record said the QA helper's maximum lease is
+900 s while the helper enforces 300 s. The fix, with the residual-risk and scope
+wording, is commit `175b41566`. The corrected text was not given a second review
+pass (textual change only). One stale `900s` string remains in the helper's
+`setup-qa-helper.sh` (line 46, outside this repository, root-installed and
+review-hash-pinned); it is fixed with the next helper change. The product-side
+journal and `aasm integrations recover` (decision 4) landed in PR #2908 (merge
+commit `8895584e5`) with an independent review PASS on head `7a6e977af`
+(AAASM-6498 comment of 2026-12-12).
+
+## Amendments (AAASM-6516, 2026-12-17)
+
+**A1. The GUI-path file set for the Run B reuse rule (decision 6).** Decision 6
+binds a Run B record to "the files that implement the GUI path" without naming
+them. The set is defined conservatively, as these in-repository paths:
+
+- `aa-devtool-claude-code/src/**`
+- `aa-runtime/src/devint/**`
+- `aa-cli/src/commands/integrations/**`
+- `proto/devint.proto`
+- `aa-core/src/integration/elevation.rs`
+
+A Run B record is reusable at a later commit only if the git blob hash of every
+tracked file under these paths is identical to the one recorded with the
+observation; a change to, addition of, or deletion of any file under them
+invalidates it. The set is deliberately wider than the code that opens the
+dialog: a change that does not touch the dialog still forces a new observation,
+which costs one human run and never a false reuse. It is declared in the J79
+entry of `qa/golden-journeys.yaml` (`run_b_gui_path`). It does not name files
+outside this repository (the QA helper) and does not narrow later if a smaller
+set is argued for; narrowing needs a new amendment. Purpose semantics are defined outside the first three paths, so the set
+includes their definition sites: `proto/devint.proto` (the wire `ElevationPurpose` enum, line
+496, from which `aa_proto::assembly::devint::v1::ElevationPurpose`, the type
+`aa-cli/src/commands/integrations/elevation.rs` uses, is generated) and
+`aa-core/src/integration/elevation.rs` (the domain enum, line 80;
+`aa-devtool-contract/src/lib.rs` only re-exports it). A change to what a purpose
+means must invalidate a Run B record.
+
+**A2. What the QA helper accepts, and what it can and cannot show.** The
+installed helper (`/usr/local/libexec/aasm-qa-helper`, sha256 prefix
+`7115528cc1be`, which is the v2 whose digest AAASM-6499 comment 32151
+records; the installed file's digest was read locally on 2026-12-17) refuses any key outside `WRITABLE_KEYS`
+and accepts only: the value `true` for each of the four managed booleans
+(`allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`,
+`disableBypassPermissionsMode`, `allowManagedMcpServersOnly`); `permissionMode`
+of `plan` or `default`; `allowedMcpServers` only as `[]`; and `permissions` only
+in the empty-list shape the product writes (`allow` and `deny` empty,
+`defaultMode` `plan` or `default`, `disableBypassPermissionsMode` `"disable"`).
+It never accepts a real allow rule. Consequently a helper run proves how Claude
+Code treats those keys at those values; it does not prove the bytes the product
+ships. Verdicts about the shipped document (its exact bytes and its install path)
+come from the real-`sudo` T4 run of the product's own install path, not from
+the helper.
+
+**A3. Recovery trusts an unauthenticated record (residual, AAASM-6505).** The
+recovery journal and the intent record live in user-writable state. Recovery
+treats them as hints and acts only on a target that passes the own-document,
+root-owned, not-group-or-world-writable check, and refuses when the target
+digest matches neither the recorded pre-state nor the intended state (PR #2908).
+AAASM-6505 hardens recovery against a forged `prior_record` (PR to follow in
+AAASM-6505): recovery stops copying it back into state, and the restore
+authorization prompt names a strict-to-recommended weakening. The residual
+remains and is stated here: a same-uid process that writes the intent, the
+backup and the install record can still cause a prompted downgrade, because
+nothing user-writable can authenticate those records; the operator's answer to
+the authorization prompt is the only check. Decision 4's statement that
+recovery "refuses when the target digest matches neither" is true; it must not
+be read as authenticating the record. The AAASM-6505 pull request states the
+same residual.
+
+**A4. Unmet and unbuilt items.** AAASM-6498 acceptance criterion 5 (real-binary
+evidence in the isolated guest) is unmet: tier T3 has not been built, and no
+guest evidence exists. `SIGKILL` and reboot simulation of recovery on a real
+host are likewise not verified (the merged tests cover forged records and the
+refuse path). Decision 3's macOS rows therefore stay `NOT_VERIFIED`, and
+"A Linux guest harness is buildable now" in Consequences records a possibility,
+not a deliverable.
+
+## Technical review (2026-12-17)
+
+Recommendation: keep Proposed; the founder may accept decisions 1, 2, 4, 5 and 7 as the
+verification policy on the following evidence, with A3 and A4 stated as limits.
+Acceptance of decision 3 and decision 6 (the Run B reuse rule, through A1) should
+wait for the final-candidate Run B record: they rest on an observation that does
+not exist yet and on the A1 scope.
+
+- Supported by evidence: the product-side transactional recovery (decision 4)
+  is merged and independently reviewed (PR #2908, review PASS on `7a6e977af`);
+  bounded and observable waits (decision 5) landed with it (AAASM-6497); the
+  helper's 300 s lease and 60 s reaper were measured (file removed 315 s after
+  install, journal cleared; recorded in AAASM-6499 comment 32151, not
+  re-measured here); the four-key
+  helper runs executed with positive controls and are recorded as `qa_helper`
+  authorization, never as native evidence.
+- Authorship: this section and A1-A4 were written by the implementing agent and
+  have not been independently reviewed.
+- Not supported by evidence yet: native GUI authorization (Run B has not been
+  observed at the final candidate; A1 defines when an observation is reusable),
+  any T3 guest run (A4), `SIGKILL`/reboot recovery on a real host (A4), and
+  integrity of the recovery record against a forging same-uid process (A3).
+- What acceptance would and would not mean: it would adopt the tier structure
+  and the rules for what may be called evidence. It would not turn any
+  `NOT_VERIFIED` row into a pass, and it records no exception to a security
+  control.
