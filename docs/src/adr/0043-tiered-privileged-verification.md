@@ -1,6 +1,6 @@
 # ADR 0043: Tiered Privileged Verification and Transactional Host Mutation
 
-- Status: Proposed (founder authorized the redesign and simplified it on 2026-12-09; an independent review is recorded under "Review record" and "Technical review (2026-12-17)" below; acceptance is the founder's and is pending)
+- Status: Proposed (founder authorized the redesign and simplified it on 2026-12-09; an independent review of the original text is recorded under "Review record"; the 2026-12-17 amendments A1-A4 and the "Technical review (2026-12-17)" were written by the same author and have had no independent review; acceptance is the founder's and is pending)
 - Date: 2026-12-09
 - Ticket: AAASM-6499 (privileged QA automation). Related: AAASM-6493, AAASM-6497, AAASM-6498, AAASM-6500. Builds on Core ADR 0035 (isolation backends, for the optional guest tier); amends nothing in it. Amended 2026-12-17 under AAASM-6516 (A1-A4 below).
 
@@ -158,20 +158,27 @@ dialog: a change that does not touch the dialog still forces a new observation,
 which costs one human run and never a false reuse. It is declared in the J79
 entry of `qa/golden-journeys.yaml` (`run_b_gui_path`). It does not name files
 outside this repository (the QA helper) and does not narrow later if a smaller
-set is argued for; narrowing needs a new amendment.
+set is argued for; narrowing needs a new amendment. Known limit: the wire
+`ElevationPurpose` type is defined in `aa-devtool-contract/src/lib.rs`, outside
+this set, so a change confined to that type would not invalidate a Run B record
+by this rule alone; the set is not widened here, and a reviewer of such a change
+must require a new observation by hand.
 
-**A2. What the QA helper accepts, and what it can and cannot show.** The helper
-accepts the value `true` and nothing else for each of the four managed booleans
+**A2. What the QA helper accepts, and what it can and cannot show.** The
+installed helper (`/usr/local/libexec/aasm-qa-helper`, sha256 prefix
+`7115528cc1be`, which is the v2 recorded in the AAASM-6499 comment of
+2026-12-09; digest read on 2026-12-17) refuses any key outside `WRITABLE_KEYS`
+and accepts only: the value `true` for each of the four managed booleans
 (`allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`,
-`disableBypassPermissionsMode`, `allowManagedMcpServersOnly`), plus
-`permissionMode` of `plan` or `default`. Any other value, key or nesting is
-refused. Consequently a helper run proves how Claude Code treats those four
-keys at those values; it does not prove the bytes the product ships. Verdicts
-about the shipped document (its exact shape, including nested `permissions` and
-any key the helper does not allow) come from the real-`sudo` T4 run of the
-product's own install path, not from the helper. A widened helper (v2, prepared
-per the AAASM-6499 comment of 2026-12-09) needs a one-time owner re-install and
-is not assumed installed here.
+`disableBypassPermissionsMode`, `allowManagedMcpServersOnly`); `permissionMode`
+of `plan` or `default`; `allowedMcpServers` only as `[]`; and `permissions` only
+in the empty-list shape the product writes (`allow` and `deny` empty,
+`defaultMode` `plan` or `default`, `disableBypassPermissionsMode` `"disable"`).
+It never accepts a real allow rule. Consequently a helper run proves how Claude
+Code treats those keys at those values; it does not prove the bytes the product
+ships. Verdicts about the shipped document (its exact bytes and its install path)
+come from the real-`sudo` T4 run of the product's own install path, not from
+the helper.
 
 **A3. Recovery trusts an unauthenticated record (residual, AAASM-6505).** The
 recovery journal and the intent record live in user-writable state. Recovery
@@ -211,6 +218,8 @@ verification policy on the following evidence, with A3 and A4 stated as limits.
   install, journal cleared; AAASM-6499 comment of 2026-12-09); the four-key
   helper runs executed with positive controls and are recorded as `qa_helper`
   authorization, never as native evidence.
+- Authorship: this section and A1-A4 were written by the implementing agent and
+  have not been independently reviewed.
 - Not supported by evidence yet: native GUI authorization (Run B has not been
   observed at the final candidate; A1 defines when an observation is reusable),
   any T3 guest run (A4), `SIGKILL`/reboot recovery on a real host (A4), and
