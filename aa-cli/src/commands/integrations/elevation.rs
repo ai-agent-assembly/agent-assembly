@@ -1331,10 +1331,15 @@ impl Elevator {
             // available without new IPC is that it is one of Agent Assembly's
             // own documents, plus showing which and asking.
             wire::ElevationPurpose::RestoreBackup => {
+                // AAASM-6505: the recovery record that asks for this restore is
+                // user-writable and unauthenticated, so the one thing nobody
+                // can forge — the root-owned file already installed — is read
+                // here and a weakening is said in so many words. `None` (the
+                // installed file cannot be established) falls back to the
+                // generic wording rather than guessing.
+                let installed = installed_managed_profile(Path::new(target), expected_owner);
                 if confirm_on_tty(
-                    &format!(
-                        "Agent Assembly needs to put its {profile} managed-settings document (sha256:{digest}) over {target}, replacing the file there now. It is a document this build writes; that it is what was there before is not verified. Continue?"
-                    ),
+                    &restore_backup_question(staged_profile, installed, profile, &digest, target),
                     self.deadline,
                 ) {
                     None
@@ -1699,6 +1704,39 @@ pub fn read_answer_with_deadline(fd: libc::c_int, deadline: Option<Instant>) -> 
 
 /// Ask a yes/no question on the controlling terminal, with a deadline. ^C is not
 /// ignored here, so it cancels the question.
+/// The question asked before a restore places a previous managed-settings
+/// document. When the installed profile is stricter than the one about to be
+/// placed, it names the weakening: recovery's record is not authenticated, so
+/// the operator is the only check on a downgrade.
+fn restore_backup_question(
+    staged: super::ProfileArg,
+    installed: Option<super::ProfileArg>,
+    staged_name: &str,
+    digest: &str,
+    target: &str,
+) -> String {
+    if let Some(installed) = installed.filter(|i| is_weaker_profile(staged, *i)) {
+        return format!(
+            "WARNING: this would replace the installed {} managed-settings profile at {target} with the weaker \
+             {staged_name} one (sha256:{digest}). It is a document this build writes, but nothing authenticates the \
+             record that asks for this, and that it is what was there before is not verified. If you did not \
+             interrupt an install that was changing the profile, answer no. Continue?",
+            installed.as_wire()
+        );
+    }
+    format!(
+        "Agent Assembly needs to put its {staged_name} managed-settings document (sha256:{digest}) over {target}, replacing the file there now. It is a document this build writes; that it is what was there before is not verified. Continue?"
+    )
+}
+
+/// Whether placing `staged` over `installed` loses protection.
+fn is_weaker_profile(staged: super::ProfileArg, installed: super::ProfileArg) -> bool {
+    matches!(
+        (staged, installed),
+        (super::ProfileArg::Recommended, super::ProfileArg::Strict)
+    )
+}
+
 fn confirm_on_tty(question: &str, deadline: Option<Instant>) -> bool {
     matches!(ask_on_tty(question, deadline), TtyAnswer::Yes)
 }
@@ -1957,6 +1995,32 @@ mod tests {
     }
 
     const TMP: &str = "/Library/Application Support/ClaudeCode/.managed-settings.json.aasm-new";
+
+    /// AAASM-6505 item 2: a restore that weakens the installed profile is said
+    /// to be one; every other restore keeps the plain wording.
+    #[test]
+    fn restore_backup_question_names_a_downgrade_and_only_a_downgrade() {
+        use super::super::ProfileArg::{Recommended, Strict};
+        let weaker = restore_backup_question(Recommended, Some(Strict), "recommended", "abc", "/t");
+        assert!(weaker.starts_with("WARNING"), "{weaker}");
+        assert!(
+            weaker.contains("installed strict") && weaker.contains("weaker recommended"),
+            "{weaker}"
+        );
+
+        for (staged, installed, name) in [
+            (Recommended, Some(Recommended), "recommended"),
+            (Strict, Some(Strict), "strict"),
+            (Strict, Some(Recommended), "strict"),
+            (Recommended, None, "recommended"),
+        ] {
+            let plain = restore_backup_question(staged, installed, name, "abc", "/t");
+            assert!(
+                !plain.contains("WARNING") && plain.contains("replacing the file there now"),
+                "{plain}"
+            );
+        }
+    }
 
     #[test]
     fn the_install_argv_moves_a_root_owned_temporary_never_a_user_path() {
