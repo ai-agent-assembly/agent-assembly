@@ -63,6 +63,12 @@ updates:
       # re-enable the bump automatically. See PR #1026.
       - dependency-name: "time"
         versions: ["0.3.48"]
+      # AAASM-6513: filetime 0.2.30 uses `fs_set_times`, still unstable on the
+      # pinned nightly (nightly-2026-07-30), so the workspace stops compiling
+      # with error[E0658]. Remove this entry once the nightly pin is
+      # >= 2026-08-21 or the toolchain is stable 1.99, where it is stable.
+      - dependency-name: "filetime"
+        versions: ["0.2.30"]
 
   # ── cargo-fuzz target (separate resolution root) ──────────────────────────
   # aa-sandbox/fuzz declares its own [workspace] and is listed under the root
