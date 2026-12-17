@@ -4336,22 +4336,29 @@ jobs:
             echo "::error title=AASM-native isolation lane (arm64) did not measure the scenario set it declares::the scenario names carrying \"outcome\": \"measured\" differ from .ci/isolation-native-lane-scenarios.txt. In the diff above, a '-' line is declared and unmeasured (deleted, renamed, or it declined) and a '+' line is measured and undeclared (added without updating the file)."
             exit 1
           fi
-      - name: Verdict (MEASURED or NOT_VERIFIED)
+      - name: Verdict (MEASURED, PARTIAL or NOT_VERIFIED)
         # AAASM-6513. Reports what this arm64 runner could establish, from the
-        # kernel's own Landlock ABI answer and the ledger, so a reader of the
-        # job summary does not have to infer it from a green or red tick. It
-        # never turns a failed lane green: the earlier gates own the exit code.
+        # kernel's own Landlock ABI answer, the ledger and the status of the
+        # gates above, so a reader of the job summary does not have to infer it
+        # from a tick. It never turns a failed lane green: the earlier gates own
+        # the exit code, and a lane whose gates failed is reported PARTIAL here,
+        # never MEASURED.
         if: always()
+        env:
+          LANE_STATUS: ${{ job.status }}
         run: |
           abi=$(sed -n 's/^landlock abi: \(-\{0,1\}[0-9]\{1,\}\)$/\1/p' /tmp/landlock-abi.out 2>/dev/null || true)
           measured=$({ grep -l '"outcome": "measured"' \
             "${AA_CONFORMANCE_OUTCOME_DIR}"/*.json 2>/dev/null || true; } | grep -c . || true)
+          declared=$(grep -v -e '^#' -e '^[[:space:]]*$' .ci/isolation-native-lane-scenarios.txt | grep -c . || true)
           if [ -z "${abi}" ] || [ "${abi}" -lt 1 ]; then
             verdict="NOT_VERIFIED: runner kernel reports no usable Landlock (abi='${abi:-unqueryable}'); no confinement was measured on aarch64"
           elif [ "${measured}" -eq 0 ]; then
             verdict="NOT_VERIFIED: Landlock abi ${abi} present but no scenario recorded a measurement"
+          elif [ "${LANE_STATUS}" != "success" ]; then
+            verdict="PARTIAL: Landlock abi ${abi}; ${measured} of ${declared} declared scenario(s) measured; lane status ${LANE_STATUS} (see the failing steps above)"
           else
-            verdict="MEASURED: Landlock abi ${abi}, ${measured} scenario(s) recorded as measured (declines, if any, fail the earlier gate)"
+            verdict="MEASURED: Landlock abi ${abi}; ${measured} of ${declared} declared scenario(s) measured, none declined"
           fi
           echo "${verdict}"
           { echo "### Isolation backend confinement (Linux arm64)"; echo "${verdict}"; } >> "${GITHUB_STEP_SUMMARY}"
