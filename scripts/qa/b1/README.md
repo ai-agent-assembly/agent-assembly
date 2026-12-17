@@ -63,6 +63,10 @@ Candidate (fidelity `real_local_process`):
 - J17: `j17.installer_places_gateway_beside_aasm`, `j17.installed_gateway_version_output` (also sha-bound),
   `j17.gateway_serves_sample_policy` (control: a missing policy path must fail),
   `j17.aasm_gateway_start_status_stop` (control: `aasm gateway status` non-zero before start),
+  `j17.aasm_start_status_stop` (AAASM-6515: the documented installed quickstart `aasm start --mode local` →
+  `aasm status` shows `Health: ok` → `aasm agent list` + `aasm topology overview` (authenticated) → `aasm stop`;
+  controls that must FAIL: status is not healthy before start or after stop, and `aasm agent list` is refused
+  with a key the server was not started with),
   `j17.negative_control_old_installer_has_no_gateway`.
 
 PENDING (publication; never executed here): `j04.published_install_sh_default`,

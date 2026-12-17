@@ -85,18 +85,62 @@ def fake_proxy(version: str = VER.lstrip("v"), sha: str | None = None) -> str:
     return f"#!/bin/sh\ncat <<'EOF'\n{banner('aa-proxy', version, sha)}EOF\n"
 
 
-def fake_aasm(version: str = VER.lstrip("v")) -> str:
+def fake_aasm(version: str = VER.lstrip("v"), flaws: tuple[str, ...] = ()) -> str:
+    """flaws: status_always_ok | any_key | stop_noop | start_fails (break the documented start/status/stop path)."""
     return f"""#!{PY}
 import os, subprocess, sys
 a = sys.argv[1:]
 if a == ["--version"]:
     print("aasm {version}"); sys.exit(0)
-dd = os.environ["AA_DATA_DIR"]; pidf = os.path.join(dd, "gateway.pid")
+dd = os.environ.get("AA_DATA_DIR", "/nonexistent"); pidf = os.path.join(dd, "gateway.pid")
 def alive():
     try:
         os.kill(int(open(pidf).read().split()[0]), 0); return True
     except Exception:
         return False
+FLAWS = {flaws!r}
+home_dir = os.path.join(os.environ["HOME"], ".aasm"); spid = os.path.join(home_dir, "gateway.pid")
+skey = os.path.join(home_dir, "key"); sport = os.path.join(home_dir, "port")
+def sup():
+    try:
+        os.kill(int(open(spid).read().split()[0]), 0); return True
+    except Exception:
+        return False
+if a[:1] == ["start"]:
+    if "start_fails" in FLAWS:
+        sys.exit(1)
+    port = a[a.index("--port") + 1]
+    api = os.path.join(os.path.dirname(os.path.realpath(__file__)), "aa-api-server")
+    p = subprocess.Popen([api], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, env=dict(os.environ, AA_API_ADDR="127.0.0.1:" + port))
+    os.makedirs(home_dir, exist_ok=True)
+    open(spid, "w").write(f"{{p.pid}}\\n"); open(skey, "w").write(os.environ["AASM_API_KEY"]); open(sport, "w").write(port)
+    sys.exit(0)
+if a[:1] == ["status"]:
+    if "status_always_ok" in FLAWS:
+        print("  Health:    \u2713 ok"); sys.exit(0)
+    up = False
+    if sup():
+        import socket
+        try:
+            socket.create_connection(("127.0.0.1", int(open(sport).read())), timeout=0.5).close(); up = True
+        except OSError:
+            pass
+    print("  Health:    \u2713 ok" if up else "  Health:    \u2717 unreachable"); sys.exit(0 if up else 1)
+if a[:2] in (["agent", "list"], ["topology", "overview"]):
+    if not sup():
+        sys.exit(1)
+    if "any_key" not in FLAWS and os.environ["AASM_API_KEY"] != open(skey).read():
+        sys.stderr.write("error: unauthorized\\n"); sys.exit(1)
+    print("No agents found."); sys.exit(0)
+if a[:1] == ["stop"]:
+    if "stop_noop" in FLAWS:
+        sys.exit(0)
+    if sup():
+        os.kill(int(open(spid).read().split()[0]), 15)
+    if os.path.exists(spid):
+        os.remove(spid)
+    sys.exit(0)
 if a[:2] == ["gateway", "start"]:
     pol = a[a.index("--policy") + 1]; listen = a[a.index("--listen") + 1]
     gw = os.path.join(os.path.dirname(os.path.realpath(__file__)), "aa-gateway")
@@ -211,7 +255,8 @@ J04_IDS = {
 J17_IDS = {
     "j17.source_matches_candidate_sha",
     "j17.installer_places_gateway_beside_aasm", "j17.installed_gateway_version_output", "j17.gateway_serves_sample_policy",
-    "j17.aasm_gateway_start_status_stop", "j17.negative_control_old_installer_has_no_gateway",
+    "j17.aasm_gateway_start_status_stop", "j17.aasm_start_status_stop",
+    "j17.negative_control_old_installer_has_no_gateway",
 }
 
 
@@ -406,6 +451,31 @@ class HarnessTests(TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(status(out, "j17.gateway_serves_sample_policy"), "FAIL")
 
+    def _j17_with_aasm(self, *flaws: str) -> dict:
+        build_mirror(self.mirror, self.plat, cli_members={"aasm": fake_aasm(flaws=flaws), "aa-gateway": fake_gateway()})
+        _, out = run("j17", self.mirror)
+        return out
+
+    def test_start_status_stop_quickstart_passes_with_controls(self) -> None:
+        out = self._j17_with_aasm()
+        self.assertEqual(status(out, "j17.aasm_start_status_stop"), "PASS")
+        c = next(c for c in out["candidate_checks"] if c["id"] == "j17.aasm_start_status_stop")
+        self.assertIn("negative_control", c)
+        self.assertIn("(they were)", c["negative_control"])
+
+    def test_start_that_fails_fails_the_quickstart_check(self) -> None:
+        self.assertEqual(status(self._j17_with_aasm("start_fails"), "j17.aasm_start_status_stop"), "FAIL")
+
+    def test_status_that_reports_ok_regardless_fails_the_control(self) -> None:
+        out = self._j17_with_aasm("status_always_ok")
+        self.assertEqual(status(out, "j17.aasm_start_status_stop"), "FAIL")
+
+    def test_agent_list_that_accepts_any_key_fails_the_control(self) -> None:
+        self.assertEqual(status(self._j17_with_aasm("any_key"), "j17.aasm_start_status_stop"), "FAIL")
+
+    def test_stop_that_leaves_the_server_running_fails(self) -> None:
+        self.assertEqual(status(self._j17_with_aasm("stop_noop"), "j17.aasm_start_status_stop"), "FAIL")
+
     def test_wrong_version_output_fails(self) -> None:
         build_mirror(self.mirror, self.plat, cli_members={"aasm": fake_aasm("9.9.9"), "aa-gateway": fake_gateway()})
         rc, out = run("j04", self.mirror)
@@ -506,7 +576,7 @@ class HarnessTests(TestCase):
         self.assertEqual(rc, 3)
         self.assertEqual({n["id"] for n in out["not_run"]},
                          {"j17.installed_gateway_version_output", "j17.gateway_serves_sample_policy",
-                          "j17.aasm_gateway_start_status_stop"})
+                          "j17.aasm_gateway_start_status_stop", "j17.aasm_start_status_stop"})
 
     # ---- usage
     def test_candidate_sha_is_required_and_validated(self) -> None:
