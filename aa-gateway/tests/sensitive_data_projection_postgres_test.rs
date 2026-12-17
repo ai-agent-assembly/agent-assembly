@@ -163,9 +163,9 @@ async fn unreadable_schema_major_is_refused(store: &Arc<PostgresBackend>, url: &
 
     let pool = sqlx::PgPool::connect(url).await.expect("second connection");
     for table in ["sensitive_data_events", "sensitive_data_findings"] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET schema_version_major = 99 WHERE tenant_id = $1"
-        ))
+        )))
         .bind(tenant)
         .execute(&pool)
         .await

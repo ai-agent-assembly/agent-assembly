@@ -214,10 +214,12 @@ async fn bump_schema_major(path: &Path, major: i64) {
         .await
         .expect("second connection to the same file");
     for table in ["sensitive_data_events", "sensitive_data_findings"] {
-        sqlx::query(&format!("UPDATE {table} SET schema_version_major = ?"))
-            .bind(major)
-            .execute(&pool)
-            .await
-            .expect("bump major");
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {table} SET schema_version_major = ?"
+        )))
+        .bind(major)
+        .execute(&pool)
+        .await
+        .expect("bump major");
     }
 }

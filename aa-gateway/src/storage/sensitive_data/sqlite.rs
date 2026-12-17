@@ -282,7 +282,7 @@ fn row_to_finding(row: &sqlx::sqlite::SqliteRow) -> StorageResult<SensitiveDataF
 ///
 /// `org_id` and `tenant_id` are pushed unconditionally and first, so there is
 /// no code path through this function that produces an unscoped `WHERE`.
-fn push_scope<'a>(qb: &mut sqlx::QueryBuilder<'a, sqlx::Sqlite>, filter: &'a SensitiveDataEventFilter) {
+fn push_scope(qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &SensitiveDataEventFilter) {
     qb.push(" WHERE org_id = ").push_bind(filter.scope().org_id());
     qb.push(" AND tenant_id = ").push_bind(filter.scope().tenant_id());
     if let Some(from) = filter.from {
@@ -352,10 +352,10 @@ impl SensitiveDataProjection for SqliteBackend {
         // production rather than in CI. (AAASM-5447 carries the matching
         // primary-key change; this is the conflict-clause alignment only.)
         let placeholders = vec!["?"; 41].join(", ");
-        let inserted = sqlx::query(&format!(
+        let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO sensitive_data_events ({EVENT_COLUMNS}) VALUES ({placeholders}) \
              ON CONFLICT(org_id, tenant_id, event_id) DO NOTHING"
-        ))
+        )))
         .bind(i64::from(event.schema_version_major))
         .bind(i64::from(event.schema_version_minor))
         .bind(&event.event_id)
@@ -422,11 +422,11 @@ impl SensitiveDataProjection for SqliteBackend {
 
         let finding_placeholders = vec!["?"; 18].join(", ");
         for finding in findings {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO sensitive_data_findings ({FINDING_COLUMNS}) \
                  VALUES ({finding_placeholders}) \
                  ON CONFLICT(org_id, tenant_id, event_id, finding_ordinal) DO NOTHING"
-            ))
+            )))
             .bind(i64::from(finding.schema_version_major))
             .bind(i64::from(finding.schema_version_minor))
             .bind(&finding.event_id)
@@ -521,7 +521,7 @@ impl SensitiveDataProjection for SqliteBackend {
             // `PRAGMA table_info` reports what the file actually has, which is
             // the point — a test reading `PROJECTION_TABLES` back would only
             // prove the constant agrees with itself.
-            let rows = sqlx::query(&format!("PRAGMA table_info({table})"))
+            let rows = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
                 .fetch_all(self.pool())
                 .await
                 .map_err(|e| StorageError::QueryFailed(format!("table_info {table}: {e}")))?;
@@ -577,7 +577,7 @@ impl SensitiveDataProjection for SqliteBackend {
 /// `CREATE TABLE IF NOT EXISTS` (which does not touch an existing table) but
 /// does not actually have the shape the rest of this module assumes.
 async fn check_table_columns(pool: &SqlitePool, table: &str, columns: &str) -> StorageResult<()> {
-    let rows = sqlx::query(&format!("PRAGMA table_info({table})"))
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
         .fetch_all(pool)
         .await
         .map_err(|e| StorageError::MigrationFailed(format!("inspect {table}: {e}")))?;
@@ -612,7 +612,7 @@ async fn apply_statements(pool: &SqlitePool, statements: &[&str]) -> StorageResu
         .await
         .map_err(|e| StorageError::MigrationFailed(format!("begin: {e}")))?;
     for stmt in statements {
-        sqlx::query(stmt)
+        sqlx::query(sqlx::AssertSqlSafe(*stmt))
             .execute(&mut *tx)
             .await
             .map_err(|e| StorageError::MigrationFailed(e.to_string()))?;
