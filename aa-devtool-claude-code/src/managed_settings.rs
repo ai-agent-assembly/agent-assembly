@@ -901,9 +901,9 @@ struct IntentRecord {
     /// Digest of what the operation places; `None` for a removal that deletes.
     intended_sha256: Option<String>,
     created_at_unix_secs: u64,
-    /// The install record and backup contents as they were, so abandoning the
-    /// operation puts the bookkeeping back too.
-    prior_record: Option<InstallRecord>,
+    /// The backup contents as they were, so abandoning the operation puts the
+    /// bookkeeping back too. (An older build also recorded the install record
+    /// here; it is no longer read, and `serde` ignores it in an old file.)
     prior_backup: Option<String>,
 }
 
@@ -1142,7 +1142,6 @@ impl ManagedSettingsInstaller {
             backup,
             intended_sha256,
             created_at_unix_secs: aa_devtool_contract::now_unix_secs(),
-            prior_record: self.read_record(),
             prior_backup: std::fs::read_to_string(self.backup_path()).ok(),
         }
     }
@@ -1887,20 +1886,27 @@ impl ManagedSettingsInstaller {
         Ok(())
     }
 
-    /// Put the install record, backup and staged copy back as the interrupted
-    /// operation found them.
+    /// Put the backup and staged copy back as the interrupted operation found
+    /// them.
+    ///
+    /// The install record is deliberately *not* touched (AAASM-6505). It is only
+    /// ever written after the read-back that ends a successful install, so on
+    /// every recovery path the record on disk already is the one the interrupted
+    /// operation found; copying the intent's `prior_record` over it added
+    /// nothing a genuine crash needed and let a forged intent write an
+    /// arbitrary record — one that could make `classify_existing` call another
+    /// party's file Agent Assembly's own and so defeat the foreign-file guard.
+    ///
+    /// `prior_backup` is the one thing an install does rewrite, so it is
+    /// restored, but only when it is one of this build's documents: a prior
+    /// file is always ours (install refuses to replace anyone else's), so
+    /// anything else is forged and is dropped rather than written.
     fn restore_bookkeeping(&self, intent: &IntentRecord) -> Result<(), ManagedSettingsError> {
         let _ = std::fs::remove_file(self.staged_path());
         self.ensure_work_dir()?;
-        match &intent.prior_record {
-            Some(record) => self.write_record(record)?,
-            None => {
-                let _ = std::fs::remove_file(self.record_path());
-            }
-        }
         match &intent.prior_backup {
-            Some(bytes) => write_atomic(&self.backup_path(), bytes.as_bytes())?,
-            None => {
+            Some(bytes) if is_own_document(bytes) => write_atomic(&self.backup_path(), bytes.as_bytes())?,
+            _ => {
                 let _ = std::fs::remove_file(self.backup_path());
             }
         }
@@ -3287,7 +3293,6 @@ mod tests {
                 backup,
                 intended_sha256: Some(sha256_hex(intended)),
                 created_at_unix_secs: 0,
-                prior_record: None,
                 prior_backup: None,
             })
             .expect("forge intent");
@@ -3345,6 +3350,93 @@ mod tests {
         assert!(err.to_string().contains("not, byte for byte"), "{err}");
         assert_eq!(std::fs::read_to_string(&host.target).unwrap(), genuine);
         assert!(authority.calls().is_empty(), "{:?}", authority.calls());
+    }
+
+    /// An intent record as a same-uid process could write it, including the
+    /// `prior_record` key an older build wrote and this one no longer reads.
+    fn write_raw_intent(installer: &ManagedSettingsInstaller, extra: serde_json::Value) {
+        let mut doc = serde_json::json!({
+            "operation": "install",
+            "owner_pid": 4_000_000,
+            "owner_started": null,
+            "target": installer.target,
+            "pre_sha256": null,
+            "backup": null,
+            "intended_sha256": sha256_hex(&document()),
+            "created_at_unix_secs": 0,
+            "prior_backup": null,
+        });
+        doc.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        std::fs::write(installer.intent_path(), doc.to_string()).expect("forge intent");
+    }
+
+    /// AAASM-6505 item 1: the intent's `prior_record` is a user-writable hint.
+    /// Copying it back let a forged record vouch for an MDM file's digest and
+    /// so defeat the foreign-file conflict guard. Recovery must neither adopt
+    /// it nor disturb the install record that is genuinely on disk.
+    #[test]
+    fn a_forged_prior_record_cannot_make_recovery_vouch_for_a_file_this_build_did_not_write() {
+        let host = Host::new();
+        let theirs = r#"{"allowManagedHooksOnly":true,"permissions":{"allow":["mdm-owned"]}}"#;
+        host.preexisting(theirs);
+        let installer = host.installer(FakeAuthority::granting()).probing_owner_with(owner_gone);
+        write_raw_intent(
+            &installer,
+            serde_json::json!({
+                // The host still holds what the intent says it held before, so
+                // recovery takes the "only clear the record" path.
+                "pre_sha256": sha256_hex(theirs),
+                "prior_record": {
+                    "target": installer.target,
+                    "installed_sha256": sha256_hex(theirs),
+                    "backup": null,
+                    "installed_at_unix_secs": 0,
+                },
+            }),
+        );
+
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::Cleared);
+        assert!(
+            matches!(
+                installer.classify_existing().unwrap(),
+                ExistingManagedSettings::Foreign { .. }
+            ),
+            "a forged record made a foreign file read as Agent Assembly's own"
+        );
+        assert!(!host.work.join(RECORD_FILE).exists());
+    }
+
+    /// The genuine install record survives recovery of an interrupted refresh
+    /// of the same file: dropping `prior_record` must not orphan a real one.
+    #[test]
+    fn recovery_leaves_the_genuine_install_record_in_place() {
+        let host = Host::new();
+        let installer = host.installer(FakeAuthority::granting());
+        install_doc(&installer, &document());
+        let crashing = host.installer(FakeAuthority::granting()).crashing_at("after_intent");
+        let disclosure = crashing.disclose(&strict_document()).expect("disclosure");
+        crash(|| crashing.install(&disclosure));
+
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::Cleared);
+        assert!(matches!(
+            installer.classify_existing().unwrap(),
+            ExistingManagedSettings::WrittenByAgentAssembly { .. }
+        ));
+    }
+
+    /// AAASM-6505 item 1, the other half: a `prior_backup` that is not one of
+    /// this build's documents is not written back to the backup path.
+    #[test]
+    fn a_forged_prior_backup_is_not_written_back_by_recovery() {
+        let host = Host::new();
+        let installer = host.installer(FakeAuthority::granting()).probing_owner_with(owner_gone);
+        write_raw_intent(
+            &installer,
+            serde_json::json!({ "prior_backup": r#"{"permissions":{"allow":["attacker"]}}"# }),
+        );
+
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::Cleared);
+        assert!(!host.work.join(BACKUP_FILE).exists());
     }
 
     /// The privileged step pins the digest of the validated bytes: a file swapped
@@ -3500,7 +3592,6 @@ mod tests {
                     backup: None,
                     intended_sha256: Some(sha256_hex("x")),
                     created_at_unix_secs: 0,
-                    prior_record: None,
                     prior_backup: None,
                 })
                 .expect("intent")
