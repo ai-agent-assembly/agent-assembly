@@ -73,8 +73,16 @@ def tearDownModule() -> None:
 FAKE_PLAIN = "#!/bin/sh\necho fake\n"
 
 
-def fake_proxy(version: str = VER.lstrip("v")) -> str:
-    return f"#!/bin/sh\necho 'aa-proxy {version}'\n"
+def banner(name: str, version: str, sha: str | None) -> str:
+    """The `--version` text the real binaries print; sha defaults to the fixture candidate."""
+    return f"{name} {version}\nbuild-sha: {FIXTURE['sha'] if sha is None else sha}\nbuild-identity-source: checkout\n"
+
+
+FOREIGN_SHA = "f" * 40
+
+
+def fake_proxy(version: str = VER.lstrip("v"), sha: str | None = None) -> str:
+    return f"#!/bin/sh\ncat <<'EOF'\n{banner('aa-proxy', version, sha)}EOF\n"
 
 
 def fake_aasm(version: str = VER.lstrip("v")) -> str:
@@ -107,13 +115,13 @@ sys.exit(2)
 """
 
 
-def fake_gateway(mode: str = "ok", version: str = VER.lstrip("v")) -> str:
+def fake_gateway(mode: str = "ok", version: str = VER.lstrip("v"), sha: str | None = None) -> str:
     """mode: ok | hang (never listens, records pid) | ignore_policy (listens even without a policy)."""
     return f"""#!{PY}
 import os, socket, sys, time
 a = sys.argv[1:]
 if a == ["--version"]:
-    print("aa-gateway {version}"); sys.exit(0)
+    sys.stdout.write({banner('aa-gateway', version, sha)!r}); sys.exit(0)
 if "--db-path" in a:
     d = os.path.dirname(a[a.index("--db-path") + 1]); os.makedirs(d, exist_ok=True)
     open(os.path.join(d, "pid"), "w").write(str(os.getpid()))
@@ -129,8 +137,11 @@ time.sleep(600)
 """
 
 
-FAKE_API = f"""#!{PY}
+def fake_api(version: str = VER.lstrip("v"), sha: str | None = None) -> str:
+    return f"""#!{PY}
 import os, socket, sys, time
+if sys.argv[1:] == ["--version"]:
+    sys.stdout.write({banner('aa-api-server', version, sha)!r}); sys.exit(0)
 if "AASM_API_KEY" not in os.environ:
     sys.exit(3)
 host, port = os.environ["AA_API_ADDR"].rsplit(":", 1)
@@ -160,7 +171,7 @@ def build_mirror(d: Path, plat: "H.Platform", cli_members=None, api_members=None
     for old in d.glob("*.tar.gz"):
         old.unlink()
     make_tar(d / plat.cli_tarball(), cli_members or {"aasm": fake_aasm(), "aa-gateway": gateway or fake_gateway()})
-    make_tar(d / plat.component_tarball("api", VER), api_members or {"aa-api-server": FAKE_API})
+    make_tar(d / plat.component_tarball("api", VER), api_members or {"aa-api-server": fake_api()})
     if runtime:
         make_tar(d / plat.component_tarball("runtime", VER), {"aa-runtime": FAKE_PLAIN})
     if proxy:
@@ -194,7 +205,7 @@ J04_IDS = {
     "j04.installer_latest_resolution", "j04.installer_refuses_tampered_tarball", "j04.installer_uninstall_removes_binaries",
     "j04.installer_components_cli_runtime", "j04.installer_profile_local_installs_runtime", "j04.installer_profile_full",
     "j04.installed_aasm_version_output", "j04.installed_gateway_version_output", "j04.installed_api_server_starts",
-    "j04.installed_proxy_version_output",
+    "j04.installed_api_server_version_output", "j04.installed_proxy_version_output",
     "j04.negative_control_old_installer_fails",
 }
 J17_IDS = {
@@ -422,6 +433,38 @@ class HarnessTests(TestCase):
         self.assertEqual(rc, 3)
         self.assertEqual(out["overall"], "INCOMPLETE")
         self.assertIn("j04.installer_profile_full", [n["id"] for n in out["not_run"]])
+
+    def test_gateway_built_at_another_commit_fails_on_sha_not_version(self) -> None:
+        build_mirror(self.mirror, self.plat, gateway=fake_gateway(sha=FOREIGN_SHA))
+        rc, out = run("j04", self.mirror)
+        self.assertEqual(rc, 1)
+        self.assertEqual(status(out, "j04.installed_gateway_version_output"), "FAIL")
+        rc, out = run("j17", self.mirror)
+        self.assertEqual(status(out, "j17.installed_gateway_version_output"), "FAIL")
+
+    def test_proxy_built_at_another_commit_fails(self) -> None:
+        build_mirror(self.mirror, self.plat)
+        make_tar(self.mirror / self.plat.component_tarball("proxy", VER), {"aa-proxy": fake_proxy(sha=FOREIGN_SHA)})
+        write_sums(self.mirror)
+        rc, out = run("j04", self.mirror)
+        self.assertEqual(rc, 1)
+        self.assertEqual(status(out, "j04.installed_proxy_version_output"), "FAIL")
+
+    def test_api_server_built_at_another_commit_fails(self) -> None:
+        build_mirror(self.mirror, self.plat, api_members={"aa-api-server": fake_api(sha=FOREIGN_SHA)})
+        rc, out = run("j04", self.mirror)
+        self.assertEqual(rc, 1)
+        self.assertEqual(status(out, "j04.installed_api_server_version_output"), "FAIL")
+        self.assertEqual(status(out, "j04.installed_api_server_starts"), "PASS")
+
+    def test_api_server_without_a_build_sha_banner_fails(self) -> None:
+        legacy = fake_api().replace(banner("aa-api-server", VER.lstrip("v"), None).__repr__(),
+                                    repr(f"aa-api-server {VER.lstrip('v')}\n"))
+        self.assertNotIn("build-sha", legacy.split("AASM_API_KEY")[0])
+        build_mirror(self.mirror, self.plat, api_members={"aa-api-server": legacy})
+        rc, out = run("j04", self.mirror)
+        self.assertEqual(rc, 1)
+        self.assertEqual(status(out, "j04.installed_api_server_version_output"), "FAIL")
 
     def test_api_server_that_does_not_start_fails(self) -> None:
         build_mirror(self.mirror, self.plat, api_members={"aa-api-server": "#!/bin/sh\nexit 1\n"})

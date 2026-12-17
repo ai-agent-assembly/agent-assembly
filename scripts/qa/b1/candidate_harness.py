@@ -488,8 +488,9 @@ def gateway_starts(binary: Path, policy: Path, home: Path, timeout: float = 30.0
 
 
 def api_server_starts(binary: Path, home: Path, timeout: float = 30.0) -> tuple[bool, str]:
-    # aa-api-server has no --version: any invocation starts the server, so the
-    # probe starts it on a free loopback port with a throwaway key.
+    # Starts the server on a free loopback port with a throwaway key: this proves
+    # it serves. Its build identity is checked separately through --version
+    # (AAASM-6514), which exits before the server starts.
     port = free_port()
     d = home / "api"
     d.mkdir(parents=True, exist_ok=True)
@@ -581,14 +582,19 @@ def source_matches_candidate_sha(ctx: Ctx) -> None:
                [], extra={"policy:" + Path(ctx.a.policy).name: digest(Path(ctx.a.policy))})
 
 
-def native_version_output(binary: Path, home: Path, want: str) -> tuple[bool, str]:
+def native_version_output(binary: Path, home: Path, want: str, want_sha: str | None = None) -> tuple[bool, str]:
+    """`want_sha`, when given, must appear as the banner's `build-sha:` line (a prefix
+    match, since --candidate-sha may be abbreviated). The semver alone cannot tell a
+    binary built at the candidate commit from one built at another commit."""
     try:
         e = subprocess.run([str(binary), "--version"], capture_output=True, text=True, timeout=60,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(home)}, stdin=subprocess.DEVNULL)
         out, rc = e.stdout + e.stderr, e.returncode
     except (OSError, subprocess.TimeoutExpired) as ex:
         rc, out = 1, str(ex)
-    return rc == 0 and want in out, f"{binary.name} --version rc={rc} output={out.strip()[:200]!r} expected to contain {want!r}"
+    wanted = [want] + ([f"build-sha: {want_sha}"] if want_sha else [])
+    return rc == 0 and all(w in out for w in wanted), \
+        f"{binary.name} --version rc={rc} output={out.strip()[:200]!r} expected to contain {wanted!r}"
 
 
 def negative_control(ctx: Ctx, cid: str, base: list[str]) -> None:
@@ -695,7 +701,7 @@ def j04_checks(ctx: Ctx) -> None:
         # supports, so on a native host the INSTALLED one is executed. --version
         # does not start the proxy: no CA is created and no trust store is touched.
         if plat.native and r.installed("aa-proxy"):
-            ok, d = native_version_output(r.dest / "aa-proxy", r.home, v.lstrip("v"))
+            ok, d = native_version_output(r.dest / "aa-proxy", r.home, v.lstrip("v"), ctx.a.candidate_sha)
             ctx.record("j04.installed_proxy_version_output", ok, d, base + [px])
         elif not plat.native:
             ctx.skip("j04.installed_proxy_version_output",
@@ -707,12 +713,15 @@ def j04_checks(ctx: Ctx) -> None:
         r = run_installer(ctx.sb, plat, ctx.installer, ctx.mirror, v, [])
         ok, d = native_version_output(r.dest / "aasm", r.home, v.lstrip("v"))
         ctx.record("j04.installed_aasm_version_output", ok, d, base)
-        ok, d = native_version_output(r.dest / "aa-gateway", r.home, v.lstrip("v"))
+        ok, d = native_version_output(r.dest / "aa-gateway", r.home, v.lstrip("v"), ctx.a.candidate_sha)
         ctx.record("j04.installed_gateway_version_output", ok, d, base)
+        ok, d = native_version_output(r.dest / "aa-api-server", r.home, v.lstrip("v"), ctx.a.candidate_sha)
+        ctx.record("j04.installed_api_server_version_output", ok, d, base)
         ok, d = api_server_starts(r.dest / "aa-api-server", r.home)
         ctx.record("j04.installed_api_server_starts", ok, d, base)
     else:
-        for cid in ("j04.installed_aasm_version_output", "j04.installed_gateway_version_output", "j04.installed_api_server_starts"):
+        for cid in ("j04.installed_aasm_version_output", "j04.installed_gateway_version_output",
+                    "j04.installed_api_server_version_output", "j04.installed_api_server_starts"):
             ctx.skip(cid, f"candidate platform {plat.os}/{plat.arch} is not the host {'/'.join(plat.host)}; run on a matching host")
 
     negative_control(ctx, "j04.negative_control_old_installer_fails", base)
@@ -730,7 +739,7 @@ def j17_checks(ctx: Ctx) -> None:
                "; ".join(prob) or "aa-gateway installed beside aasm (where `aasm gateway start` looks)", base)
 
     if plat.native and r.installed("aa-gateway") and r.installed("aasm"):
-        ok, d = native_version_output(r.dest / "aa-gateway", r.home, v.lstrip("v"))
+        ok, d = native_version_output(r.dest / "aa-gateway", r.home, v.lstrip("v"), ctx.a.candidate_sha)
         ctx.record("j17.installed_gateway_version_output", ok, d, base)
 
         ok, detail = gateway_starts(r.dest / "aa-gateway", ctx.policy, r.home)
