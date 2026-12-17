@@ -4172,9 +4172,11 @@ jobs:
 
   isolation-backend-native-linux-arm64:
     needs: [changes]
-    # Same trigger as `isolation-backend-native-linux`: path-gated, plus the
-    # weekly schedule and manual dispatch backstops.
-    if: needs.changes.outputs.isolation_native == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Manual dispatch only. On aarch64 this backend's seccomp syscall filter is
+    # not built (`aa-isolation-native` gates it to x86_64), so five syscall-domain
+    # scenarios are refused by design and the lane is PARTIAL on every run; a job
+    # that is red on every PR is noise, so it never runs on PR or schedule.
+    if: github.event_name == 'workflow_dispatch'
     # AAASM-6513 (J94, Linux aarch64) — measures the AASM-native backend on an
     # arm64 kernel. A SEPARATE, NON-REQUIRED job: it is deliberately absent from
     # `ci-success`'s `needs:` (like `isolation-benchmark-three-arm`) because
