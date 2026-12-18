@@ -13,7 +13,7 @@ publish = false
 aa-core    = { path = "../aa-core", version = "0.0.1-rc.8", features = ["serde"] }
 aa-storage = { path = "../aa-storage", version = "0.0.1-rc.8" }
 async-trait = { workspace = true }
-sqlx       = { workspace = true, default-features = false, features = ["runtime-tokio-rustls", "postgres", "macros", "migrate", "uuid", "chrono", "json"] }
+sqlx       = { workspace = true, default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "uuid", "chrono", "json"] }
 serde      = { workspace = true }
 serde_json = { workspace = true }
 uuid       = { workspace = true, features = ["v4", "serde"] }

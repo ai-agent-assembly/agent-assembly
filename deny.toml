@@ -28,30 +28,15 @@ yanked = "deny"
 # table whose reason carries `expires: YYYY-MM-DD`; scripts/ci/check_deny_exception_expiry.py
 # fails CI from that date on, so an exception cannot become open-ended.
 ignore = [
-    # RUSTSEC-2026-0459 (CVE-2026-119375) -- SQLite < 3.54.0 can return uninitialised page-cache
-    # bytes when a database is opened next to a crafted `-wal`; fixed in `libsqlite3-sys >= 0.39.0`.
-    # No released dependency set can take that fix: rusqlite 0.41 needs `libsqlite3-sys ^0.39`, while
-    # every released sqlx-sqlite caps it (0.8.6 `^0.30.1`, 0.9.0 `<0.38.0`) and `links = "sqlite3"`
-    # allows one copy. A `[patch.crates-io]` fork is ignored when packaging, and the published
-    # aa-cli and aa-gateway reach both crates, so it would break their resolution. The local
-    # attack needs a less-trusted writer to supply the DB or its `-wal`: the default stores are
-    # 0700/0600 (AAASM-6387) and only the audit buffer validates ownership of existing files before
-    # opening (AAASM-6460); the gateway/api SQLite stores rely on a private state directory and do
-    # not. Remaining writers: root, the same-uid governed agent (no boundary under `--isolation none`;
-    # confining backends deny ~/.aa only by omission from the policy allow list), and an
-    # operator-chosen shared path or state directory writable by another uid. These are outside the
-    # owner-only isolation guarantee. Owner-authorized 2026-11-12 for rc.8 only, conditional on
-    # AAASM-6460 merging; removal tracked in AAASM-6461.
-    { id = "RUSTSEC-2026-0459", reason = "SQLite WAL heap disclosure; unfixable by released deps (sqlx-sqlite caps libsqlite3-sys); local attack, stores owner-only; rc.8 only; expires: 2026-12-31 (AAASM-6461)" },
     # RUSTSEC-2026-0543 (chrono), RUSTSEC-2026-0555 (chrono-tz 0.10.4) and RUSTSEC-2026-0542
     # (humantime 2.4.0) -- all three are UNMAINTAINED notices (not vulnerabilities, not unsound) and
     # no released version of any of them clears the notice. They are shipped paths: chrono is used by
     # aa-api, aa-cli, aa-core, aa-gateway, aa-policy and aa-storage-postgres and, transitively, by
-    # chrono-tz, cron and sqlx-core/-postgres/-sqlite 0.8.6 (which we cannot migrate); chrono-tz by
+    # chrono-tz, cron and sqlx-core/-postgres/-sqlite 0.9.1; chrono-tz by
     # aa-api, aa-gateway and aa-policy; humantime by aa-gateway and aa-policy. Owner-authorized
     # 2026-11-21 for rc.8 only; removal tracked in AAASM-6478. Declining would leave the Dependency
     # gate red, so no PR could merge.
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice; no fix available, sqlx 0.8.6 requires it; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice; no fix available, sqlx 0.9.1 still requires it; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained notice; no fix available; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
     { id = "RUSTSEC-2026-0542", reason = "humantime unmaintained notice; no fix available; rc.8 only; expires: 2026-12-31 (AAASM-6478)" },
     # RUSTSEC-2026-0620 -- curve25519-dalek 4.1.3 (x86_64): the AVX-512 backend can return wrong

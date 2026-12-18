@@ -135,7 +135,7 @@ async fn unset_or_empty_guc_returns_zero_rows() {
 
     // Never-set GUC, via the bare app_user pool.
     for table in ["audit_logs", "agents", "policies", "credentials"] {
-        let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
             .fetch_one(app.pool())
             .await
             .unwrap_or_else(|e| panic!("count {table}: {e}"));

@@ -6,27 +6,57 @@
       {
         "name": "team_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "approval_routing_config",
+            "name": "team_id"
+          }
+        }
       },
       {
         "name": "approval_kind",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "approval_routing_config",
+            "name": "approval_kind"
+          }
+        }
       },
       {
         "name": "approvers",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "approval_routing_config",
+            "name": "approvers"
+          }
+        }
       },
       {
         "name": "escalation_timeout_secs",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "approval_routing_config",
+            "name": "escalation_timeout_secs"
+          }
+        }
       },
       {
         "name": "escalation_approvers",
         "ordinal": 4,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "approval_routing_config",
+            "name": "escalation_approvers"
+          }
+        }
       }
     ],
     "parameters": {

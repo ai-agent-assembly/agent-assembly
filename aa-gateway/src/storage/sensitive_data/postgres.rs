@@ -262,7 +262,7 @@ fn row_to_finding(row: &sqlx::postgres::PgRow) -> StorageResult<SensitiveDataFin
 ///
 /// As on SQLite: the tenant keys are pushed unconditionally and first, so no
 /// path through this function yields an unscoped `WHERE`.
-fn push_scope<'a>(qb: &mut sqlx::QueryBuilder<'a, sqlx::Postgres>, filter: &'a SensitiveDataEventFilter) {
+fn push_scope(qb: &mut sqlx::QueryBuilder<sqlx::Postgres>, filter: &SensitiveDataEventFilter) {
     qb.push(" WHERE org_id = ").push_bind(filter.scope().org_id());
     qb.push(" AND tenant_id = ").push_bind(filter.scope().tenant_id());
     if let Some(from) = filter.from {
@@ -322,10 +322,10 @@ impl SensitiveDataProjection for PostgresBackend {
         // so a replayed event cannot double-count and a late duplicate cannot
         // rewrite tallies a reader may already have seen.
         let event_placeholders = placeholders(41);
-        let inserted = sqlx::query(&format!(
+        let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO sensitive_data_events ({EVENT_COLUMNS}) VALUES ({event_placeholders}) \
              ON CONFLICT (org_id, tenant_id, event_id) DO NOTHING"
-        ))
+        )))
         .bind(i32::from(event.schema_version_major))
         .bind(i32::from(event.schema_version_minor))
         .bind(&event.event_id)
@@ -387,10 +387,10 @@ impl SensitiveDataProjection for PostgresBackend {
 
         let finding_placeholders = placeholders(18);
         for finding in findings {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO sensitive_data_findings ({FINDING_COLUMNS}) VALUES ({finding_placeholders}) \
                  ON CONFLICT (org_id, tenant_id, event_id, finding_ordinal) DO NOTHING"
-            ))
+            )))
             .bind(i32::from(finding.schema_version_major))
             .bind(i32::from(finding.schema_version_minor))
             .bind(&finding.event_id)
@@ -593,7 +593,7 @@ async fn apply_statements(pool: &PgPool, statements: &[&str]) -> StorageResult<(
         .await
         .map_err(|e| StorageError::MigrationFailed(format!("begin: {e}")))?;
     for stmt in statements {
-        sqlx::query(stmt)
+        sqlx::query(sqlx::AssertSqlSafe(*stmt))
             .execute(&mut *tx)
             .await
             .map_err(|e| StorageError::MigrationFailed(e.to_string()))?;

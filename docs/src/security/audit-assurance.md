@@ -169,11 +169,10 @@ The SQLite buffer holds interception records until NATS accepts them
   the runtime logs a warning naming it (only when `AA_AUDIT_BUFFER_PATH` is
   unset, since only then is the default in use), and any events still in it are not
   replayed.
-- **SQLite context.** The bundled SQLite is older than 3.54, which carries
-  RUSTSEC-2026-0459. The private directory limits who can present a crafted
-  database to it, but does not remove the advisory; the scoped exception is
-  tracked by
-  [AAASM-6461](https://lightning-dust-mite.atlassian.net/browse/AAASM-6461).
+- **SQLite context.** The bundled SQLite is libsqlite3-sys 0.40.0, which carries
+  the fix for RUSTSEC-2026-0459 (AAASM-6461); the scoped advisory exception for it
+  has been removed. The private directory remains defence in depth against crafted
+  databases.
 
 ## What is retained, and what is deleted
 

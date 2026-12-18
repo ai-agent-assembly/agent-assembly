@@ -133,9 +133,9 @@ fn row_to_agent_record(row: &sqlx::postgres::PgRow) -> StorageResult<AgentRecord
 /// Adds clauses for `agent_id`, `team_id`, `from` / `to` (`ts >=` / `ts <`),
 /// and `dry_run_only`. Pushes nothing when `filter` is empty, leaving the
 /// caller's base `SELECT … FROM audit_events` intact.
-fn push_audit_where<'q>(qb: &mut sqlx::QueryBuilder<'q, sqlx::Postgres>, filter: &'q AuditFilter) {
+fn push_audit_where(qb: &mut sqlx::QueryBuilder<sqlx::Postgres>, filter: &AuditFilter) {
     let mut started = false;
-    let mut connective = move |qb: &mut sqlx::QueryBuilder<'q, sqlx::Postgres>| {
+    let mut connective = move |qb: &mut sqlx::QueryBuilder<sqlx::Postgres>| {
         qb.push(if started { " AND " } else { " WHERE " });
         started = true;
     };
@@ -198,9 +198,9 @@ fn metric_bucket_unit(raw: &str) -> StorageResult<&'static str> {
 ///
 /// Adds clauses for `agent_id`, `metric`, `from` / `to` (`ts >=` / `ts <`).
 /// Pushes nothing when no field is set.
-fn push_metric_where<'q>(qb: &mut sqlx::QueryBuilder<'q, sqlx::Postgres>, query: &'q MetricQuery) {
+fn push_metric_where(qb: &mut sqlx::QueryBuilder<sqlx::Postgres>, query: &MetricQuery) {
     let mut started = false;
-    let mut connective = move |qb: &mut sqlx::QueryBuilder<'q, sqlx::Postgres>| {
+    let mut connective = move |qb: &mut sqlx::QueryBuilder<sqlx::Postgres>| {
         qb.push(if started { " AND " } else { " WHERE " });
         started = true;
     };
@@ -227,9 +227,9 @@ fn push_metric_where<'q>(qb: &mut sqlx::QueryBuilder<'q, sqlx::Postgres>, query:
 /// PostgreSQL JSONB exposes object lookups via `metadata->>'name'`, so the
 /// `name_contains` filter does a parameterised LIKE against that key. SQLite
 /// uses `json_extract(metadata, '$.name')` for the same effect.
-fn push_agent_where<'q>(qb: &mut sqlx::QueryBuilder<'q, sqlx::Postgres>, filter: &'q AgentFilter) {
+fn push_agent_where(qb: &mut sqlx::QueryBuilder<sqlx::Postgres>, filter: &AgentFilter) {
     let mut started = false;
-    let mut connective = move |qb: &mut sqlx::QueryBuilder<'q, sqlx::Postgres>| {
+    let mut connective = move |qb: &mut sqlx::QueryBuilder<sqlx::Postgres>| {
         qb.push(if started { " AND " } else { " WHERE " });
         started = true;
     };

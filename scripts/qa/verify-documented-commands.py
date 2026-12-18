@@ -874,6 +874,42 @@ def _exec_start_then_status() -> None:
         _stop_started_gateway(binary, env, home)
 
 
+@_executor(
+    "README.md", "Running with Docker Compose",
+    "aasm start\naasm status\naasm stop",
+    "the README's installed-release quickstart (AAASM-6515): `aasm start` serves the API, "
+    "`aasm status` reports `Health: ok`, and `aasm stop` stops it so a following `aasm status` is "
+    "no longer healthy. Ephemeral port (the README's bare `aasm start` would take 7391) under a "
+    "throwaway HOME, so it can neither collide with nor stop an operator's own gateway",
+)
+def _exec_readme_start_status_stop() -> None:
+    _ensure_binary_built("aa-api", "aa-api-server")
+    port = _free_port()
+    if _answers_health(port):
+        raise AssertionError(f"port {port} unexpectedly already serves an API; refusing to run")
+    home = _new_home("readme-start")
+    env = _executor_env(home, NO_COLOR="1")
+    binary = str(_debug_dir() / "aasm")
+    try:
+        rc, started = _start_cli(["start", "--port", str(port)], env)
+        if rc != 0:
+            raise AssertionError(f"aasm start failed:\n{started}")
+        rc, status_out = _start_cli(["status"], env)
+        if rc != 0:
+            raise AssertionError(f"aasm status after aasm start failed:\n{status_out}")
+        _assert_in(status_out, "Health:    \u2713 ok", "aasm status after start")
+        rc, stopped = _start_cli(["stop"], env)
+        if rc != 0:
+            raise AssertionError(f"aasm stop failed:\n{stopped}")
+        # The negative control: the same `aasm status` must stop reporting health once
+        # the documented `aasm stop` has run, or the assertion above proves nothing.
+        rc, after = _start_cli(["status", "--api-url", f"http://127.0.0.1:{port}"], env)
+        if rc == 0 or "Health:    \u2713 ok" in after:
+            raise AssertionError(f"aasm status still reports health after aasm stop (exit {rc}):\n{after}")
+    finally:
+        _stop_started_gateway(binary, env, home)
+
+
 def _stop_started_gateway(binary: str, env: dict[str, str], home: str) -> None:
     _run([binary, "stop"], cwd=REPO_ROOT, timeout=30, env=env)
     # Belt and braces for a start that half-failed. The PID file is written by the

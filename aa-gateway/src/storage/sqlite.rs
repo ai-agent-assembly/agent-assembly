@@ -290,9 +290,9 @@ fn row_to_audit_event(row: &sqlx::sqlite::SqliteRow) -> StorageResult<AuditEvent
 /// Adds clauses for `agent_id`, `team_id`, `from`/`to` (`ts >=` / `ts <`),
 /// and `dry_run_only`. Pushes nothing when `filter` is empty, leaving the
 /// caller's `SELECT … FROM audit_events` unchanged.
-fn push_audit_where<'q>(qb: &mut sqlx::QueryBuilder<'q, sqlx::Sqlite>, filter: &'q AuditFilter) {
+fn push_audit_where(qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &AuditFilter) {
     let mut started = false;
-    let mut connective = move |qb: &mut sqlx::QueryBuilder<'q, sqlx::Sqlite>| {
+    let mut connective = move |qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>| {
         qb.push(if started { " AND " } else { " WHERE " });
         started = true;
     };
@@ -383,9 +383,9 @@ fn row_to_agent_record(row: &sqlx::sqlite::SqliteRow) -> StorageResult<AgentReco
 ///
 /// Uses SQLite's JSON1 `json_extract` to perform the substring match on
 /// the metadata `name` key. Pushes nothing for an empty filter.
-fn push_agent_where<'q>(qb: &mut sqlx::QueryBuilder<'q, sqlx::Sqlite>, filter: &'q AgentFilter) {
+fn push_agent_where(qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &AgentFilter) {
     let mut started = false;
-    let mut connective = move |qb: &mut sqlx::QueryBuilder<'q, sqlx::Sqlite>| {
+    let mut connective = move |qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>| {
         qb.push(if started { " AND " } else { " WHERE " });
         started = true;
     };
@@ -738,7 +738,7 @@ impl StorageBackend for SqliteBackend {
 
     async fn migrate(&self) -> StorageResult<()> {
         for stmt in SCHEMA {
-            sqlx::query(stmt)
+            sqlx::query(*stmt)
                 .execute(&self.pool)
                 .await
                 .map_err(|e| StorageError::MigrationFailed(e.to_string()))?;
@@ -813,7 +813,7 @@ impl StorageBackend for SqliteBackend {
 
         async fn count_rows(pool: &SqlitePool, table: &str) -> StorageResult<u64> {
             let sql = format!("SELECT COUNT(*) FROM {table}");
-            let (count,): (i64,) = sqlx::query_as(&sql)
+            let (count,): (i64,) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
                 .fetch_one(pool)
                 .await
                 .map_err(|e| StorageError::QueryFailed(e.to_string()))?;

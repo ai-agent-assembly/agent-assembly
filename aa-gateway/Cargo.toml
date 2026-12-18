@@ -89,7 +89,7 @@ strsim       = "0.11"
 humantime    = "2"
 ahash        = "0.8"
 metrics      = { workspace = true }
-sqlx         = { workspace = true, features = ["runtime-tokio-rustls", "sqlite", "postgres", "macros", "migrate", "uuid", "chrono", "json"] }
+sqlx         = { workspace = true, features = ["runtime-tokio", "tls-rustls-ring-webpki", "sqlite", "postgres", "macros", "migrate", "uuid", "chrono", "json"] }
 tokio-util   = { workspace = true }
 parking_lot  = { workspace = true }
 utoipa       = { workspace = true }

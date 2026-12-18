@@ -29,6 +29,8 @@ aa-sandbox = { path = "../aa-sandbox" }
 argon2 = "0.6"
 async-trait = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
+# AAASM-6514: `--version` banner naming the build commit (aa-api-server takes no other args).
+clap = { workspace = true, features = ["derive"] }
 dashmap = { workspace = true }
 http = { workspace = true }
 hyper = { workspace = true, features = ["full"] }
@@ -94,7 +96,7 @@ httpmock = "0.8"
 rstest = { workspace = true }
 serde_json = { workspace = true }
 # AAASM-6416: a second connection to local.db lets a test make the durable delete fail.
-sqlx = { workspace = true, features = ["runtime-tokio-rustls", "sqlite"] }
+sqlx = { workspace = true, features = ["runtime-tokio", "tls-rustls-ring-webpki", "sqlite"] }
 sha2 = { workspace = true }
 tokio-tungstenite = { workspace = true }
 aa-sdk-client = { path = "../aa-sdk-client" }
