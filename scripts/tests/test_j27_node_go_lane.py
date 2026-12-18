@@ -145,9 +145,21 @@ class SetupErrorsAreNotLaneFailures(unittest.TestCase):
             lane.run = original
 
     def test_the_diagnostic_flag_is_node_only_and_excludes_mutation(self):
-        base = ["--gateway", __file__, "--runtime", __file__, "--sdk-checkout", ".", "--native", "."]
-        self.assertEqual(lane.main(["--sdk", "go", "--diagnostic-patch-connect-agent-id", *base]), 2)
-        self.assertEqual(lane.main(["--sdk", "node", "--diagnostic-patch-connect-agent-id", "--mutate", *base]), 2)
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            # Real, empty paths: a run without the guard would fail later for another reason, so the
+            # exit code alone would not prove the guard fired. The message does.
+            exe = Path(d) / "exe"
+            exe.write_text("")
+            base = ["--gateway", str(exe), "--runtime", str(exe), "--sdk-checkout", d, "--native", d]
+            for argv in (["--sdk", "go", "--diagnostic-patch-connect-agent-id", *base],
+                         ["--sdk", "node", "--diagnostic-patch-connect-agent-id", "--mutate", *base]):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    rc = lane.main(argv)
+                self.assertEqual(rc, 2, argv)
+                self.assertIn("node-only and cannot be combined with --mutate", err.getvalue(), argv)
 
 
 if __name__ == "__main__":
