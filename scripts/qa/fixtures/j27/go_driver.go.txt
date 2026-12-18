@@ -1,0 +1,79 @@
+// Go-SDK driver for the J27 scrub-or-deny lane (AAASM-6469). The lane copies this file into a scratch copy of
+// the go-sdk checkout as cmd/j27driver/main.go and builds it with the cgo native binding (-tags aa_ffi_go).
+// Prints exactly one `RESULT <json>` line. The tool body's side effect is a sentinel file; the call goes through
+// the SDK's own Assembly.WrapTools, so the path is SDK -> native FFI shim -> runtime socket -> gateway.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/ai-agent-assembly/go-sdk/assembly"
+)
+
+type sentinelTool struct{ name, sentinel string }
+
+func (t sentinelTool) Name() string        { return t.name }
+func (t sentinelTool) Description() string { return "j27 sentinel tool" }
+func (t sentinelTool) Call(_ context.Context, _ string) (string, error) {
+	return "ok", os.WriteFile(t.sentinel, []byte("tool body ran\n"), 0o600)
+}
+
+func isTyped(err error) bool {
+	var pv *assembly.PolicyViolationError
+	return errors.As(err, &pv)
+}
+
+func emit(m map[string]any) {
+	b, _ := json.Marshal(m)
+	fmt.Println("RESULT " + string(b))
+}
+
+func scrub(msg, input string) string {
+	msg = strings.ReplaceAll(msg, input, "<args>")
+	if len(msg) > 200 {
+		msg = msg[:200]
+	}
+	return msg
+}
+
+func main() {
+	agent := flag.String("agent", "", "")
+	gateway := flag.String("gateway", "", "")
+	socket := flag.String("socket", "", "")
+	key := flag.String("key", "", "")
+	tool := flag.String("tool", "", "")
+	argsFile := flag.String("args-file", "", "")
+	sentinel := flag.String("sentinel", "", "")
+	flag.Parse()
+
+	raw, err := os.ReadFile(*argsFile)
+	if err != nil {
+		emit(map[string]any{"executed": false, "error": "ReadArgs", "typed": false, "init_failed": true})
+		return
+	}
+	input := string(raw)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	a, err := assembly.Init(ctx, assembly.WithGatewayURL(*gateway), assembly.WithAPIKey(*key), assembly.WithSelfAgentID(*agent),
+		assembly.WithSidecarAddress(*socket), assembly.WithFailClosed(true), assembly.WithEnforcementMode(assembly.EnforcementModeEnforce))
+	if err != nil {
+		emit(map[string]any{"executed": false, "error": "InitFailed", "typed": false, "message": scrub(err.Error(), input), "init_failed": true})
+		return
+	}
+	defer func() { _ = a.Close() }()
+	wrapped := a.WrapTools([]assembly.Tool{sentinelTool{*tool, *sentinel}})
+	_, callErr := wrapped[0].Call(assembly.WithAgentID(ctx, *agent), input)
+	if callErr != nil {
+		// A deny is any error from the wrapper before the body ran; the lane separately checks the sentinel.
+		emit(map[string]any{"executed": false, "error": fmt.Sprintf("%T", callErr), "typed": isTyped(callErr), "message": scrub(callErr.Error(), input), "tool": *tool})
+		return
+	}
+	emit(map[string]any{"executed": true, "error": nil, "typed": false, "tool": *tool})
+}
