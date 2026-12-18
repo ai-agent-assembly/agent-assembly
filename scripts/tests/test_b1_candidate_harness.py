@@ -86,7 +86,7 @@ def fake_proxy(version: str = VER.lstrip("v"), sha: str | None = None) -> str:
 
 
 def fake_aasm(version: str = VER.lstrip("v"), flaws: tuple[str, ...] = ()) -> str:
-    """flaws: status_always_ok | any_key | stop_noop | start_fails (break the documented start/status/stop path)."""
+    """flaws: status_always_ok | status_notok | any_key | stop_noop | start_fails (break the documented start/status/stop path)."""
     return f"""#!{PY}
 import os, subprocess, sys
 a = sys.argv[1:]
@@ -119,6 +119,8 @@ if a[:1] == ["start"]:
 if a[:1] == ["status"]:
     if "status_always_ok" in FLAWS:
         print("  Health:    \u2713 ok"); sys.exit(0)
+    if "status_notok" in FLAWS:
+        print("  Health:    notok"); sys.exit(0)
     up = False
     if sup():
         import socket
@@ -469,6 +471,9 @@ class HarnessTests(TestCase):
     def test_status_that_reports_ok_regardless_fails_the_control(self) -> None:
         out = self._j17_with_aasm("status_always_ok")
         self.assertEqual(status(out, "j17.aasm_start_status_stop"), "FAIL")
+
+    def test_status_that_says_notok_is_not_read_as_healthy(self) -> None:
+        self.assertEqual(status(self._j17_with_aasm("status_notok"), "j17.aasm_start_status_stop"), "FAIL")
 
     def test_agent_list_that_accepts_any_key_fails_the_control(self) -> None:
         self.assertEqual(status(self._j17_with_aasm("any_key"), "j17.aasm_start_status_stop"), "FAIL")
