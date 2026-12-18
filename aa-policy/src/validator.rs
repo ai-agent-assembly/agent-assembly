@@ -436,7 +436,7 @@ impl PolicyValidator {
         // humantime strings; rejects zero-or-negative or unparseable values.
         let window = match raw.window.as_deref() {
             None => None,
-            Some(s) => match humantime::parse_duration(s) {
+            Some(s) => match crate::duration::parse_duration(s) {
                 Ok(d) if d.is_zero() => {
                     errors.push(ValidationError::new(
                         "budget.window",

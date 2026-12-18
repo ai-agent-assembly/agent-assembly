@@ -402,7 +402,7 @@ fn word_literal_token(word: &str) -> Option<Token> {
     } else if word.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) {
         // Only attempt humantime when the word starts with a digit — avoids
         // false positives (e.g. "in", "contains").
-        humantime::parse_duration(word)
+        crate::duration::parse_duration(word)
             .ok()
             .map(|d| Token::Literal(LiteralVal::Duration(d.as_secs())))
     } else {
