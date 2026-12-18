@@ -204,11 +204,15 @@ be read as authenticating the record. The AAASM-6505 pull request states the
 same residual.
 
 The independent re-review of 2026-12-18 (`.rc8-evidence/review/adr0043-wp11-2026-12-18.md`)
-found further recovery residuals, fixed in the AAASM-6505 follow-up: the
-privileged delete/replace is now pinned to the digest just checked (it was
-unpinned), a null `owner_started` no longer skips the liveness refusal, and the
-backup is read only from the work directory without following symlinks. Still
-residual: the intent's `backup` field is a hint, not authenticated; the restore
+found further recovery residuals, addressed in the AAASM-6505 follow-up: recovery
+now asks for its privileged delete/replace to be pinned to the digest just
+checked (it was unpinned), a null `owner_started` no longer skips the liveness
+refusal, and the backup is read only from the work directory without following
+symlinks. The pin is enforced inside the privileged step only by the macOS GUI
+authority; the terminal broker does not yet carry the digest, so on that path a
+file swapped while the operator is at the prompt is still deleted or replaced
+(AAASM-6518, open). Still residual: the intent's `backup` field is a hint, not
+authenticated; the restore
 warning does not distinguish every downgrade; and nothing user-writable can
 authenticate the records (the operator's answer to the prompt is the last gate).
 
