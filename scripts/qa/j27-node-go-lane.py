@@ -111,11 +111,11 @@ def prepare_node(tmp: Path, a: argparse.Namespace) -> tuple[Path, Argv]:
     if a.mutate:
         err = mutate_file(sdk / "dist" / "esm" / "adapters" / "langchain" / "wrap-tool-with-assembly.js", *NODE_MUTATION)
         if err:
-            raise SetupError(f"{err}")
+            raise SetupError(err)
     if a.diagnostic_patch_connect_agent_id:
         err = mutate_file(sdk / "dist" / "esm" / "native" / "client.js", *NODE_CONNECT_PATCH)
         if err:
-            raise SetupError(f"{err}")
+            raise SetupError(err)
 
     def argv(stack: Any, args_file: Path, sentinel: Path, tool: str) -> list[str]:
         return [a.node, str(NODE_DRIVER), "--sdk", str(sdk), "--agent", stack.agent, "--gateway", str(stack.sock),
@@ -141,7 +141,7 @@ def prepare_go(tmp: Path, a: argparse.Namespace) -> tuple[Path, Argv]:
     if a.mutate:
         err = mutate_file(sdk / "assembly" / "tool_wrapper.go", *GO_MUTATION)
         if err:
-            raise SetupError(f"{err}")
+            raise SetupError(err)
     env = {**ENV_BASE, "HOME": str(tmp), "CGO_ENABLED": "1", "GOFLAGS": "-mod=mod", "GOPROXY": "off",
            "GOCACHE": str(tmp / "gocache"), "GOMODCACHE": a.gomodcache, "GOTOOLCHAIN": "local",
            "PATH": f"{Path(a.go).parent}:/usr/bin:/bin"}
@@ -208,6 +208,11 @@ def main(argv: list[str]) -> int:
         return 2
     except subprocess.TimeoutExpired as e:
         print(f"setup error: a step timed out: {e.cmd}", file=sys.stderr)
+        return 2
+    except (OSError, shutil.Error) as e:
+        # A missing node/go binary, an unreadable checkout or a missing native lib is a setup fault; exit 1
+        # would read as MUTATION_DETECTED under --mutate.
+        print(f"setup error: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
 
 
