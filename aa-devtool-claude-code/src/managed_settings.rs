@@ -1760,6 +1760,17 @@ impl ManagedSettingsInstaller {
                         intent.owner_pid
                     )));
                 }
+                // A record with no start time cannot prove the pid was reused,
+                // and `process_started` legitimately yields none when `ps` was
+                // unreadable at record time. A live process at that pid is
+                // therefore treated as the owner, not as a stranger.
+                (OwnerProbe::Running(_), None) | (OwnerProbe::Unreadable, None) => {
+                    return Err(refuse(format!(
+                        "process {} recorded this operation without a start time and cannot be shown to be gone; \
+                         refusing rather than assuming it is not still running",
+                        intent.owner_pid
+                    )));
+                }
                 _ => {}
             }
         }
@@ -1830,6 +1841,18 @@ impl ManagedSettingsInstaller {
                     .to_string(),
             });
         }
+        // The own-document check above ran unprivileged and the operator can
+        // take minutes to answer the prompt, so the privileged step is pinned to
+        // the digest just checked: a file swapped in meanwhile (MDM, root) is
+        // left alone instead of being deleted or replaced on a stale check.
+        let installed_sha256 =
+            self.current()?
+                .as_deref()
+                .map(sha256_hex)
+                .ok_or_else(|| ManagedSettingsError::RecoveryRefused {
+                    path: self.target.display().to_string(),
+                    detail: "the managed-settings file disappeared before it could be undone".to_string(),
+                })?;
         self.authority.availability().require(&self.target)?;
         let mismatch = |detail: &str| ManagedSettingsError::ReadBackMismatch {
             path: self.target.display().to_string(),
@@ -1844,7 +1867,19 @@ impl ManagedSettingsInstaller {
                         path: self.target.display().to_string(),
                         detail: "the intent record names no backup to restore from".to_string(),
                     })?;
-                let bytes = std::fs::read_to_string(backup).map_err(|e| io_error(backup, &e))?;
+                // `backup` comes from the unauthenticated intent record, so it is
+                // only a marker that a backup exists. The bytes are read from the
+                // one place this build keeps it, never following a symlink and
+                // never blocking on a FIFO.
+                let backup_file = self.backup_path();
+                let bytes =
+                    read_user_regular_no_follow(&backup_file).ok_or_else(|| ManagedSettingsError::RecoveryRefused {
+                        path: self.target.display().to_string(),
+                        detail: format!(
+                            "the backup {} is missing or is not a regular file; refusing to restore from it",
+                            backup_file.display()
+                        ),
+                    })?;
                 if &sha256_hex(&bytes) != pre {
                     return Err(ManagedSettingsError::RecoveryRefused {
                         path: self.target.display().to_string(),
@@ -1873,9 +1908,12 @@ impl ManagedSettingsInstaller {
                 let staged = self.staged_path();
                 write_atomic(&staged, bytes.as_bytes())?;
                 set_mode(&staged, 0o644)?;
-                let placed = self
-                    .authority
-                    .install_file_for(&self.target, &staged, ElevationPurpose::RestoreBackup);
+                let placed = self.authority.replace_file_if_digest(
+                    &self.target,
+                    &staged,
+                    ElevationPurpose::RestoreBackup,
+                    &installed_sha256,
+                );
                 let _ = std::fs::remove_file(&staged);
                 placed?;
                 if self.current()?.as_deref().map(sha256_hex).as_ref() != Some(pre) {
@@ -1883,7 +1921,7 @@ impl ManagedSettingsInstaller {
                 }
             }
             None => {
-                self.authority.delete_file(&self.target)?;
+                self.authority.delete_file_if_digest(&self.target, &installed_sha256)?;
                 if self.current()?.is_some() {
                     return Err(mismatch("the managed-settings file is still there after removal"));
                 }
@@ -2222,6 +2260,31 @@ fn read_regular_no_follow(path: &Path, owner_uid: u32) -> Option<String> {
 #[cfg(not(unix))]
 fn read_regular_no_follow(_path: &Path, _owner_uid: u32) -> Option<String> {
     None
+}
+
+/// Read a user-kept file only if it is a regular file, opened without following
+/// a symlink and without blocking on a FIFO, and no larger than 64 KiB.
+#[cfg(unix)]
+fn read_user_regular_no_follow(path: &Path) -> Option<String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > 64 * 1024 {
+        return None;
+    }
+    let mut body = String::new();
+    (&file).take(64 * 1024).read_to_string(&mut body).ok()?;
+    Some(body)
+}
+
+#[cfg(not(unix))]
+fn read_user_regular_no_follow(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
 }
 
 /// Write `body` to `path` so that no reader, and no crash, ever sees a partial
@@ -3359,6 +3422,89 @@ mod tests {
         assert!(err.to_string().contains("not, byte for byte"), "{err}");
         assert_eq!(std::fs::read_to_string(&host.target).unwrap(), genuine);
         assert!(authority.calls().is_empty(), "{:?}", authority.calls());
+    }
+
+    fn ps_sees_a_live_process(_pid: u32) -> OwnerProbe {
+        OwnerProbe::Running("Mon Jan  1 00:00:00 2024".to_string())
+    }
+
+    #[test]
+    fn a_record_without_a_start_time_does_not_skip_the_liveness_refusal() {
+        for (probe, why) in [
+            (
+                ps_sees_a_live_process as fn(u32) -> OwnerProbe,
+                "a live process at that pid",
+            ),
+            (ps_unreadable as fn(u32) -> OwnerProbe, "an unreadable ps"),
+        ] {
+            let host = Host::new();
+            let genuine = document();
+            host.preexisting(&genuine);
+            let authority = FakeAuthority::granting();
+            let installer = host.installer(authority.clone()).probing_owner_with(probe);
+            forged_install_intent(&installer, None, None, &genuine);
+
+            let err = installer
+                .recover()
+                .expect_err(&format!("{why} with no recorded start time must refuse"));
+            assert!(err.to_string().contains("without a start time"), "{why}: {err}");
+            assert!(host.target.exists(), "{why}: nothing may be removed");
+            assert!(authority.calls().is_empty(), "{why}: {:?}", authority.calls());
+        }
+    }
+
+    #[test]
+    fn recovery_pins_the_privileged_step_to_the_digest_it_just_checked() {
+        // Restoring a prior file.
+        let host = Host::new();
+        let installed = document();
+        let prior = strict_document();
+        host.preexisting(&installed);
+        let backup = host.work.join(BACKUP_FILE);
+        std::fs::write(&backup, &prior).unwrap();
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone()).probing_owner_with(owner_gone);
+        forged_install_intent(&installer, Some(&prior), Some(backup), &installed);
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::RolledBack);
+        let pin = format!("pin {}", sha256_hex(&installed));
+        assert!(authority.calls().contains(&pin), "{pin}: {:?}", authority.calls());
+
+        // Removing a file that had no predecessor.
+        let host = Host::new();
+        host.preexisting(&installed);
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone()).probing_owner_with(owner_gone);
+        forged_install_intent(&installer, None, None, &installed);
+        assert_eq!(installer.recover().unwrap(), ManagedRecoveryOutcome::RolledBack);
+        assert!(authority.calls().contains(&pin), "{pin}: {:?}", authority.calls());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recovery_reads_the_backup_only_from_the_work_directory_and_never_through_a_symlink() {
+        let installed = document();
+        let prior = strict_document();
+
+        // The intent names a genuine backup elsewhere, but this build keeps none.
+        let host = Host::new();
+        host.preexisting(&installed);
+        let elsewhere = host.work.join("elsewhere.json");
+        std::fs::write(&elsewhere, &prior).unwrap();
+        let authority = FakeAuthority::granting();
+        let installer = host.installer(authority.clone()).probing_owner_with(owner_gone);
+        forged_install_intent(&installer, Some(&prior), Some(elsewhere.clone()), &installed);
+        let err = installer.recover().expect_err("an intent-chosen path must not be read");
+        assert!(err.to_string().contains("not a regular file"), "{err}");
+        assert!(authority.calls().is_empty(), "{:?}", authority.calls());
+
+        // The backup slot is a symlink to a genuine document.
+        std::os::unix::fs::symlink(&elsewhere, host.work.join(BACKUP_FILE)).unwrap();
+        let err = installer
+            .recover()
+            .expect_err("a symlinked backup must not be followed");
+        assert!(err.to_string().contains("not a regular file"), "{err}");
+        assert!(authority.calls().is_empty(), "{:?}", authority.calls());
+        assert_eq!(std::fs::read_to_string(&host.target).unwrap(), installed);
     }
 
     /// An intent record as a same-uid process could write it, including the
