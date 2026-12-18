@@ -777,39 +777,79 @@ fn proxy_logs_follow_streams_new_entries() {
     std::fs::create_dir_all(log_path.parent().expect("log parent")).expect("create log dirs");
     std::fs::write(&log_path, "INFO initial entry\n").expect("write initial log");
 
-    let mut child = fixture
-        .cmd()
-        .args(["proxy", "logs", "-f"])
+    // Without AASM_BIN_PATH the fixture runs `cargo run`, whose compile and
+    // startup time is unbounded, so readiness is observed rather than slept for.
+    // The follower is its own process group so killing it also kills the `aasm`
+    // that `cargo run` spawned; otherwise that child tails forever.
+    use std::io::{BufRead as _, Write as _};
+    use std::os::unix::process::CommandExt as _;
+    let mut cmd = fixture.cmd();
+    cmd.args(["proxy", "logs", "-f"])
         .env("HOME", fake_home.path())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn aasm proxy logs -f");
+        .process_group(0);
+    let mut child = cmd.spawn().expect("spawn aasm proxy logs -f");
+    let pgid = child.id() as libc::pid_t;
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let reader = std::io::BufReader::new(child.stdout.take().expect("piped stdout"));
+    let pump = std::thread::spawn(move || {
+        for line in reader.lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
 
-    // Allow the child to start, print the initial tail, and seek to end.
-    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let wait_for = |needle: &str, limit: std::time::Duration| -> Result<Vec<String>, Vec<String>> {
+        let deadline = std::time::Instant::now() + limit;
+        let mut seen = Vec::new();
+        while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+            match rx.recv_timeout(left) {
+                Ok(line) => {
+                    let hit = line.contains(needle);
+                    seen.push(line);
+                    if hit {
+                        return Ok(seen);
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        Err(seen)
+    };
 
-    // Append a new line after the initial seek-to-end.
+    // The initial tail is printed before the follower seeks to the end, so it is
+    // the signal that the follower is up; a short margin covers the seek itself.
+    let started = wait_for("initial entry", std::time::Duration::from_secs(120));
+    std::thread::sleep(std::time::Duration::from_millis(300));
     {
-        use std::io::Write;
         let mut f = std::fs::OpenOptions::new()
             .append(true)
             .open(&log_path)
             .expect("open log for append");
         writeln!(f, "INFO new streamed entry").expect("append to log");
     }
+    let streamed = if started.is_ok() {
+        wait_for("new streamed entry", std::time::Duration::from_secs(10))
+    } else {
+        Err(Vec::new())
+    };
 
-    // Wait for two poll cycles (200 ms each) plus margin.
-    std::thread::sleep(std::time::Duration::from_millis(700));
-
-    // Kill the follower and collect whatever it wrote to stdout.
-    let _ = child.kill();
-    let output = child.wait_with_output().expect("wait_with_output");
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    // SAFETY: signalling the process group this test created.
+    unsafe { libc::kill(-pgid, libc::SIGKILL) };
+    let _ = child.wait();
+    let _ = pump.join();
 
     assert!(
-        stdout.contains("new streamed entry"),
-        "follow mode should stream newly appended log lines; got:\n{stdout}"
+        started.is_ok(),
+        "the follower never printed the initial tail; got: {:?}",
+        started.err()
+    );
+    assert!(
+        streamed.is_ok(),
+        "follow mode should stream newly appended log lines; got: {:?}",
+        streamed.err()
     );
 }
 
