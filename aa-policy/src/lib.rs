@@ -33,6 +33,7 @@ pub mod canonical;
 pub mod context;
 pub mod digest;
 pub mod document;
+mod duration;
 pub mod error;
 pub mod expr;
 pub mod filesystem;
