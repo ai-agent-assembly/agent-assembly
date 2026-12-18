@@ -28,7 +28,6 @@ Mutation check (`--mutate`): rewrites the SDK copy so the tool-call gate ignores
 Usage:
   python3 -I scripts/qa/j27-node-go-lane.py --sdk node|go --gateway G --runtime R --sdk-checkout D --native N
       [--node node] [--go go] [--mutate] [--diagnostic-patch-connect-agent-id] [--out report.json]
-Exit: 0 every check PASS, 1 any check FAIL, 2 usage or setup error.
 
 Exit codes: 0 LANE_PASS | 1 LANE_FAIL or MUTATION_DETECTED | 2 setup/usage error | 3 DIAGNOSTIC_PATCHED_SDK_PASS
 (never a PASS) | 4 MUTATION_UNDETECTED | 5 MUTATION_WRONG_REASON. See verdict_and_exit().
