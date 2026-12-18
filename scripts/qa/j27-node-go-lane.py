@@ -29,6 +29,9 @@ Usage:
   python3 -I scripts/qa/j27-node-go-lane.py --sdk node|go --gateway G --runtime R --sdk-checkout D --native N
       [--node node] [--go go] [--mutate] [--diagnostic-patch-connect-agent-id] [--out report.json]
 Exit: 0 every check PASS, 1 any check FAIL, 2 usage or setup error.
+
+Exit codes: 0 LANE_PASS | 1 LANE_FAIL or MUTATION_DETECTED | 2 setup/usage error | 3 DIAGNOSTIC_PATCHED_SDK_PASS
+(never a PASS) | 4 MUTATION_UNDETECTED | 5 MUTATION_WRONG_REASON. See verdict_and_exit().
 """
 from __future__ import annotations
 
@@ -105,15 +108,15 @@ def prepare_node(tmp: Path, a: argparse.Namespace) -> tuple[Path, Argv]:
     rc, out = run_in(sdk, [a.node, str(sdk / "node_modules" / "typescript" / "bin" / "tsc"), "-p", "tsconfig.build.json"],
                      {**ENV_BASE, "HOME": str(tmp)}, 300)
     if rc != 0:
-        raise SystemExit(f"setup error: tsc exited {rc}: {out[-400:]}")
+        raise SetupError(f"tsc exited {rc}: {out[-400:]}")
     if a.mutate:
         err = mutate_file(sdk / "dist" / "esm" / "adapters" / "langchain" / "wrap-tool-with-assembly.js", *NODE_MUTATION)
         if err:
-            raise SystemExit(f"setup error: {err}")
+            raise SetupError(f"{err}")
     if a.diagnostic_patch_connect_agent_id:
         err = mutate_file(sdk / "dist" / "esm" / "native" / "client.js", *NODE_CONNECT_PATCH)
         if err:
-            raise SystemExit(f"setup error: {err}")
+            raise SetupError(f"{err}")
 
     def argv(stack: Any, args_file: Path, sentinel: Path, tool: str) -> list[str]:
         return [a.node, str(NODE_DRIVER), "--sdk", str(sdk), "--agent", stack.agent, "--gateway", str(stack.sock),
@@ -133,20 +136,20 @@ def prepare_go(tmp: Path, a: argparse.Namespace) -> tuple[Path, Argv]:
         if lib.suffix in (".a", ".dylib"):
             shutil.copy2(lib, lib_dir / lib.name)
     if not any(lib_dir.iterdir()):
-        raise SystemExit(f"setup error: no libaa_ffi_go.a/.dylib in {a.native}")
+        raise SetupError(f"no libaa_ffi_go.a/.dylib in {a.native}")
     (sdk / "cmd" / "j27driver").mkdir(parents=True)
     shutil.copy2(GO_DRIVER, sdk / "cmd" / "j27driver" / "main.go")
     if a.mutate:
         err = mutate_file(sdk / "assembly" / "tool_wrapper.go", *GO_MUTATION)
         if err:
-            raise SystemExit(f"setup error: {err}")
+            raise SetupError(f"{err}")
     env = {**ENV_BASE, "HOME": str(tmp), "CGO_ENABLED": "1", "GOFLAGS": "-mod=mod", "GOPROXY": "off",
            "GOCACHE": str(tmp / "gocache"), "GOMODCACHE": a.gomodcache, "GOTOOLCHAIN": "local",
            "PATH": f"{Path(a.go).parent}:/usr/bin:/bin"}
     exe = tmp / "j27driver"
     rc, out = run_in(sdk, [a.go, "build", "-tags", "aa_ffi_go", "-o", str(exe), "./cmd/j27driver"], env, 900)
     if rc != 0:
-        raise SystemExit(f"setup error: go build exited {rc}: {out[-500:]}")
+        raise SetupError(f"go build exited {rc}: {out[-500:]}")
 
     def argv(stack: Any, args_file: Path, sentinel: Path, tool: str) -> list[str]:
         return [str(exe), "--agent", stack.agent, "--gateway", f"http://127.0.0.1:{stack.port}", "--socket", str(stack.sock),
@@ -173,7 +176,43 @@ def call(stack: Any, cwd: Path, argv_for: Argv, name: str, args_json: str) -> di
     return result
 
 
+class SetupError(Exception):
+    """A toolchain, build or mutation-target problem. Exit 2, never 1: a setup problem must not read as
+    a lane FAIL, and above all must not read as a negative control that failed as designed."""
+
+
+def verdict_and_exit(checks: list[dict[str, str]], mutate: bool, diagnostic: bool) -> tuple[str, int]:
+    """The lane's whole verdict contract, kept in one place so it can be tested.
+
+    0 LANE_PASS | 1 LANE_FAIL, or MUTATION_DETECTED (the mutation was caught by the check that must catch it)
+    | 2 setup/usage error (not produced here) | 3 DIAGNOSTIC_PATCHED_SDK_PASS (never a PASS)
+    | 4 MUTATION_UNDETECTED (the lane still passed with a broken SDK) | 5 MUTATION_WRONG_REASON
+    (failed, but not as redact-only-secret-deny with allowed-control passing)."""
+    by_id = {c["id"]: c["status"] for c in checks}
+    all_pass = all(c["status"] == "PASS" for c in checks)
+    if mutate:
+        if all_pass:
+            return "MUTATION_UNDETECTED", 4
+        if by_id.get("allowed-control") == "PASS" and by_id.get("redact-only-secret-deny") == "FAIL":
+            return "MUTATION_DETECTED", 1
+        return "MUTATION_WRONG_REASON", 5
+    if diagnostic:
+        return ("DIAGNOSTIC_PATCHED_SDK_PASS", 3) if all_pass else ("DIAGNOSTIC_PATCHED_SDK_FAIL", 1)
+    return ("LANE_PASS", 0) if all_pass else ("LANE_FAIL", 1)
+
+
 def main(argv: list[str]) -> int:
+    try:
+        return run(argv)
+    except SetupError as e:
+        print(f"setup error: {e}", file=sys.stderr)
+        return 2
+    except subprocess.TimeoutExpired as e:
+        print(f"setup error: a step timed out: {e.cmd}", file=sys.stderr)
+        return 2
+
+
+def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sdk", required=True, choices=("node", "go"))
     ap.add_argument("--gateway", required=True, type=Path)
@@ -188,6 +227,9 @@ def main(argv: list[str]) -> int:
                     help="node only: forward the agent id to the native connect (patched SDK copy; the verdict is then DIAGNOSTIC_*, never LANE_PASS)")
     ap.add_argument("--out", type=Path)
     a = ap.parse_args(argv)
+    if a.diagnostic_patch_connect_agent_id and (a.sdk != "node" or a.mutate):
+        print("usage: --diagnostic-patch-connect-agent-id is node-only and cannot be combined with --mutate", file=sys.stderr)
+        return 2
     for label, p in (("--gateway", a.gateway), ("--runtime", a.runtime)):
         if not p.is_file():
             print(f"usage: {label} {p} is not a file", file=sys.stderr)
@@ -236,9 +278,7 @@ def main(argv: list[str]) -> int:
             stack.stop()
         shutil.rmtree(tmp, ignore_errors=True)
 
-    verdict = "LANE_PASS" if all(c["status"] == "PASS" for c in checks) else "LANE_FAIL"
-    if a.diagnostic_patch_connect_agent_id:
-        verdict = verdict.replace("LANE_", "DIAGNOSTIC_PATCHED_SDK_")
+    verdict, exit_code = verdict_and_exit(checks, a.mutate, a.diagnostic_patch_connect_agent_id)
     artifacts = {"aa-gateway": lane.sha256(a.gateway), "aa-runtime": lane.sha256(a.runtime)}
     artifacts["native-shim" if a.sdk == "node" else "native-shim-dylib"] = (
         lane.sha256(a.native) if a.sdk == "node" else lane.sha256(a.native / "libaa_ffi_go.dylib"))
@@ -249,7 +289,9 @@ def main(argv: list[str]) -> int:
         "checks": checks,
     }
     text = json.dumps(report, indent=2, sort_keys=True)
-    assert FAKE_AWS_KEY not in text
+    if FAKE_AWS_KEY in text:
+        print("setup error: the report would contain the raw test key; refusing to write it", file=sys.stderr)
+        return 2
     if a.out:
         a.out.write_text(text + "\n")
     print(f"{verdict} sdk={a.sdk} mutation={report['mutation']}")
@@ -257,7 +299,7 @@ def main(argv: list[str]) -> int:
         print(f"  {c['status']} {c['id']}")
     for name, digest in artifacts.items():
         print(f"  {name} {digest}")
-    return {"LANE_PASS": 0, "DIAGNOSTIC_PATCHED_SDK_PASS": 3}.get(verdict, 1)
+    return exit_code
 
 
 if __name__ == "__main__":
