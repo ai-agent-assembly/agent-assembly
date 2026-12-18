@@ -136,8 +136,18 @@ class SetupErrorsAreNotLaneFailures(unittest.TestCase):
             import subprocess
             lane.run = lambda argv: (_ for _ in ()).throw(subprocess.TimeoutExpired("go build", 1))
             self.assertEqual(lane.main([]), 2)
+            lane.run = lambda argv: (_ for _ in ()).throw(FileNotFoundError(2, "no such file", "node"))
+            self.assertEqual(lane.main([]), 2)
+            import shutil as _sh
+            lane.run = lambda argv: (_ for _ in ()).throw(_sh.Error("copy failed"))
+            self.assertEqual(lane.main([]), 2)
         finally:
             lane.run = original
+
+    def test_the_diagnostic_flag_is_node_only_and_excludes_mutation(self):
+        base = ["--gateway", __file__, "--runtime", __file__, "--sdk-checkout", ".", "--native", "."]
+        self.assertEqual(lane.main(["--sdk", "go", "--diagnostic-patch-connect-agent-id", *base]), 2)
+        self.assertEqual(lane.main(["--sdk", "node", "--diagnostic-patch-connect-agent-id", "--mutate", *base]), 2)
 
 
 if __name__ == "__main__":
