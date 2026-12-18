@@ -352,3 +352,92 @@ pub(crate) fn parse_duration(s: &str) -> Result<Duration, Error> {
     }
     .parse()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secs(s: u64) -> Duration {
+        Duration::from_secs(s)
+    }
+
+    #[test]
+    fn accepts_valid_durations() {
+        let cases: &[(&str, Duration)] = &[
+            ("0", Duration::ZERO),
+            ("5s", secs(5)),
+            ("30m", secs(1800)),
+            ("1h 30m", secs(5400)),
+            ("1h30m", secs(5400)),
+            ("100ms", Duration::from_millis(100)),
+            ("2days", secs(172_800)),
+            ("1hour 12min 5s", secs(3600 + 720 + 5)),
+            ("2h 37min", secs(9420)),
+            ("32ms", Duration::from_millis(32)),
+            ("4.2s", Duration::new(4, 200_000_000)),
+            ("1500us", Duration::from_micros(1500)),
+            ("1\u{b5}s", Duration::from_micros(1)),
+            ("7ns", Duration::from_nanos(7)),
+            ("1w", secs(604_800)),
+            ("1M", secs(2_630_016)),
+            ("1month", secs(2_630_016)),
+            ("1y", secs(31_557_600)),
+            ("1yr", secs(31_557_600)),
+            ("  5s ", secs(5)),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(parse_duration(input), Ok(*expected), "input {input:?}");
+        }
+    }
+
+    #[test]
+    fn accepts_every_documented_unit_spelling() {
+        let one_second = ["sec", "secs", "second", "seconds", "s"];
+        let one_minute = ["m", "min", "mins", "minute", "minutes"];
+        let one_hour = ["h", "hr", "hrs", "hour", "hours"];
+        let one_day = ["d", "day", "days"];
+        let one_week = ["w", "wk", "wks", "week", "weeks"];
+        let groups: &[(&[&str], u64)] = &[
+            (&one_second, 1),
+            (&one_minute, 60),
+            (&one_hour, 3600),
+            (&one_day, 86_400),
+            (&one_week, 604_800),
+        ];
+        for (units, seconds) in groups {
+            for unit in *units {
+                assert_eq!(parse_duration(&format!("1{unit}")), Ok(secs(*seconds)), "unit {unit}");
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_durations() {
+        assert_eq!(parse_duration(""), Err(Error::Empty));
+        assert_eq!(parse_duration("   "), Err(Error::Empty));
+        assert_eq!(parse_duration("abc"), Err(Error::NumberExpected(0)));
+        assert!(matches!(parse_duration("5"), Err(Error::UnknownUnit { .. })));
+        assert!(matches!(parse_duration("5x"), Err(Error::UnknownUnit { .. })));
+        assert_eq!(parse_duration("-1s"), Err(Error::NumberExpected(0)));
+        assert_eq!(parse_duration("1s,2s"), Err(Error::InvalidCharacter(2)));
+        assert_eq!(parse_duration("1."), Err(Error::InvalidCharacter(1)));
+    }
+
+    #[test]
+    fn rejects_overflow_and_sub_nanosecond_precision() {
+        assert_eq!(parse_duration("99999999999999999999s"), Err(Error::NumberOverflow));
+        assert_eq!(parse_duration("18446744073709551615y"), Err(Error::NumberOverflow));
+        assert_eq!(parse_duration("0.5ns"), Err(Error::NumberOverflow));
+        assert_eq!(parse_duration("1.0000000001s"), Err(Error::NumberOverflow));
+    }
+
+    #[test]
+    fn error_messages_match_humantime() {
+        assert_eq!(parse_duration("").unwrap_err().to_string(), "value was empty");
+        assert_eq!(parse_duration("abc").unwrap_err().to_string(), "expected number at 0");
+        assert_eq!(
+            parse_duration("5").unwrap_err().to_string(),
+            "time unit needed, for example 5sec or 5ms"
+        );
+    }
+}
