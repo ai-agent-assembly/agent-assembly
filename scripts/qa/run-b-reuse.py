@@ -23,6 +23,10 @@ from pathlib import Path
 
 import yaml
 
+class SetupError(Exception):
+    """A git or registry problem; exit 2, distinct from INVALIDATED (exit 1)."""
+
+
 REGISTRY = "qa/golden-journeys.yaml"
 JOURNEY = "J79"
 
@@ -30,7 +34,7 @@ JOURNEY = "J79"
 def git(repo: str, *args: str) -> str:
     r = subprocess.run(["/usr/bin/git", "-C", repo, *args], capture_output=True, text=True)
     if r.returncode != 0:
-        raise SystemExit(f"git {' '.join(args)} failed: {r.stderr.strip()}")
+        raise SetupError(f"git {' '.join(args)} failed: {r.stderr.strip()}")
     return r.stdout
 
 
@@ -40,7 +44,7 @@ def patterns(repo: str, rev: str) -> list[str]:
     entry = next((j for j in journeys if j.get("id") == JOURNEY), None)
     pats = (entry or {}).get("run_b_gui_path")
     if not pats or not all(isinstance(p, str) and p for p in pats):
-        raise SystemExit(f"{REGISTRY} {JOURNEY} declares no run_b_gui_path; refusing to treat the set as empty")
+        raise SetupError(f"{REGISTRY} {JOURNEY} declares no run_b_gui_path; refusing to treat the set as empty")
     return list(pats)
 
 
@@ -62,11 +66,11 @@ def blobs(repo: str, rev: str, pats: list[str], strict: bool) -> dict[str, str]:
     # set. When checking, an emptied pattern is a deletion and reports as INVALIDATED below.
     for p in pats if strict else []:
         if not any(matches(path, p) for path in out):
-            raise SystemExit(f"run_b_gui_path pattern {p!r} matches no tracked file at {rev}")
+            raise SetupError(f"run_b_gui_path pattern {p!r} matches no tracked file at {rev}")
     return out
 
 
-def main() -> int:
+def run() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=("record", "check"))
     ap.add_argument("--repo", required=True)
@@ -100,6 +104,14 @@ def main() -> int:
         return 1
     print(f"REUSE_VALID: all {len(now)} GUI-path files are byte-identical to the Run B commit {rec['evidence_commit'][:12]}")
     return 0
+
+
+def main() -> int:
+    try:
+        return run()
+    except SetupError as e:
+        print(f"SETUP_ERROR: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

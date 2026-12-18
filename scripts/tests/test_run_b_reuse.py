@@ -85,7 +85,7 @@ class RunBReuse(unittest.TestCase):
         self.assertNotEqual(rc, 0, out)
         rec2 = Path(self._t.name) / "rec2.json"
         rc, out = run("record", "--repo", self.repo, "--rev", "HEAD", "--out", rec2)
-        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(rc, 2, out)
         self.assertIn("matches no tracked file", out)
 
 
