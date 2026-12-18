@@ -92,6 +92,10 @@ import os, subprocess, sys
 a = sys.argv[1:]
 if a == ["--version"]:
     print("aasm {version}"); sys.exit(0)
+try:
+    open(os.path.join(os.environ["HOME"], "events.log"), "a").write(" ".join(a) + "\\n")
+except OSError:
+    pass
 dd = os.environ.get("AA_DATA_DIR", "/nonexistent"); pidf = os.path.join(dd, "gateway.pid")
 def alive():
     try:
@@ -119,7 +123,7 @@ if a[:1] == ["start"]:
 if a[:1] == ["status"]:
     if "status_always_ok" in FLAWS:
         print("  Health:    \u2713 ok"); sys.exit(0)
-    if "status_notok" in FLAWS:
+    if "status_notok" in FLAWS and os.path.exists(spid):
         print("  Health:    notok"); sys.exit(0)
     up = False
     if sup():
@@ -474,6 +478,42 @@ class HarnessTests(TestCase):
 
     def test_status_that_says_notok_is_not_read_as_healthy(self) -> None:
         self.assertEqual(status(self._j17_with_aasm("status_notok"), "j17.aasm_start_status_stop"), "FAIL")
+
+    def test_health_matcher_accepts_the_real_renderings_and_rejects_lookalikes(self) -> None:
+        ok = H.status_reports_healthy
+        for text in ("  Health:    \u2713 ok\n", "Health:    ok\n", "x\n  Health:    \u2713 ok  (3ms)\n"):
+            self.assertTrue(ok(text), text)
+        for text in ("  Health:    notok\n", "  Health:    not ok\n", "  Health:    \u2717 unreachable\n",
+                     "  DB Health:   \u2713 ok  (1ms)\n", ""):
+            self.assertFalse(ok(text), text)
+
+    def test_status_after_stop_is_probed_before_the_harness_kills_the_daemon(self) -> None:
+        home = self.tmp / "order-home"
+        home.mkdir()
+        bindir = self.tmp / "order-bin"
+        bindir.mkdir()
+        aasm = bindir / "aasm"
+        aasm.write_text(fake_aasm())
+        (bindir / "aa-api-server").write_text(fake_api())
+        for exe in (aasm, bindir / "aa-api-server"):
+            exe.chmod(0o755)
+        real_kill = H.common.kill_owned_daemon
+
+        def spy(pidfile, installed_dir):
+            with open(home / "events.log", "a") as f:
+                f.write("KILL\n")
+            return real_kill(pidfile, installed_dir)
+
+        H.common.kill_owned_daemon = spy
+        try:
+            H.aasm_start_status_stop(aasm, home)
+        finally:
+            H.common.kill_owned_daemon = real_kill
+        events = [e for e in (home / "events.log").read_text().splitlines() if e]
+        self.assertIn("stop", events)
+        after_stop = events[events.index("stop"):]
+        self.assertEqual(after_stop[-1], "KILL", after_stop)
+        self.assertTrue(after_stop[-2].startswith("status"), after_stop)
 
     def test_agent_list_that_accepts_any_key_fails_the_control(self) -> None:
         self.assertEqual(status(self._j17_with_aasm("any_key"), "j17.aasm_start_status_stop"), "FAIL")
