@@ -100,5 +100,45 @@ class MutationTargetsExistTests(unittest.TestCase):
                     lane.NODE_MUTATION[0])
 
 
+def checks(allowed="PASS", deny="PASS", audit="PASS", rest="PASS"):
+    return [{"id": "allowed-control", "status": allowed}, {"id": "redact-only-secret-deny", "status": deny},
+            {"id": "audit-finding-visible", "status": audit}, {"id": "no-raw-secret-at-rest", "status": rest}]
+
+
+class VerdictContract(unittest.TestCase):
+    """The exit-code contract is what release evidence reads, so each row is pinned."""
+
+    def test_plain_runs(self):
+        self.assertEqual(lane.verdict_and_exit(checks(), False, False), ("LANE_PASS", 0))
+        self.assertEqual(lane.verdict_and_exit(checks(deny="FAIL"), False, False), ("LANE_FAIL", 1))
+        # A failed allowed-control fails the lane even though the deny check passes (a vacuous deny).
+        self.assertEqual(lane.verdict_and_exit(checks(allowed="FAIL"), False, False), ("LANE_FAIL", 1))
+
+    def test_a_patched_sdk_run_is_never_a_pass(self):
+        self.assertEqual(lane.verdict_and_exit(checks(), False, True), ("DIAGNOSTIC_PATCHED_SDK_PASS", 3))
+        self.assertEqual(lane.verdict_and_exit(checks(audit="FAIL"), False, True), ("DIAGNOSTIC_PATCHED_SDK_FAIL", 1))
+
+    def test_a_mutation_must_be_caught_by_the_check_that_owns_it(self):
+        self.assertEqual(lane.verdict_and_exit(checks(deny="FAIL"), True, False), ("MUTATION_DETECTED", 1))
+        self.assertEqual(lane.verdict_and_exit(checks(), True, False), ("MUTATION_UNDETECTED", 4))
+        # Failing for another reason (nothing registered at all) is not a detected mutation.
+        self.assertEqual(lane.verdict_and_exit(checks(allowed="FAIL", deny="FAIL"), True, False),
+                         ("MUTATION_WRONG_REASON", 5))
+        self.assertEqual(lane.verdict_and_exit(checks(audit="FAIL"), True, False), ("MUTATION_WRONG_REASON", 5))
+
+
+class SetupErrorsAreNotLaneFailures(unittest.TestCase):
+    def test_main_maps_a_setup_error_to_exit_2(self):
+        original = lane.run
+        try:
+            lane.run = lambda argv: (_ for _ in ()).throw(lane.SetupError("stale mutation needle"))
+            self.assertEqual(lane.main([]), 2)
+            import subprocess
+            lane.run = lambda argv: (_ for _ in ()).throw(subprocess.TimeoutExpired("go build", 1))
+            self.assertEqual(lane.main([]), 2)
+        finally:
+            lane.run = original
+
+
 if __name__ == "__main__":
     unittest.main()
