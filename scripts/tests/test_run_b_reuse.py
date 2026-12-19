@@ -1,5 +1,4 @@
 """run-b-reuse.py: a Run B record is reusable only while every GUI-path blob is unchanged."""
-import json
 import subprocess
 import tempfile
 import unittest
