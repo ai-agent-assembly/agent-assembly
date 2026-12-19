@@ -83,8 +83,9 @@ Existing capability (audited 2026-12-09):
      the owner (pid, session, start time), the digest of any pre-existing target,
      a backup of it, and the digest of what was written.
    - Writes are atomic (write, fsync, rename).
-   - `aasm integrations recover` and an automatic check at the next invocation
-     restore from the journal. Recovery refuses when the target digest matches
+   - `aasm integrations recover` restores from the journal; the check at the
+     next invocation only detects an interrupted operation, refuses to proceed
+     and points at `recover` (it does not restore by itself). Recovery refuses when the target digest matches
      neither the backup nor the written content (another owner changed it), and
      reports instead of overwriting.
    - Unrelated managed keys and resources owned by other sessions are never
@@ -158,7 +159,9 @@ observation; a change to, addition of, or deletion of any file under them
 invalidates it. The set is deliberately wider than the code that opens the
 dialog: a change that does not touch the dialog still forces a new observation,
 which costs one human run and never a false reuse. It is declared in the J79
-entry of `qa/golden-journeys.yaml` (`run_b_gui_path`). It does not name files
+entry of `qa/golden-journeys.yaml` (`run_b_gui_path`) and enforced by
+`scripts/qa/run-b-reuse.py`, which records and compares the blob hash of every
+tracked file under it (tests: `scripts/tests/test_run_b_reuse.py`). It does not name files
 outside this repository (the QA helper) and does not narrow later if a smaller
 set is argued for; narrowing needs a new amendment. Purpose semantics are defined outside the first three paths, so the set
 includes their definition sites: `proto/devint.proto` (the wire `ElevationPurpose` enum, line
@@ -189,9 +192,9 @@ recovery journal and the intent record live in user-writable state. Recovery
 treats them as hints and acts only on a target that passes the own-document,
 root-owned, not-group-or-world-writable check, and refuses when the target
 digest matches neither the recorded pre-state nor the intended state (PR #2908).
-AAASM-6505 hardens recovery against a forged `prior_record` (PR to follow in
-AAASM-6505): recovery stops copying it back into state, and the restore
-authorization prompt names a strict-to-recommended weakening. The residual
+AAASM-6505 (PR #2952, merged) hardens recovery against a forged `prior_record`:
+recovery stops copying it back into state, and every restore prompt warns that a
+process running as the same user could have forged the records. The residual
 remains and is stated here: a same-uid process that writes the intent, the
 backup and the install record can still cause a prompted downgrade, because
 nothing user-writable can authenticate those records; the operator's answer to
@@ -199,6 +202,19 @@ the authorization prompt is the only check. Decision 4's statement that
 recovery "refuses when the target digest matches neither" is true; it must not
 be read as authenticating the record. The AAASM-6505 pull request states the
 same residual.
+
+The independent re-review of 2026-12-18 (`.rc8-evidence/review/adr0043-wp11-2026-12-18.md`)
+found further recovery residuals, addressed in the AAASM-6505 follow-up: recovery
+now asks for its privileged delete/replace to be pinned to the digest just
+checked (it was unpinned), a null `owner_started` no longer skips the liveness
+refusal, and the backup is read only from the work directory without following
+symlinks. The pin is enforced inside the privileged step only by the macOS GUI
+authority; the terminal broker does not yet carry the digest, so on that path a
+file swapped while the operator is at the prompt is still deleted or replaced
+(AAASM-6518, open). Still residual: the intent's `backup` field is a hint, not
+authenticated; the restore
+warning does not distinguish every downgrade; and nothing user-writable can
+authenticate the records (the operator's answer to the prompt is the last gate).
 
 **A4. Unmet and unbuilt items.** AAASM-6498 acceptance criterion 5 (real-binary
 evidence in the isolated guest) is unmet: tier T3 has not been built, and no
@@ -224,8 +240,10 @@ not exist yet and on the A1 scope.
   re-measured here); the four-key
   helper runs executed with positive controls and are recorded as `qa_helper`
   authorization, never as native evidence.
-- Authorship: this section and A1-A4 were written by the implementing agent and
-  have not been independently reviewed.
+- Authorship: this section and A1-A4 were written by the implementing agent. An
+  independent read-only review on 2026-12-18 returned ACCEPT-WITH-CONDITIONS
+  (decisions 1, 2, 4, 5, 7 as policy; 3 and 6 as stated intent until Run B and
+  the final-candidate record exist); its conditions are applied above.
 - Not supported by evidence yet: native GUI authorization (Run B has not been
   observed at the final candidate; A1 defines when an observation is reusable),
   any T3 guest run (A4), `SIGKILL`/reboot recovery on a real host (A4), and

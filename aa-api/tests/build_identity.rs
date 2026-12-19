@@ -7,7 +7,8 @@
 //! `env!("CARGO_BIN_EXE_aa-api-server")` makes cargo build the binary as a
 //! dependency of this test target, so its existence needs no guard.
 
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use aa_runtime::build_identity::{
     parse_version_banner, BuildIdentity, IdentitySource, BUILD_IDENTITY_SOURCE, BUILD_SHA, UNKNOWN_SHA,
@@ -15,15 +16,44 @@ use aa_runtime::build_identity::{
 
 const BIN: &str = env!("CARGO_BIN_EXE_aa-api-server");
 
+/// A binary that unexpectedly starts serving would otherwise hang the suite
+/// forever (the startup-log test relies on a malformed key failing fast), so
+/// every invocation is bounded and killed on overrun.
+const RUN_LIMIT: Duration = Duration::from_secs(60);
+
+fn output_within_limit(mut cmd: Command) -> Output {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn aa-api-server");
+    let started = Instant::now();
+    loop {
+        if child.try_wait().expect("poll aa-api-server").is_some() {
+            return child.wait_with_output().expect("collect aa-api-server output");
+        }
+        if started.elapsed() > RUN_LIMIT {
+            let _ = child.kill();
+            let out = child.wait_with_output().expect("collect killed aa-api-server output");
+            panic!(
+                "aa-api-server did not exit within {RUN_LIMIT:?} (it must fail fast or exit); partial output:\n{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn version_output() -> String {
     // A key and bind address are set to prove `--version` does not need them,
     // and that it exits instead of starting a server.
-    let out = Command::new(BIN)
-        .arg("--version")
+    let mut cmd = Command::new(BIN);
+    cmd.arg("--version")
         .env("AASM_API_KEY", "aa_test123")
-        .env("AA_API_ADDR", "127.0.0.1:0")
-        .output()
-        .expect("run aa-api-server --version");
+        .env("AA_API_ADDR", "127.0.0.1:0");
+    let out = output_within_limit(cmd);
     assert!(out.status.success(), "aa-api-server --version should exit 0");
     String::from_utf8(out.stdout).expect("--version output is UTF-8")
 }
@@ -65,12 +95,11 @@ fn version_output_never_reports_an_empty_sha_as_authoritative() {
 /// malformed `AASM_API_KEY` (fail-fast, no port bound) still names the build.
 #[test]
 fn startup_log_states_the_build_identity() {
-    let out = Command::new(BIN)
-        .env("RUST_LOG", "info")
+    let mut cmd = Command::new(BIN);
+    cmd.env("RUST_LOG", "info")
         .env("AASM_API_KEY", "aa_test123")
-        .env("AA_API_ADDR", "127.0.0.1:0")
-        .output()
-        .expect("spawn aa-api-server");
+        .env("AA_API_ADDR", "127.0.0.1:0");
+    let out = output_within_limit(cmd);
     assert!(!out.status.success(), "malformed AASM_API_KEY should fail fast");
 
     // tracing's default writer is stdout; capture both rather than assume.
@@ -107,10 +136,30 @@ fn the_sha_is_embedded_in_the_binary_bytes() {
 /// silently ignored while a server starts.
 #[test]
 fn unknown_argument_is_rejected_with_exit_2() {
-    let out = Command::new(BIN)
-        .arg("--bogus")
-        .env("AA_API_ADDR", "127.0.0.1:0")
-        .output()
-        .expect("spawn aa-api-server");
+    let mut cmd = Command::new(BIN);
+    cmd.arg("--bogus").env("AA_API_ADDR", "127.0.0.1:0");
+    let out = output_within_limit(cmd);
     assert_eq!(out.status.code(), Some(2));
+}
+
+/// In a git checkout the build must have recorded a real commit. Without this
+/// a build that lost its identity (no `long_version`, or a build script that
+/// stopped finding git) states "unknown" in both the banner and `BUILD_SHA`, and
+/// the equality assertions above hold vacuously.
+#[test]
+fn a_build_from_a_git_checkout_states_a_real_commit_in_its_banner() {
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    if !workspace.join(".git").exists() {
+        eprintln!("NOT_MEASURED: not a git checkout, so there is no commit to expect");
+        return;
+    }
+    assert_ne!(BUILD_SHA, UNKNOWN_SHA, "a git checkout must embed its commit");
+    assert!(
+        BUILD_SHA.len() >= 7 && BUILD_SHA.chars().all(|c| c.is_ascii_hexdigit()),
+        "BUILD_SHA should be a hex commit id, got {BUILD_SHA:?}"
+    );
+    assert!(
+        version_output().contains(BUILD_SHA),
+        "--version must print the compiled commit {BUILD_SHA}"
+    );
 }

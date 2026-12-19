@@ -540,6 +540,14 @@ def aasm_gateway_lifecycle(aasm: Path, policy: Path, home: Path, timeout: float 
     return ok, detail, pre
 
 
+def status_reports_healthy(text: str) -> bool:
+    """Whether `aasm status` output says `Health: ok`. Anchored to the line start (not
+    "DB Health:") with at most one status glyph before `ok`, so "Health: notok" or
+    "Health: not ok" never reads as healthy. Matches the plain output the harness
+    obtains under NO_COLOR=1."""
+    return re.search(r"(?m)^\s*Health:\s+(?:[^\w\s]\s+)?ok\b", text) is not None
+
+
 def aasm_start_status_stop(aasm: Path, home: Path, timeout: float = 60.0) -> tuple[bool, str, bool]:
     """The documented installed quickstart: `aasm start --mode local`, `aasm status`,
     `aasm agent list` / `aasm topology overview`, `aasm stop` (README "Running with Docker
@@ -570,13 +578,10 @@ def aasm_start_status_stop(aasm: Path, home: Path, timeout: float = 60.0) -> tup
             out.seek(0)
             return rc, out.read().decode("utf-8", "replace")
 
-    def healthy(text: str) -> bool:
-        return re.search(r"Health:\s+\S*\s*ok\b", text) is not None
-
     problems: list[str] = []
     controls = True
     pre_rc, pre_out = sh("status", "--api-url", f"http://127.0.0.1:{port}")
-    if pre_rc == 0 or healthy(pre_out):
+    if pre_rc == 0 or status_reports_healthy(pre_out):
         controls = False
         problems.append("CONTROL FAILED: `aasm status` reported health before anything was started")
     try:
@@ -587,10 +592,10 @@ def aasm_start_status_stop(aasm: Path, home: Path, timeout: float = 60.0) -> tup
         st_rc, st_out = 1, ""
         while time.monotonic() < deadline:
             st_rc, st_out = sh("status")
-            if st_rc == 0 and healthy(st_out):
+            if st_rc == 0 and status_reports_healthy(st_out):
                 break
             time.sleep(0.5)
-        if st_rc != 0 or not healthy(st_out):
+        if st_rc != 0 or not status_reports_healthy(st_out):
             problems.append(f"`aasm status` after start: exit {st_rc}, no `Health: ok`: {st_out.strip()[-200:]!r}")
         for cmd in (("agent", "list"), ("topology", "overview")):
             rc, out = sh(*cmd)
@@ -602,13 +607,16 @@ def aasm_start_status_stop(aasm: Path, home: Path, timeout: float = 60.0) -> tup
             problems.append("CONTROL FAILED: `aasm agent list` succeeded with a key the server was not started with")
     finally:
         stop_rc, stop_out = sh("stop")
+        # Probed BEFORE the harness kills the daemon itself: otherwise an `aasm stop`
+        # that exits 0 and stops nothing would still pass, the cleanup below being
+        # what made the post-stop status read as down.
+        post_rc, post_out = sh("status", "--api-url", f"http://127.0.0.1:{port}")
         # The PID file is written by the candidate under test, so its PID is untrusted input:
         # signal it only if it provably executes a binary from the installed dir.
         common.kill_owned_daemon(home / ".aasm" / "gateway.pid", aasm.parent)
     if stop_rc != 0:
         problems.append(f"`aasm stop` exit {stop_rc}: {stop_out.strip()[-160:]!r}")
-    post_rc, post_out = sh("status", "--api-url", f"http://127.0.0.1:{port}")
-    if post_rc == 0 or healthy(post_out):
+    if post_rc == 0 or status_reports_healthy(post_out):
         controls = False
         problems.append("CONTROL FAILED: `aasm status` still reported health after `aasm stop`")
     detail = "; ".join(problems) or "start -> status (Health ok) -> agent list + topology overview (authenticated) -> stop"

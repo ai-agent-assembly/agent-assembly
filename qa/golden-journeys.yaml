@@ -2289,8 +2289,9 @@ journeys:
   # globs is identical to the one recorded with the observation; any change,
   # addition or deletion under them invalidates it. Deliberately wider than the
   # code that opens the dialog: a needless re-observation costs one human run, a
-  # false reuse costs a wrong native-authorization claim. Declaration only; no
-  # checker consumes it yet.
+  # false reuse costs a wrong native-authorization claim. Consumed by
+  # scripts/qa/run-b-reuse.py (record/check), which reads this list from the
+  # registry at the commit under test.
   run_b_gui_path:
   - aa-devtool-claude-code/src/**
   - aa-runtime/src/devint/**
