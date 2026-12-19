@@ -8,6 +8,20 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
+/// An owner that recorded the operation and is provably gone: a child that has
+/// already exited and been reaped, with a start time. Recovery refuses a record
+/// whose owner cannot be shown to be gone (AAASM-6505), so a fixture that wants
+/// to reach the later "file matches neither recorded state" refusal must model a
+/// dead owner, not the unprovable `owner_pid: 0` with no start time.
+fn dead_owner_pid() -> u32 {
+    let mut child = Command::new("true").spawn().expect("spawn `true`");
+    let pid = child.id();
+    child.wait().expect("reap child");
+    pid
+}
+
+const DEAD_OWNER_STARTED: &str = "Thu Jan  1 00:00:00 1970";
+
 fn aasm(state: &Path, managed_root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_aasm"))
         .args(["integrations", "recover"])
@@ -55,8 +69,8 @@ fn recover_refuses_and_leaves_a_file_that_matches_neither_recorded_state() {
     std::fs::create_dir_all(&work).unwrap();
     let intent = serde_json::json!({
         "operation": "install",
-        "owner_pid": 0,
-        "owner_started": null,
+        "owner_pid": dead_owner_pid(),
+        "owner_started": DEAD_OWNER_STARTED,
         "target": target,
         "pre_sha256": null,
         "backup": null,
@@ -135,7 +149,8 @@ fn json_output_reports_a_refused_recovery_as_a_versioned_json_line() {
     let work = work_dir(&state);
     std::fs::create_dir_all(&work).unwrap();
     let intent = serde_json::json!({
-        "operation": "install", "owner_pid": 0, "owner_started": null, "target": target,
+        "operation": "install", "owner_pid": dead_owner_pid(), "owner_started": DEAD_OWNER_STARTED,
+        "target": target,
         "pre_sha256": null, "backup": null, "intended_sha256": "00".repeat(32),
         "created_at_unix_secs": 0, "prior_record": null, "prior_backup": null,
     });
