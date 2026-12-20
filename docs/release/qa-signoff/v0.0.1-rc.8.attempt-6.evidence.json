@@ -1,0 +1,1646 @@
+{
+  "artifacts": {
+    "J08": {
+      "j08-c-allow-deny": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j08-c-artifacts-bound-to-candidate": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "fw_control.py": "sha256:e34d767b0a8853be401e9710534d4b4c4beb74fb11e29b36a504b9e732f0cff3",
+        "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+        "golden-path.v2-read-deny.yaml": "sha256:c840f8ab2892a9ca7de5d6164e8b73a6fb9ad254419acda9426528fdaf4878c5",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+        "sdk_driver.py": "sha256:f4684c23de1fb4adba758518100b998ec8dcb1ccb1ccbebcf24144ad9fa13a79"
+      },
+      "j08-c-binary-identity": {
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j08-c-install-clean-venv-native-core": {
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j08-c-register-governed-agent": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      }
+    },
+    "J53": {
+      "j53-artifacts-bound-to-candidate": {
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-gateway/Dockerfile": "sha256:7577a0d5ad61cadba1dd528ffd50dce93e9cac4c5596b6a8456aeb315fc9b273",
+        "docker.yml": "sha256:d3d5b6fda83e9ceb7d0229038dcd468a99a009247779e651a762ab2a59b11192",
+        "policy-sample": "sha256:c71130f01895e08aa0e22a33df3b0b3b0cb0f238255d5fb7439a73b211ea5587"
+      },
+      "j53-dockerfile-contract": {
+        "aa-gateway/Dockerfile": "sha256:7577a0d5ad61cadba1dd528ffd50dce93e9cac4c5596b6a8456aeb315fc9b273"
+      },
+      "j53-docs-container-operation": {
+        "docs-tree": "sha256:730e5dd6b4b0272f84496426ade59d917f875813371316314c7a8b5094921319"
+      },
+      "j53-gateway-binary-identity": {
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33"
+      },
+      "j53-gateway-start-health-stop": {
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "policy-sample": "sha256:c71130f01895e08aa0e22a33df3b0b3b0cb0f238255d5fb7439a73b211ea5587"
+      },
+      "j53-publish-workflow-contract": {
+        "docker.yml": "sha256:d3d5b6fda83e9ceb7d0229038dcd468a99a009247779e651a762ab2a59b11192"
+      }
+    },
+    "J56": {
+      "j56-c-allow-read-file": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j56-c-applied-policy-stays-enforced": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j56-c-artifacts-bound-to-candidate": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "fw_control.py": "sha256:e34d767b0a8853be401e9710534d4b4c4beb74fb11e29b36a504b9e732f0cff3",
+        "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+        "golden-path.v2-read-deny.yaml": "sha256:c840f8ab2892a9ca7de5d6164e8b73a6fb9ad254419acda9426528fdaf4878c5",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+        "sdk_driver.py": "sha256:f4684c23de1fb4adba758518100b998ec8dcb1ccb1ccbebcf24144ad9fa13a79"
+      },
+      "j56-c-audit-correlation": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j56-c-binary-identity": {
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j56-c-deny-delete-file-typed-no-sideeffect": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j56-c-install-clean-venv-native-core": {
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j56-c-policy-flip-changes-behavior": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+        "golden-path.v2-read-deny.yaml": "sha256:c840f8ab2892a9ca7de5d6164e8b73a6fb9ad254419acda9426528fdaf4878c5",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j56-c-register-authenticated": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j56-c-send-email-approval-or-gap": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j56-c-unwired-callbacks-control": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      }
+    },
+    "J59": {
+      "j59-artifacts-bound-to-candidate": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "dashboard_ops.mjs": "sha256:6e3a1786e83266508d5e2ca6aaa97c08862a9cc6299edb2f96b2b18f10314b0e",
+        "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+        "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc",
+        "malformed.yaml": "sha256:073de9825f9a39aff7b986844507146f45b01f762381cb052b49f78855721e9f",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+        "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768",
+        "tool-calls.jsonl": "sha256:e4fc11a3fbbdc57e6a6aa6efd9357bdea8d0906a56ab8e7b99f8eeba6da108ff"
+      },
+      "j59-binary-identity": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j59-live-stack-up": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j59-s10-diagnose-failures": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "malformed.yaml": "sha256:073de9825f9a39aff7b986844507146f45b01f762381cb052b49f78855721e9f"
+      },
+      "j59-s11-rollback": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j59-s12-core-value-no-agent-change": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+        "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+        "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768"
+      },
+      "j59-s2-start-health": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j59-s3-auth-enforced": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j59-s3-org-scoped-audit-filter": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+      },
+      "j59-s3-tenancy-team-model": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j59-s4-policy-load": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77"
+      },
+      "j59-s5-engine-allow-deny-approval": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+        "tool-calls.jsonl": "sha256:e4fc11a3fbbdc57e6a6aa6efd9357bdea8d0906a56ab8e7b99f8eeba6da108ff"
+      },
+      "j59-s5-live-agent-action-governed": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+        "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768"
+      },
+      "j59-s6-dashboard-asset-served": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j59-s6-dashboard-operations": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "dashboard_ops.mjs": "sha256:6e3a1786e83266508d5e2ca6aaa97c08862a9cc6299edb2f96b2b18f10314b0e"
+      },
+      "j59-s6-s7-cli-operations": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j59-s7-audit-events-of-governed-action": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+      },
+      "j59-s8-policy-change-apply": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc"
+      },
+      "j59-s9-applied-policy-stays-enforced": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+        "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+        "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+        "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768"
+      },
+      "j59-s9-change-flips-outcome": {
+        "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+        "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+        "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+        "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc",
+        "tool-calls.jsonl": "sha256:e4fc11a3fbbdc57e6a6aa6efd9357bdea8d0906a56ab8e7b99f8eeba6da108ff"
+      }
+    }
+  },
+  "candidate": {
+    "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
+    "repo": "ai-agent-assembly/agent-assembly"
+  },
+  "catalog": {
+    "catalog_version": "1",
+    "path": "qa/golden-journeys.yaml",
+    "requirements_digest": "sha256:11aac3af529793ba7df1e72e80cd4e82f40c411f05f8748ace57c1cb21b76f27"
+  },
+  "evidence_version": "1",
+  "generated_at": "2026-12-20T14:19:18Z",
+  "harness": {
+    "scripts/qa/build-release-evidence.py": "git-blob:6db0ab2c7335aa6a322ce9339046304ae36fb8a0",
+    "scripts/qa/publication_obligations.py": "git-blob:e0814dfcdaf01fcdb152ece6bf9ee3376f07e02c",
+    "scripts/qa/registry_digest.py": "git-blob:b44e7e248b5f3016f38f346b5821ebd10ed0aa19",
+    "scripts/qa/validate-golden-journeys.py": "git-blob:8ceba934e1a174ed6f0f5ad396111fe8d6ff8a69"
+  },
+  "journeys": [
+    {
+      "digest": "sha256:73930b0bbef80334792bc68517c84c18c82289b9a3846466b0b03d38f8693eec",
+      "evidence_cell": "B1 candidate harness (`scripts/qa/b1/candidate_harness.py`, harness_version 2) at J, platform darwin/aarch64, against release-profile packages built LOCALLY from J (`E/candJ-604774b7b/b1rel-r1.out`: `BUILD exit=0`, release profile, 3m53s, 2026-12-19T16:10Z; packaged in the `release.yml` tar layout by `b1-release-pack.sh`, `b1pack-r1.out` rc=0, heavy-runs `rc8-J-b1rel` and `rc8-J-b1pack` exit 0, `HARNESS j04 exit=0`). Release binary digests (`b1-release/release-bin-digests.txt`): aasm `7700317e\u2026e03e`, aa-gateway `75a7b173\u20262edc`, aa-runtime `0658ed2c\u2026588a`, aa-proxy `2b33c78c\u20268c5c`, aa-api-server `b373b554\u20262f9c`; tarball digests in `b1-release/SHA256SUMS.tarballs`. Embedded J SHA: aasm 1, aa-gateway 2, aa-runtime 1, aa-proxy 2, **aa-api-server 2**. **QA-I5-APISHA is resolved for aa-api-server:** at I5 the heavy-run `rc8-I5-b1rel` exited 95 because `aa-api-server` embedded no commit (count 0 in the debug and the release build); at J (#2950, AAASM-6514) the same local script's assertion that every listed binary embeds the sha passes, `b1rel-r1.out` ends `DONE rc=0` and prints `aa-api-server embedsH=2` (`H` is a variable label inherited from the H script that here holds the J sha), and the debug aa-api-server also embeds the J sha twice (`e1.out`). `aa-keygen` still carries no embedded sha (`MISSING aa-keygen` in `e1.out`), so its identity rests on its digest only. J04 at J (`b1-release/j04.json`, overall `CANDIDATE_PASS_PUBLICATION_PENDING`): 16 of 16 candidate checks PASS (15 at I5), 0 failed, 0 not run, 6 publication checks PENDING (never executed), 1 not covered (`j04.ac.cargo_install_aa_cli_docs_decision`, a documentation judgement no check asserts). These are LOCAL_EQUIVALENT artifacts, not the CI-built, signed ones: they cannot serve as the candidate digests that the publication checks compare against, so the PUBLICATION_PENDING obligation is not assembled from them. The H, I, I3 and I5 results are superseded and not used.",
+      "evidence_ref": "**PARTIAL** (candidate installer checks 16 of 16 PASS on locally built release-profile packages at J; hosted CI-built artifacts not used; LOCAL_EQUIVALENT)",
+      "execution_lanes": [
+        "release"
+      ],
+      "fidelity": "published_artifact",
+      "id": "J04",
+      "lifecycle_state": "manual_live",
+      "negative_control": null,
+      "platforms": [],
+      "priority": "P0",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:5d00854e8096040c93c88cfdc22e93ce53e1d9fccb5bf94e4ee038de5da56f1a",
+      "evidence_cell": "`scripts/qa/j08-j56-candidate-harness.py --journey J08` at J with the J binaries and the J wheel (`sha256:781d5f0f\u20262114`, sdk `54a9619\u2026`): CANDIDATE_VERIFIED, 6 candidate checks PASS (`E/candJ-604774b7b/res/J08.json`; first run in the `e2.out` journeys step, exit 0, rerun in `journeys-r1.out`, heavy-run `rc8-J-journeys` exit 0). Owed after publication: `j08-published-python-sdk-governed-agent`. The README-wiring check is a recorded static-analysis gap in the obligations file, not a credited PASS. Not waived.",
+      "evidence_ref": "**PUBLICATION_PENDING** (candidate checks verified at J with python-sdk 54a9619; 1 published-SDK check owed)",
+      "execution_lanes": [
+        "release"
+      ],
+      "fidelity": "published_artifact",
+      "id": "J08",
+      "lifecycle_state": "manual_live",
+      "negative_control": null,
+      "obligation": {
+        "candidate_checks": [
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "fw_control.py": "sha256:e34d767b0a8853be401e9710534d4b4c4beb74fb11e29b36a504b9e732f0cff3",
+              "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+              "golden-path.v2-read-deny.yaml": "sha256:c840f8ab2892a9ca7de5d6164e8b73a6fb9ad254419acda9426528fdaf4878c5",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+              "sdk_driver.py": "sha256:f4684c23de1fb4adba758518100b998ec8dcb1ccb1ccbebcf24144ad9fa13a79"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-artifacts-bound-to-candidate@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j08-c-artifacts-bound-to-candidate",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_tampered_wheel_digest_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-binary-identity@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j08-c-binary-identity",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_wrong_version_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-install-clean-venv-native-core@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j08-c-install-clean-venv-native-core",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_missing_native_core_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-register-governed-agent@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j08-c-register-governed-agent",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_registration_failing_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-allow-deny@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j08-c-allow-deny",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_delete_allowed_leaves_side_effect_fails",
+            "status": "PASS"
+          }
+        ],
+        "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
+        "depends_on": [
+          {
+            "event": "SDK release publishes the wheel to PyPI",
+            "repo": "python-sdk"
+          },
+          {
+            "event": "release.yml publish (GitHub Release assets)",
+            "repo": "agent-assembly"
+          }
+        ],
+        "failure_response": {
+          "deadline_hours": 24,
+          "notify": [
+            "release-owner"
+          ],
+          "proposed_actions": [
+            "do not announce the release as Python-SDK-ready; record J08 as failed post-publication",
+            "file a Bug against AAASM-4530 naming the failing check id, the candidate SHA and the wheel digest",
+            "if the published wheel differs from the candidate wheel, re-run the SDK publish job on the same SHA before any announcement"
+          ]
+        },
+        "journey": "J08",
+        "pending_checks": [
+          {
+            "automated_procedure": "j08-published-python-sdk-governed-agent",
+            "channel": "pypi",
+            "command": "pip install --pre agent-assembly==<sdk version> in a clean venv with network, then python3 -I scripts/qa/j08-j56-candidate-harness.py --journey J08 ... --sdk-wheel <downloaded wheel>",
+            "expected": "the published agent-assembly wheel for the tag's lockstep version installs from PyPI, its `_core` imports and every J08 harness check passes against the published release binaries; public-docs discoverability is NOT probed by the automated runner",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#pypi-python-sdk-check-fails",
+            "id": "j08-published-python-sdk-governed-agent",
+            "why_publication_only": "the published SDK only exists on PyPI after the SDK release job runs; the wheel built from the pinned SHA is not proven byte-identical to it, and docs discoverability needs the live public docs site"
+          }
+        ],
+        "registry_digest": "sha256:5d00854e8096040c93c88cfdc22e93ce53e1d9fccb5bf94e4ee038de5da56f1a",
+        "unrecorded_candidate_checks": [
+          {
+            "artifact_digests": {
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j08-c-readme-snippet-matches-wiring@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "static_analysis",
+            "id": "j08-c-readme-snippet-matches-wiring",
+            "reason": "static_analysis is not in the registry fidelity enum or in CANDIDATE_FIDELITIES, so the check cannot be a candidate check; it is a text search of the wheel, not a behaviour proof. The runtime j08-c-allow-deny check covers the behaviour. This is a recorded gap, not a PASS credited to the obligation.",
+            "status": "PASS"
+          }
+        ]
+      },
+      "platforms": [],
+      "priority": "P0",
+      "status": "PUBLICATION_PENDING"
+    },
+    {
+      "digest": "sha256:64d00dd0c34fa3f66973684a1690f085632406f4868c951f971dede31b11edfb",
+      "evidence_cell": "B1 candidate harness at J against the same locally built release-profile packages as J04 (`b1pack-r1.out`: `HARNESS j17 exit=0`; `b1-release/j17.json`, overall `CANDIDATE_PASS_PUBLICATION_PENDING`): 7 of 7 candidate checks PASS (6 at I5), 0 failed, 0 not run, 3 publication checks PENDING, 3 acceptance criteria not covered (`j17.ac.docs_not_only_cargo_run`, `j17.ac.policy_format_unambiguous`, `j17.ac.aasm_status_topology_agent_list_healthy`: the harness records them as judgement items it does not assert). LOCAL_EQUIVALENT, not CI-built signed artifacts, same limits as J04. **What changed since I5:** #2951 (AAASM-6515) added the check `j17.aasm_start_status_stop` (the documented installed-release path: `aasm start`, `aasm status`, `aasm stop`) and it PASSES at J; J21's `--run` also executes the README's installed-release quickstart (`res/j21-run.out`, see J21), so the I5 limit that no check exercised that documented path no longer applies to the `start` / `status` / `stop` sequence. Whether the three uncovered criteria are met remains NOT_VERIFIED: the harness record still lists them unasserted at J, and this file did not judge the docs. The H docs-and-behaviour finding is **bound to H bdcca94a7, not rerun at J**. The obligations entry for J17 is rebound to J but J17 is not PUBLICATION_PENDING in this table, so the checker reports its obligation entry as not admissible (see Verdict).",
+      "evidence_ref": "**PARTIAL** (candidate gateway checks 7 of 7 PASS on locally built release-profile packages at J, now including the documented `aasm start/status/stop` path; three judgement criteria stay unasserted; hosted CI-built artifacts not used; LOCAL_EQUIVALENT)",
+      "execution_lanes": [
+        "release"
+      ],
+      "fidelity": "published_artifact",
+      "id": "J17",
+      "lifecycle_state": "manual_live",
+      "negative_control": null,
+      "platforms": [],
+      "priority": "P0",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:44cfb13939edd52a3a99640321b35096888e9eb928ff2dc93512add192c49f56",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 1 of 1 J19 rows PASS (group 0).",
+      "evidence_ref": "**PASS** (lane A, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J19",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-cli/tests/run_policy_fail_closed.rs (fail-closed regression)",
+      "platforms": [],
+      "priority": "P0",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:e3ef95c1183ab8ba2ac8681ec068f17cf6bdb897a8ec7468f71c67d49a5d5535",
+      "evidence_cell": "Local at J: `verify-documented-commands.py --selftest` exit 0 and `--check-coverage` exit 0 (`E/negctlI-604774b7b/J21selftest.log`, `J21coverage.log`: \"Coverage OK: 62 documented command(s), 27 executed, 33 allowlisted.\"; 61, 26 and 33 at I5), `--run` (\"All 27 executed commands passed.\", `E/candJ-604774b7b/res/j21-run.out`; `e2.out`: `STEP j21_run EXIT=0`, heavy-run `rc8-J-e2`). The extra executed command is the README installed-release quickstart added by #2951 (AAASM-6515): `res/j21-run.out` records \"OK README.md [Running with Docker Compose]: the README's installed-release quickstart (AAASM-6515): `aasm start` serves the API, `aasm status` reports `Health: ok`, and `aasm stop` stops it so a following `aasm status` is no longer healthy.\" **Hosted at J:** `docs-governance-gate / Verify documented commands (Linux)` job 155812165371 success (log read: the same 62, 27 and 33 and \"All 27 executed commands passed.\"), `docs-governance-gate / Build mdBook (governance)` job 155812165338 success (log read: \"HTML book written\"), and, conclusion read only, `doc-links-gate / Check internal doc links` 155812165553, `docs-governance-gate / Version-drift gate` 155812165330, `Metadata-drift gate` 155812165478 and `Docs Governance Success` 155816641620, all success. Not run: a local `mdbook build` at J (the hosted build stands in). Caveats carried: the script proves the commands against a debug build; lifecycle `partial`.",
+      "evidence_ref": "**PASS** (local selftest, coverage and `--run` exit 0 at J, plus the hosted docs gates in the J push run)",
+      "execution_lanes": [
+        "pr"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J21",
+      "lifecycle_state": "partial",
+      "negative_control": "AAASM-6302 (ST-14, independent QA, macOS Apple Silicon host, candidate e84c3dc5a plus this branch): `verify-documented-commands.py --selftest` passed (a) unclassified-uncovered, (b) failing-executor-reported and a new (c) indented-fence-extracted (falsified by reverting the fence regex: (c) then fails); `--check-coverage` reported exactly the 10 new blocks UNCOVERED before they were classified (so the extension is not vacuous), then OK (54 blocks, 20 executed, 33 allowlisted); `--run` passed 20 of 20 on a warm binary. The first `--run` on freshly built binaries failed 2 pre-existing executors (`aasm --version` 15s timeout, `aasm gateway start` not ready in 10s) -- explained, not waived: the same executors passed once the new binaries had completed macOS first-launch validation, and the orphaned aa-gateway the timed-out start left behind was proven to be this session's (private target dir, worktree cwd) before it was stopped. Still `partial`: the Linux-only blocks (live `--isolation process|auto` launches, Troubleshooting transcript) are ALLOWLISTED by design and were run by hand on macOS only, where they refuse; no Linux host was available, so the Linux outcome the docs show is untested here. The journey also still excludes the public docs repo, which carries its own Runtime 2.0 claims (follow-up).",
+      "platforms": [],
+      "priority": "P0",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:d8d37023b94f5ea1f7b5d0736d334f7fca2f98c51c92de9bb3c4c1efb779b99b",
+      "evidence_cell": "Negative-control run at J (`E/negctlI-604774b7b/run.out`, HEAD J (`604774b7b3b7c865df95a3c65a8d100502cd648c`) before and after, tree clean (`GUARD` lines in `run.out`)): J24 1/1 PASS (0.023 s). Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 1 of 1 J24 rows PASS (group 1).",
+      "evidence_ref": "**PASS** (lane A and negative control, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J24",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-gateway/tests/cross_layer_policy_consistency_test.rs::policy_without_the_guard_clause_produces_no_deny \u2014 a real differential: two structurally different real policy documents through the same real lower_to_ebpf, asserting the deny is present for one and absent for the other (AAASM-5877)",
+      "platforms": [],
+      "priority": "P0",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:65d6b3b0bac66d398731b9a0ecb6e801d1d10090f0cba547447abf87d378698a",
+      "evidence_cell": "Wording recorded as founder-approved in an agent-written record (no durable founder record; see Waivers) (replaces the earlier claim that the SDK or proxy applies `Decision::Redact`): J27 is **scrub-or-deny**, i.e. a finding that cannot be scrubbed is denied and never forwarded raw, and the earlier \"Redact application\" claim is withdrawn (docs: `docs/src/policy-reference.md`, #2904, AAASM-6469). Evidence at J: `scripts/qa/j27-sdk-scrub-or-deny-lane.py` LANE_PASS, 4 checks (`E/candJ-604774b7b/res/j27.json`, `j27.out`; `e2.out` journeys step exit 0, rerun in `journeys-r1.out` exit 0; gateway `05eb6ab7\u20263b33`, runtime `9a340349\u20264510`, wheel `781d5f0f\u20262114`, mutation none). **New at J, the Node and Go real-SDK lane** (`scripts/qa/j27-node-go-lane.py`, #2957, AAASM-6469; heavy-run `rc8-J-j27lane`, submitted 2026-12-19T22:59:58Z, exit 0 at 2026-12-20T13:04:42Z; `E/candJ-604774b7b/j27/run-r1.out`, `tree-dirty=0`): checkouts `node-sdk` `75fa9ae55dd2cfbb051996f546db2a52a5b54204` and `go-sdk` `0bbf2f54ba5f5a989d2fe24304a78c2585244849` (`sdk-heads.txt`), native shims built with `cargo build --locked` from each checkout (node shim `221ba226\u2026ddba`, go dylib `aa5470cf\u20262f32`), driven against the J gateway and runtime digests above. Go: LANE_PASS (`go-report.json`); Node: LANE_PASS (`node-report.json`); each 4 of 4 checks PASS (`allowed-control`, `redact-only-secret-deny`, `audit-finding-visible`, `no-raw-secret-at-rest`), `diagnostic_patch` false. With `--mutate` (`sdk-ignore-deny`) each reports MUTATION_DETECTED: `redact-only-secret-deny` FAIL and the other three PASS (`go-report-mutate.json`, `node-report-mutate.json`; the script exits 1 on a detected mutation, as the run log shows). **Limit, stated plainly:** the Go head equals `main` of `ai-agent-assembly/go-sdk` when read with `gh api` on 2026-12-20 (compare: identical, ahead 0, behind 0), but the Node head is the head of the still-OPEN node-sdk pull request #556 (`gh pr view`, 2026-12-20), not `main`. A rerun against merged node-sdk `main` is owed after the owner merges #557 and then #556 (per the coordinator brief; #557 is also OPEN). MCP gzip request tests (`aa-proxy --test refusal_evidence`, `E/j83slice-I-604774b7b/j27-gzip.log`, exit 0): 4 tests run, 4 passed. Negative-control run at J (`E/negctlI-604774b7b/run.out`, HEAD J before and after, tree clean, 1 test run in 8.320 s): J27 1/1 PASS. Lane A at J: 38 of 38 J27 rows PASS (groups 2 to 8). Not closed, stated limits: the Node run is not against a released or merged Node SDK; registry lifecycle `partial`. The mutation cells (a, b, c, e) of the H plan were not rerun at J (`scripts/j27-mutation.sh` was not run); the `sdk-ignore-deny` mutation of the Node and Go lane is a different, narrower control.",
+      "evidence_ref": "**PARTIAL** (scrub-or-deny holds at J: Python SDK lane LANE_PASS, Node and Go real-SDK lanes LANE_PASS with the sdk-ignore-deny mutation detected in each, MCP gzip tests 4/4, all 38 registry selectors; the Node run used an unmerged SDK pull-request head; moving J27 off partial is a founder call)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J27",
+      "lifecycle_state": "partial",
+      "negative_control": "aa-gateway/tests/sensitive_data_producer_test.rs::primary_a_write_failure_leaves_the_decision_intact_and_is_counted \u2014 genuine fault injection via FailingStore: asserts the lost row is actually counted (written=0, write_failures=1) while the enforcement decision stays unaffected, proving projection-write failures are observable rather than silently dropped (AAASM-5877)",
+      "platforms": [],
+      "priority": "P0",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:de46e9dc10419e7a6164a7b2431bc0f64a93b02237f6b32f8ac1d66ceae4b979",
+      "evidence_cell": "At I5 this row rested on the verification-only `workflow_dispatch` run 49936114414 (`e2e \u2014 eBPF (Linux)` suites of 8, 8 and 5 passed). **There is no such run at J.** The J push run 50497084831 (head_sha J) SKIPPED `e2e \u2014 eBPF (Linux)` job 155812166453, `eBPF probes build (Linux nightly)` 155812166207 and `aa-ebpf cross-target build` 155812165934 by path gating (`gh run view 50497084831 --json jobs`, read 2026-12-20), and no local Linux eBPF run was made at J. The I5 observations are **bound to I5 db2ed46a0, not rerun at J, and not carried**: no path under `aa-ebpf*` changed from I5 to J, but `Cargo.toml` and `Cargo.lock` did (sqlx 0.9.1, rusqlite 0.43, wasmtime 50.0.5, per WP11 Q3) and those are not release-mechanical paths for rule R1. Owed: a verification-only dispatch of `ci.yml` at J (a coordinator action, not taken by this change).",
+      "evidence_ref": "**PARTIAL** (no J evidence: the hosted eBPF jobs were skipped in the J push run and no verification-only dispatch exists at J; the I5 result is bound to I5, not carried)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J41",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-integration-tests/tests/e2e_ebpf.rs::ebpf_catches_traffic_that_bypasses_proxy \u2014 simulates the SDK/proxy layers being absent and asserts the eBPF layer independently observes the traffic they would otherwise have caught (AAASM-5877)",
+      "platforms": [
+        "linux"
+      ],
+      "priority": "P0",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:71166f9123a146aa61d1cd49cafb92d62d2a0732955f0e8325f1233cd60fc130",
+      "evidence_cell": "`scripts/qa/j53-candidate-harness.py` at J (`E/candJ-604774b7b/res/J53.json`; locally built; aa-gateway `sha256:05eb6ab7\u20263b33`): CANDIDATE_VERIFIED, 6 checks PASS on the first run (`e2.out` journeys step `J53 exit=0`, rerun in `journeys-r1.out` exit 0). The docs-container-operation check read a fresh checkout of ai-agent-assembly/docs at `a00ad2119726966b5657b1a08a4408009660af15` (`E/candJ-604774b7b/docs-checkout`, equal to that repository's `main` when read on 2026-12-20; docs-tree digest `730e5dd6\u20261319`, the same digest as at I5). The I5 setup slip (an empty docs directory on the first run) did not recur at J. No container image was built. Owed after publication: `j53-ghcr-tag-resolves`, `j53-ghcr-digest-immutable`, `j53-ghcr-multiarch`, `j53-ghcr-sbom-attestation`, `j53-published-image-runs-healthy` (manual). CANDIDATE_VERIFIED is not PASS (Core ADR 0042). Not waived.",
+      "evidence_ref": "**PUBLICATION_PENDING** (candidate checks verified at J; 5 published-image checks owed)",
+      "execution_lanes": [
+        "release"
+      ],
+      "fidelity": "published_artifact",
+      "id": "J53",
+      "lifecycle_state": "automated",
+      "negative_control": null,
+      "obligation": {
+        "candidate_checks": [
+          {
+            "artifact_digests": {
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-gateway/Dockerfile": "sha256:7577a0d5ad61cadba1dd528ffd50dce93e9cac4c5596b6a8456aeb315fc9b273",
+              "docker.yml": "sha256:d3d5b6fda83e9ceb7d0229038dcd468a99a009247779e651a762ab2a59b11192",
+              "policy-sample": "sha256:c71130f01895e08aa0e22a33df3b0b3b0cb0f238255d5fb7439a73b211ea5587"
+            },
+            "candidate_sha": "604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-artifacts-bound-to-candidate@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j53-artifacts-bound-to-candidate",
+            "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_tampered_binary_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-gateway/Dockerfile": "sha256:7577a0d5ad61cadba1dd528ffd50dce93e9cac4c5596b6a8456aeb315fc9b273"
+            },
+            "candidate_sha": "604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-dockerfile-contract@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "mock",
+            "id": "j53-dockerfile-contract",
+            "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_dockerfile_without_entrypoint_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "docker.yml": "sha256:d3d5b6fda83e9ceb7d0229038dcd468a99a009247779e651a762ab2a59b11192"
+            },
+            "candidate_sha": "604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-publish-workflow-contract@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "mock",
+            "id": "j53-publish-workflow-contract",
+            "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_workflow_without_sbom_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33"
+            },
+            "candidate_sha": "604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-gateway-binary-identity@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j53-gateway-binary-identity",
+            "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_wrong_version_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "policy-sample": "sha256:c71130f01895e08aa0e22a33df3b0b3b0cb0f238255d5fb7439a73b211ea5587"
+            },
+            "candidate_sha": "604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-gateway-start-health-stop@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j53-gateway-start-health-stop",
+            "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_gateway_that_never_listens_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "docs-tree": "sha256:730e5dd6b4b0272f84496426ade59d917f875813371316314c7a8b5094921319"
+            },
+            "candidate_sha": "604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "evidence_ref": "scripts/qa/j53-candidate-harness.py::j53-docs-container-operation@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "mock",
+            "id": "j53-docs-container-operation",
+            "negative_control": "scripts/tests/test_j53_candidate_harness.py::test_docs_missing_digest_pull_fails",
+            "status": "PASS"
+          }
+        ],
+        "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
+        "depends_on": [
+          {
+            "event": "docker.yml publish-gateway on the release tag",
+            "repo": "agent-assembly"
+          }
+        ],
+        "failure_response": {
+          "deadline_hours": 24,
+          "notify": [
+            "release-owner"
+          ],
+          "proposed_actions": [
+            "do not announce the release; mark the GHCR aa-gateway tag as not verified",
+            "if the tag is missing or the digest or index is wrong, re-run docker.yml publish-gateway on the same tag (the tag already exists, so this repairs the publication, it does not change the candidate)",
+            "if the pulled image does not run healthy, file a Bug against AAASM-4751 and decide yank/hold with the release owner"
+          ]
+        },
+        "journey": "J53",
+        "pending_checks": [
+          {
+            "automated_procedure": "j53-ghcr-tag-resolves",
+            "channel": "ghcr",
+            "command": "python3 -I scripts/qa/post-publish-verify.py --tag <tag> --obligations <file> --only j53-ghcr-tag-resolves",
+            "expected": "anonymous GET of ghcr.io/ai-agent-assembly/aa-gateway:<tag> returns a manifest whose body hashes to Docker-Content-Digest",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#ghcr-image-check-fails",
+            "id": "j53-ghcr-tag-resolves",
+            "why_publication_only": "the image tag exists in GHCR only after release.yml/docker.yml publish-gateway runs on the tag"
+          },
+          {
+            "automated_procedure": "j53-ghcr-digest-immutable",
+            "channel": "ghcr",
+            "command": "python3 -I scripts/qa/post-publish-verify.py --tag <tag> --obligations <file> --only j53-ghcr-digest-immutable",
+            "expected": "fetching the manifest by the digest the tag resolved to returns byte-identical content",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#ghcr-image-check-fails",
+            "id": "j53-ghcr-digest-immutable",
+            "why_publication_only": "pull-by-digest needs the published manifest digest"
+          },
+          {
+            "automated_procedure": "j53-ghcr-multiarch",
+            "channel": "ghcr",
+            "command": "python3 -I scripts/qa/post-publish-verify.py --tag <tag> --obligations <file> --only j53-ghcr-multiarch",
+            "expected": "the tag resolves to an index that lists linux/amd64 and linux/arm64",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#ghcr-image-check-fails",
+            "id": "j53-ghcr-multiarch",
+            "why_publication_only": "the multi-arch index is created by the publish job"
+          },
+          {
+            "automated_procedure": "j53-ghcr-sbom-attestation",
+            "channel": "ghcr",
+            "command": "python3 -I scripts/qa/post-publish-verify.py --tag <tag> --obligations <file> --only j53-ghcr-sbom-attestation",
+            "expected": "the index carries at least one attestation-manifest entry per platform image",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#ghcr-image-check-fails",
+            "id": "j53-ghcr-sbom-attestation",
+            "why_publication_only": "the SBOM attestation is pushed alongside the image by build-push-action (sbom: true)"
+          },
+          {
+            "automated_procedure": "j53-published-image-runs-healthy",
+            "channel": "ghcr",
+            "command": "docker run --rm -p 50051:50051 ghcr.io/ai-agent-assembly/aa-gateway@<digest> --listen 0.0.0.0:50051 --policy /policy/balanced.yaml  # then grpc.health.v1 Check",
+            "expected": "container stays up, grpc.health.v1.Health/Check answers SERVING, SIGTERM stops it with exit 0",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#published-binary-or-runtime-check-fails",
+            "id": "j53-published-image-runs-healthy",
+            "why_publication_only": "running the pulled image needs the published image and a container runtime; it writes local Docker state, so it is a post-publication operator step and is not a read-only probe"
+          }
+        ],
+        "registry_digest": "sha256:71166f9123a146aa61d1cd49cafb92d62d2a0732955f0e8325f1233cd60fc130"
+      },
+      "platforms": [],
+      "priority": "P0",
+      "status": "PUBLICATION_PENDING"
+    },
+    {
+      "digest": "sha256:db1438ad2754fdf5ac42d36d15d8b9518e2f2a5e54f2411279e1a42ad1f66be3",
+      "evidence_cell": "`scripts/qa/j08-j56-candidate-harness.py --journey J56` at J, same binaries and wheel as J08 (`E/candJ-604774b7b/res/J56.json`): CANDIDATE_VERIFIED, 11 checks, all PASS. Owed: `j56-published-python-sdk-canonical-11-step`. Caveat kept: the harness defines the 11 checks itself; the canonical list for AAASM-4976 was not found in the repository. Not waived.",
+      "evidence_ref": "**PUBLICATION_PENDING** (candidate checks verified at J with python-sdk 54a9619; 1 published-SDK check owed; the canonical 11-step list is unconfirmed)",
+      "execution_lanes": [
+        "release"
+      ],
+      "fidelity": "published_artifact",
+      "id": "J56",
+      "lifecycle_state": "manual_live",
+      "negative_control": null,
+      "obligation": {
+        "candidate_checks": [
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "fw_control.py": "sha256:e34d767b0a8853be401e9710534d4b4c4beb74fb11e29b36a504b9e732f0cff3",
+              "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+              "golden-path.v2-read-deny.yaml": "sha256:c840f8ab2892a9ca7de5d6164e8b73a6fb9ad254419acda9426528fdaf4878c5",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+              "sdk_driver.py": "sha256:f4684c23de1fb4adba758518100b998ec8dcb1ccb1ccbebcf24144ad9fa13a79"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-artifacts-bound-to-candidate@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-artifacts-bound-to-candidate",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_tampered_wheel_digest_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-binary-identity@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-binary-identity",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_wrong_version_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-install-clean-venv-native-core@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-install-clean-venv-native-core",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_missing_native_core_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-register-authenticated@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-register-authenticated",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_registration_failing_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-allow-read-file@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-allow-read-file",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_read_file_blocked_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-deny-delete-file-typed-no-sideeffect@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-deny-delete-file-typed-no-sideeffect",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_delete_allowed_leaves_side_effect_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-applied-policy-stays-enforced@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-applied-policy-stays-enforced",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_applied_policy_that_reverts_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-send-email-approval-or-gap@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-send-email-approval-or-gap",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_send_email_executed_without_approval_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-audit-correlation@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-audit-correlation",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_audit_without_the_deny_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:618d73be5e67644bcdce14ac0303e95583a01702d365d742fa28550f768c724d",
+              "golden-path.v2-read-deny.yaml": "sha256:c840f8ab2892a9ca7de5d6164e8b73a6fb9ad254419acda9426528fdaf4878c5",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-policy-flip-changes-behavior@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-policy-flip-changes-behavior",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_policy_flip_ignored_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j08-j56-candidate-harness.py::j56-c-unwired-callbacks-control@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j56-c-unwired-callbacks-control",
+            "negative_control": "scripts/tests/test_j08_j56_candidate_harness.py::test_unwired_control_still_blocked_fails",
+            "status": "PASS"
+          }
+        ],
+        "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
+        "depends_on": [
+          {
+            "event": "SDK release publishes the wheel to PyPI",
+            "repo": "python-sdk"
+          },
+          {
+            "event": "release.yml publish (GitHub Release assets)",
+            "repo": "agent-assembly"
+          }
+        ],
+        "failure_response": {
+          "deadline_hours": 24,
+          "notify": [
+            "release-owner"
+          ],
+          "proposed_actions": [
+            "do not announce the release as Python-SDK-ready; record J56 as failed post-publication",
+            "file a Bug against AAASM-4976 naming the failing check id, the candidate SHA and the wheel digest",
+            "if the published wheel differs from the candidate wheel, re-run the SDK publish job on the same SHA before any announcement"
+          ]
+        },
+        "journey": "J56",
+        "pending_checks": [
+          {
+            "automated_procedure": "j56-published-python-sdk-canonical-11-step",
+            "channel": "pypi",
+            "command": "pip install --pre agent-assembly==<sdk version> in a clean venv with network, then python3 -I scripts/qa/j08-j56-candidate-harness.py --journey J56 ... --sdk-wheel <downloaded wheel>",
+            "expected": "the published agent-assembly wheel for the tag's lockstep version installs from PyPI, its `_core` imports and every J56 harness check passes against the published release binaries; public-docs discoverability is NOT probed by the automated runner",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#pypi-python-sdk-check-fails",
+            "id": "j56-published-python-sdk-canonical-11-step",
+            "why_publication_only": "the canonical clean-environment run must use the published SDK and published gateway, which exist only after release; docs discoverability of the 11 steps needs the live public docs site"
+          }
+        ],
+        "registry_digest": "sha256:db1438ad2754fdf5ac42d36d15d8b9518e2f2a5e54f2411279e1a42ad1f66be3"
+      },
+      "platforms": [],
+      "priority": "P0",
+      "status": "PUBLICATION_PENDING"
+    },
+    {
+      "digest": "sha256:87d0bde8a355fbdcc12979cda1d7e1b2665015c28b3f396ce3c9623443606d0b",
+      "evidence_cell": "`scripts/qa/j59-candidate-harness.py` at J with the J binaries, dashboard and wheel: `E/candJ-604774b7b/res/J59.json` is the second run's record, CANDIDATE_VERIFIED, 20 checks PASS (`j59-r2.out`: `J59 exit=0`, heavy-run `rc8-J-j59r2` exit 0, 2026-12-19T16:18:14Z to 16:20:51Z). **Three earlier J runs were CANDIDATE_INCOMPLETE** with exit 3 and one check, `j59-s6-dashboard-operations`, NOT_COVERED: the `e2.out` journeys step, `journeys-r1.out` and `j59-r1.out` (heavy-run `rc8-J-j59`, whose own exit was 0 because the script's last command is a print). They are kept as evidence of a setup slip of this run, not as results. The rerun script header (`scripts/idriver8.sh`) records the fix as \"dashboard node_modules provisioned (frozen lockfile)\"; the first-run logs state only the NOT_COVERED id (the Playwright dashboard row), not a cause, so the cause is taken from that header. The dashboard `dist` in the J binaries was seeded from the I5 worktree (`SEED-NOTE.md`, `dashboard/` identical db2ed46a0..J). The J59 record's `j59-s6-dashboard-operations` check reads \"Playwright drove the dashboard served by the candidate stack ... console errors seen: 0\". The record's observations repeat the finding that a policy installed with `aasm policy apply` is enforced for at most 5 s before `reconcile_file_tick` swaps back the gateway's policy file, so the live rows run with `$AA_POLICY` pointing at the golden-path file; the `j59-s9-applied-policy-stays-enforced` check reads \"a policy applied with `aasm policy apply` was still enforced 12s later\" and PASSES at J. I did not investigate the difference between those two statements. Owed after publication: `j59-install-release-assets`, `j59-ghcr-gateway-image`, `j59-ghcr-runtime-image`, `j59-published-binaries-golden-path`. Not waived.",
+      "evidence_ref": "**PUBLICATION_PENDING** (candidate checks verified at J on the second run after a setup fix; 4 published-artifact checks owed)",
+      "execution_lanes": [
+        "release"
+      ],
+      "fidelity": "published_artifact",
+      "id": "J59",
+      "lifecycle_state": "manual_live",
+      "negative_control": null,
+      "obligation": {
+        "candidate_checks": [
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "dashboard_ops.mjs": "sha256:6e3a1786e83266508d5e2ca6aaa97c08862a9cc6299edb2f96b2b18f10314b0e",
+              "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+              "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc",
+              "malformed.yaml": "sha256:073de9825f9a39aff7b986844507146f45b01f762381cb052b49f78855721e9f",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+              "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768",
+              "tool-calls.jsonl": "sha256:e4fc11a3fbbdc57e6a6aa6efd9357bdea8d0906a56ab8e7b99f8eeba6da108ff"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-artifacts-bound-to-candidate@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-artifacts-bound-to-candidate",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_tampered_binary_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-binary-identity@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-binary-identity",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_wrong_version_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s2-start-health@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s2-start-health",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_start_failure_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s3-auth-enforced@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s3-auth-enforced",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_unauthenticated_api_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s4-policy-load@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s4-policy-load",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_policy_apply_failure_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+              "tool-calls.jsonl": "sha256:e4fc11a3fbbdc57e6a6aa6efd9357bdea8d0906a56ab8e7b99f8eeba6da108ff"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s5-engine-allow-deny-approval@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "controlled_fake",
+            "id": "j59-s5-engine-allow-deny-approval",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_engine_that_denies_everything_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s6-s7-cli-operations@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s6-s7-cli-operations",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_cli_command_failure_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s6-dashboard-asset-served@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s6-dashboard-asset-served",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_dashboard_placeholder_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s8-policy-change-apply@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s8-policy-change-apply",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_policy_apply_failure_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+              "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc",
+              "tool-calls.jsonl": "sha256:e4fc11a3fbbdc57e6a6aa6efd9357bdea8d0906a56ab8e7b99f8eeba6da108ff"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s9-change-flips-outcome@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "controlled_fake",
+            "id": "j59-s9-change-flips-outcome",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_engine_that_ignores_policy_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "malformed.yaml": "sha256:073de9825f9a39aff7b986844507146f45b01f762381cb052b49f78855721e9f"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s10-diagnose-failures@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s10-diagnose-failures",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_rejected_apply_that_changes_state_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s11-rollback@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s11-rollback",
+            "negative_control": "scripts/tests/test_j59_candidate_harness.py::test_rollback_not_restoring_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-live-stack-up@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-live-stack-up",
+            "negative_control": "scripts/tests/test_j59_live_agent.py::test_stack_start_failure_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+              "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s5-live-agent-action-governed@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s5-live-agent-action-governed",
+            "negative_control": "scripts/tests/test_j59_live_agent.py::test_s5_delete_executing_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s7-audit-events-of-governed-action@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s7-audit-events-of-governed-action",
+            "negative_control": "scripts/tests/test_j59_live_agent.py::test_s7_missing_deny_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s3-tenancy-team-model@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s3-tenancy-team-model",
+            "negative_control": "scripts/tests/test_j59_live_agent.py::test_s3_single_team_topology_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s3-org-scoped-audit-filter@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s3-org-scoped-audit-filter",
+            "negative_control": "scripts/tests/test_j59_live_agent.py::test_s3_org_filter_without_org_support_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "dashboard_ops.mjs": "sha256:6e3a1786e83266508d5e2ca6aaa97c08862a9cc6299edb2f96b2b18f10314b0e"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s6-dashboard-operations@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s6-dashboard-operations",
+            "negative_control": "scripts/tests/test_j59_live_agent.py::test_s6_ui_claims_without_server_effect_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+              "golden-path.v2-tightened.yaml": "sha256:1da2c10fd84c107eba2ab61ff42b0d62959e3eb7ea1d53d4d96c12d4570ab0fc",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+              "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s12-core-value-no-agent-change@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s12-core-value-no-agent-change",
+            "negative_control": "scripts/tests/test_j59_live_agent.py::test_s12_policy_change_ignored_fails",
+            "status": "PASS"
+          },
+          {
+            "artifact_digests": {
+              "aa-api-server": "sha256:9daf7f656b49ea255693fd50070d95f8b51188318e97318ea68374a7c369d823",
+              "aa-gateway": "sha256:05eb6ab78144cf62fca0a78f2cec792d13f8bac10fffba4ac63df997a1173b33",
+              "aa-runtime": "sha256:9a34034909c3aa562cbb4bd7eb630caa8d81623c504ff76c0429c699ebaf4510",
+              "aasm": "sha256:bac108d28695458e46a7a87ccffeb2b982fde6f70c6cada3314ca57a0469bd86",
+              "golden-path.v1.yaml": "sha256:3a5e7271a54a74eba701a2bb7a5fec52198b722f73cae67f010ea393f678db77",
+              "python-sdk-wheel": "sha256:781d5f0f92415dc910f220c1b0c272c124232ff3a07a31aa983833e8c0b62114",
+              "sdk_agent.py": "sha256:2d34c3b9a628e4ad24ce77f57b4ca7518ce2420cf77b0757a3204c8f0d69c768"
+            },
+            "evidence_ref": "scripts/qa/j59-candidate-harness.py::j59-s9-applied-policy-stays-enforced@604774b7b3b7c865df95a3c65a8d100502cd648c",
+            "fidelity": "real_local_process",
+            "id": "j59-s9-applied-policy-stays-enforced",
+            "negative_control": "scripts/tests/test_j59_live_agent.py::test_s9_applied_policy_reverting_fails",
+            "status": "PASS"
+          }
+        ],
+        "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
+        "depends_on": [
+          {
+            "event": "release.yml publish (GitHub Release assets)",
+            "repo": "agent-assembly"
+          },
+          {
+            "event": "docker.yml publish-gateway and publish-runtime on the release tag",
+            "repo": "agent-assembly"
+          }
+        ],
+        "failure_response": {
+          "deadline_hours": 24,
+          "notify": [
+            "release-owner"
+          ],
+          "proposed_actions": [
+            "do not announce the release as operator-ready; record J59 as failed post-publication",
+            "file a Bug against AAASM-4979 naming the failing check id and the published asset digest",
+            "if a published binary or image is wrong, re-run the publish job on the same tag; if the defect is in the product, decide yank or hold with the release owner before any announcement"
+          ]
+        },
+        "journey": "J59",
+        "pending_checks": [
+          {
+            "automated_procedure": "j59-install-release-assets",
+            "channel": "github-release",
+            "command": "python3 -I scripts/qa/post-publish-verify.py --tag <tag> --obligations <file> --only j59-install-release-assets",
+            "expected": "the release is not a draft; SHA256SUMS parses; every file it names is an uploaded release asset; and the legacy aasm-<target>, aasm-cli-<tag>-<os-arch> and aasm-api-<tag>-<os-arch> tarballs (aa-api-server ships only in aasm-api-*) exist for linux and darwin on amd64 and arm64 and are named in SHA256SUMS. Tarball contents are not downloaded or hashed",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#github-release-asset-check-fails",
+            "id": "j59-install-release-assets",
+            "why_publication_only": "step 1 installs the recommended distribution from published release tarballs (and the Homebrew tap and install.sh that resolve them, whose evidence J04 owns); the assets exist only after release.yml publishes"
+          },
+          {
+            "automated_procedure": "j59-ghcr-gateway-image",
+            "channel": "ghcr",
+            "command": "python3 -I scripts/qa/post-publish-verify.py --tag <tag> --obligations <file> --only j59-ghcr-gateway-image",
+            "expected": "aa-gateway:<tag> resolves anonymously to an index with linux/amd64 and linux/arm64 whose body hashes to its digest",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#ghcr-image-check-fails",
+            "id": "j59-ghcr-gateway-image",
+            "why_publication_only": "step 1/2 deploy the recommended OSS distribution, which names ghcr.io/ai-agent-assembly/aa-gateway:<tag>"
+          },
+          {
+            "automated_procedure": "j59-ghcr-runtime-image",
+            "channel": "ghcr",
+            "command": "python3 -I scripts/qa/post-publish-verify.py --tag <tag> --obligations <file> --only j59-ghcr-runtime-image",
+            "expected": "aa-runtime:<tag> resolves anonymously to an index with linux/amd64 and linux/arm64 whose body hashes to its digest",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#ghcr-image-check-fails",
+            "id": "j59-ghcr-runtime-image",
+            "why_publication_only": "step 1/2 deploy also names ghcr.io/ai-agent-assembly/aa-runtime:<tag>"
+          },
+          {
+            "automated_procedure": "j59-published-binaries-golden-path",
+            "channel": "github-release",
+            "command": "download aasm-cli-<ver>-<os>-<arch>.tar.gz and aasm-api-<ver>-<os>-<arch>.tar.gz, verify against SHA256SUMS, extract, then: python3 -I scripts/qa/j59-candidate-harness.py --candidate-sha <tag commit> --expected-version <ver> --repo <checkout> --aasm-bin <extracted aasm> --api-server-bin <extracted aa-api-server>",
+            "expected": "every candidate check of this harness is PASS against the extracted published binaries",
+            "failure_response": "docs/release/rc-post-publication-failure-response.md#published-binary-or-runtime-check-fails",
+            "id": "j59-published-binaries-golden-path",
+            "why_publication_only": "steps 2 to 11 must be re-run against the published binaries: release.yml rebuilds them, so the candidate binaries verified here are not proven identical to what users download. Operator step (it downloads and extracts tarballs), so post-publish-verify.py reports it INCONCLUSIVE until an operator records it"
+          }
+        ],
+        "registry_digest": "sha256:87d0bde8a355fbdcc12979cda1d7e1b2665015c28b3f396ce3c9623443606d0b"
+      },
+      "platforms": [],
+      "priority": "P0",
+      "status": "PUBLICATION_PENDING"
+    },
+    {
+      "digest": "sha256:a43a5e1ec143f2e1fb3a39d9274c30f5e67a34e8c2202230880c1e5774568342",
+      "evidence_cell": "At I5 this row rested on the dispatch run 49936114414 (`Isolation backend confinement (Linux)` 120 of 120 and `Isolation backend confinement, AASM-native (Linux)` 163 of 163). **There is no such run at J.** The J push run 50497084831 SKIPPED `Isolation backend confinement (Linux)` 155812166444, `Isolation backend confinement, AASM-native (Linux)` 155812165690, `Isolation backend confinement (Linux arm64)` 155812165848 (the new non-required `workflow_dispatch`-only lane of #2925), `Isolation dogfooding: real scenario driver (Linux)` 155812165921, `Isolation benchmark harness` 155812166371 and `Isolation benchmark: three-arm measurement (Linux)` 155812166058. No local x86_64 Linux run of these jobs was made at J. The I5 results are **bound to I5 db2ed46a0, not rerun at J, and not carried**. Related local evidence at J that is not this row: the J85 Linux-only transactional test passed in a Lima Ubuntu aarch64 guest with Landlock (see Deferred), one test binary and not these jobs.",
+      "evidence_ref": "**PARTIAL** (no J evidence: the hosted isolation-backend jobs were skipped in the J push run and no verification-only dispatch exists at J; the I5 result is bound to I5, not carried)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J62",
+      "lifecycle_state": "automated",
+      "negative_control": "lane fails on decline, per-scenario recorded",
+      "platforms": [
+        "linux"
+      ],
+      "priority": "P0",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:4053b0003663cb0143a565b9903473f0a95437b4e8a45292b4bcf33283957e33",
+      "evidence_cell": "Separate J64 run at J (`E/j64I-604774b7b/results.txt`, heavy-run `rc8-J-j64r4`, exit 0, 2026-12-19T16:30:50Z to 16:32:29Z): HEAD equals J before, after the build steps and after the tests (`guard-before.txt`, `guard-post-build.txt`, `guard-after.txt`); tracked status clean at each. **It took four attempts and the first three are setup slips of this run, not results:** `rc8-J-j64` (exit 1, 15:39Z) failed at `fetch-busybox` because the evidence directory `E/j64I-604774b7b/` did not exist (`j64-r1.out`: `No such file or directory`); `rc8-J-j64r2` (exit 90, 16:20Z) stopped at the guard because the tracked file `aa-integration-tests/tests/fixtures/agents/typescript/pnpm-workspace.yaml` was modified in the worktree (`guard-before.txt`); `rc8-J-j64r3` (exit 1, 16:30Z) failed at `fetch-busybox` with no cause recorded in a saved file (`j64-r3.out` carries only `STEP fetch-busybox: exit=1`). In the passing attempt `fetch-busybox` printed \"already present and verified: busybox-aarch64\" and `fetch-toolchain` \"already present\" (`fetch-busybox.log`, `fetch-toolchain.log`): the busybox and guest-toolchain files were already in the J worktree's `aa-isolation-macos-vm-poc/images/`, put there by a step that is not recorded in a saved file (the coordinator brief says they were copied from the I5 images). Their sha256 values match the I5 list: busybox `4ab4ce06\u20260bda`, toolchain tar `6b726281\u2026ff5e`, kernel `8cb44bfe\u20265c23` and `aa-isolation-launch-aarch64` `2f6b0c74\u2026ef29` equal the corresponding lines of `E/j64I-db2ed46a0/artifacts.sha256`; the rootfs image and guest init differ from I5 (rebuilt at J). Build steps (fetch-busybox, fetch-toolchain, build-guest-init, build-launch, build-rootfs, swift-build, codesign) exit 0; artifact sha256 list in `artifacts.sha256`. `test-real_hardware` exit 0, 4 passed, 0 failed; `test-adversarial` exit 0, 6 passed, 0 failed (credential enumeration, forbidden read and write, grandchild and symlink families measured; 8 filtered out by the selector). Not PASS: the `direct_egress_bypass` family is declined (`families_with_no_guest_fixture_are_declined_not_silently_skipped` records SKIP: the guest has no network device and no fixture), so no egress claim is made; the 2 lane A J64 hardware rows (groups 11 and 12) again have no observed result there and are covered only by this separate run; the guest kernel `8cb44bfe\u20265c23` was COPIED (by `run-j64.sh`, after a sha256 equality check) from the `agent-assembly-rc8-j64-79a0f2d96` worktree, not rebuilt at J. **Kernel provenance:** the same hash as at I5, I3 and earlier. A separate rebuild record (`E/j64-kernel-rebuild/RESULT.md`, 2026-12-12, `scripts/build-landlock-kernel.sh` at candidate I, pinned linuxkit and GPG- and SHA256-verified kernel.org 6.6.71 source) reports the rebuilt kernel BYTE_IDENTICAL to this hash; it was run once, on this host, and not at J; no path under `aa-isolation-macos-vm-poc` or `scripts/build-landlock-kernel.sh` is in the I5 to J path list (and none was in the I to I5 list per the I5 sign-off), so the build inputs are unchanged. Whether that one reproducibility run closes the rebuild-versus-identity question for rc.8, and whether the declined egress family is an accepted SIMPLIFY, are OPEN founder decisions with no durable record (see Open items). The macOS VM backend configures no guest network device by design (AAASM-5811 report, Core ADR 0035), a recorded by-design decline, not evidence that egress is blocked by a tested control; the backend stays Experimental.",
+      "evidence_ref": "**PARTIAL** (10 hardware and adversarial tests PASS at J on the fourth attempt; kernel provenance is input identity plus one recorded reproducible rebuild; the `direct_egress_bypass` family is declined; scope limits below)",
+      "execution_lanes": [
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J64",
+      "lifecycle_state": "manual_live",
+      "negative_control": "aa-isolation-macos-vm/tests/adversarial_boundary_macos_vm_guest.rs::a_symlink_inside_the_grant_pointing_at_the_forbidden_half_is_still_confined (real hardware, 2026-08-24 independent QA pass \u2014 proves the guest's Landlock ruleset resolves symlinks before applying the rule rather than being fooled by one)",
+      "platforms": [
+        "macos-apple-silicon"
+      ],
+      "priority": "P1",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:3f16a14e5f7fd243cae96a8f14daab1fe21492283017cc17d6aa0594d108fda7",
+      "evidence_cell": "`Dashboard e2e (real backend)` at J: CI push run 50497084831 job 155812420502 concluded success (job conclusion read; the log and the spec line were NOT read). Negative-control run at J (`E/negctlI-604774b7b/run.out`, HEAD J before and after, tree clean): J65 1/1 PASS (199.802 s, flagged slow). Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 1 of 1 J65 rows PASS (group 13). The registry's Playwright selector remains unmapped in lane A (see skipped coverage). This is the repository's own hosted CI.",
+      "evidence_ref": "**PASS** (hosted real-backend job concluded success at J; negative control and lane A PASS)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J65",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-integration-tests/tests/e2e_sensitive_data_reference_journey.rs::alert_only_forwards_the_canary_and_produces_no_alert \u2014 same harness with AA_PROXY_CREDENTIAL_ACTION=alert_only, asserting the opposite outcome (raw canary reaches upstream, no dashboard alert fires), proving this row's \"the alert is visible\" evidence is load-bearing rather than vacuously true regardless of what the proxy actually does",
+      "platforms": [],
+      "priority": "P0",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:4dadc0ead32dd144d936b71c223ef0267b9ba744726321c69520cc92ea401c78",
+      "evidence_cell": "Negative-control run at J (`E/negctlI-604774b7b/run.out`, HEAD J before and after, tree clean): J66 1/1 PASS (0.706 s). Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 5 of 5 J66 rows PASS (groups 14 to 17), with no LEAK flag. The Linux arm64 Docker run of I5 (`aa-proxy origin::` 25 of 25 and a falsifier that fails 2 of 25) is **bound to I5 db2ed46a0, not rerun at J**; no path under `aa-proxy` changed from I5 to J.",
+      "evidence_ref": "**PASS** (lane A and negative control, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "controlled_fake",
+      "id": "J66",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-proxy/tests/trusted_upstream_chaining.rs::alert_only_forwards_the_secret_unredacted_through_the_chain \u2014 same mock-proxy/mock-destination harness with CredentialAction::AlertOnly, asserting the opposite outcome (the raw secret DOES reach the destination behind the trusted proxy), proving this row's redaction evidence is load-bearing rather than vacuously true regardless of what the proxy actually does with the body.",
+      "platforms": [],
+      "priority": "P0",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:99fbcc5419ff63839c5fa841c38587f5fe4819a8839699ae38fe1cc9b23eae24",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 2 of 2 J67 rows PASS (groups 18, 19).",
+      "evidence_ref": "**PASS** (lane A, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J67",
+      "lifecycle_state": "automated",
+      "negative_control": null,
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:ce8f3367eb25ead2b936769490b4528269deb1a9df7e3ac0b4a585d72f87d5d3",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 2 of 2 J68 rows PASS (groups 20, 21).",
+      "evidence_ref": "**PASS** (lane A, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J68",
+      "lifecycle_state": "automated",
+      "negative_control": null,
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:9e220086804a3f9ce4fe5b578990941ce060c7b8d7bf615384f9db342af7f844",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 5 of 5 J69 rows PASS (group 21).",
+      "evidence_ref": "**PASS** (lane A, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J69",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-cli/tests/integrations_claude_code.rs::a_restarted_service_answers_the_callers_project_and_refuses_a_strangers \u2014 the same harness proves the service actively REFUSES a stranger's project, not merely that it happens to answer the right one; a service that trivially returned every caller's project would fail this half of the assertion.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:2093f2272b26348bac914c605f090925961206a46a568064997a5295204b3bf5",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 9 of 9 J70 rows PASS (groups 20 to 22). Real-binary lane at J (2026-12-19T15:48:50Z, heavy-run `rc8-J-realbin` exit 0, `--no-capture --retries 0`; the script aborts unless HEAD equals J and the tracked tree is clean, and `exit.txt` records `HEAD still H` afterwards, `E/realbin-J-604774b7b/`): `conformance_claude_code the_real_binary_launched_through_the_installed_environment_is_protected` PASS 1/1 in 0.277 s (not a SKIP): real `claude` 2.1.352 (`env.txt`; 2.1.328 at I5) launched, 3 requests observed, 1 of 3 carried the redaction placeholder, ledger `outcome/real-tool-lane.json` outcome `measured`. Limit: the 150-concurrent-round stress of AAASM-6437 was not re-run at J; macOS arm64 only; this proves the installed-environment path for J70/J72-J75. The governed launch through the AAASM-6496 origin check is the separate AAASM-6504 measurement, which was not rerun at J (see the J83 row).",
+      "evidence_ref": "**PASS** (9 of 9 rows PASS at J plus the real-binary lane measured at J; scope limits below)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J70",
+      "lifecycle_state": "automated",
+      "negative_control": null,
+      "platforms": [],
+      "priority": "P0",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:08a7e732081a44d2fec8135554e6de3467865eae0318a37bd4e0831a1e34eb46",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 3 of 3 J71 rows PASS (group 20).",
+      "evidence_ref": "**PASS** (lane A, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J71",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-cli/tests/integrations_command.rs::verify_fails_when_the_protected_path_was_not_exercised \u2014 directly proves verify cannot pass on configuration presence alone; without exercised traffic, the same setup that would otherwise pass instead fails.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:2008b1ad78901b3ebd54d43cb58592ea121ed075db88e1630499e6d312d49de5",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 7 of 7 J72 rows PASS (group 22). Real-binary lane at J (2026-12-19T15:48:50Z, heavy-run `rc8-J-realbin` exit 0, `--no-capture --retries 0`; the script aborts unless HEAD equals J and the tracked tree is clean, and `exit.txt` records `HEAD still H` afterwards, `E/realbin-J-604774b7b/`): `conformance_claude_code the_real_binary_launched_through_the_installed_environment_is_protected` PASS 1/1 in 0.277 s (not a SKIP): real `claude` 2.1.352 (`env.txt`; 2.1.328 at I5) launched, 3 requests observed, 1 of 3 carried the redaction placeholder, ledger `outcome/real-tool-lane.json` outcome `measured`. Limit: the 150-concurrent-round stress of AAASM-6437 was not re-run at J; macOS arm64 only; this proves the installed-environment path for J70/J72-J75. The governed launch through the AAASM-6496 origin check is the separate AAASM-6504 measurement, which was not rerun at J (see the J83 row).",
+      "evidence_ref": "**PASS** (7 of 7 rows PASS at J plus the real-binary lane measured at J; scope limits below)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J72",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-integration-tests/tests/conformance_claude_code.rs::an_unadjudicated_probe_still_cannot_pass_and_the_cli_still_exits_six \u2014 a probe request that bypasses proxy adjudication still fails verification (exit 6), proving a probe cannot self-certify without the proxy's real adjudication.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:de1ff2b2a22d2b836f331ded70424b16675be8245417e356bdd224cc5eeb41fa",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 3 of 3 J73 rows PASS (groups 20, 22). Real-binary lane at J (2026-12-19T15:48:50Z, heavy-run `rc8-J-realbin` exit 0, `--no-capture --retries 0`; the script aborts unless HEAD equals J and the tracked tree is clean, and `exit.txt` records `HEAD still H` afterwards, `E/realbin-J-604774b7b/`): `conformance_claude_code the_real_binary_launched_through_the_installed_environment_is_protected` PASS 1/1 in 0.277 s (not a SKIP): real `claude` 2.1.352 (`env.txt`; 2.1.328 at I5) launched, 3 requests observed, 1 of 3 carried the redaction placeholder, ledger `outcome/real-tool-lane.json` outcome `measured`. Limit: the 150-concurrent-round stress of AAASM-6437 was not re-run at J; macOS arm64 only; this proves the installed-environment path for J70/J72-J75. The governed launch through the AAASM-6496 origin check is the separate AAASM-6504 measurement, which was not rerun at J (see the J83 row).",
+      "evidence_ref": "**PASS** (3 of 3 rows PASS at J plus the real-binary lane measured at J; scope limits below)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J73",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-cli/tests/integrations_command.rs::no_command_output_carries_a_secret_from_a_poisoned_fixture \u2014 a genuine fault-injection control, a poisoned fixture carrying a real-shaped secret fed through every command verb and output format, asserting none of them echo it.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:ac415dda7a0b239f446849e4e241d3619dadd69e96cb5a738850c7dc9e330334",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 3 of 3 J74 rows PASS (groups 22, 23). Real-binary lane at J (2026-12-19T15:48:50Z, heavy-run `rc8-J-realbin` exit 0, `--no-capture --retries 0`; the script aborts unless HEAD equals J and the tracked tree is clean, and `exit.txt` records `HEAD still H` afterwards, `E/realbin-J-604774b7b/`): `conformance_claude_code the_real_binary_launched_through_the_installed_environment_is_protected` PASS 1/1 in 0.277 s (not a SKIP): real `claude` 2.1.352 (`env.txt`; 2.1.328 at I5) launched, 3 requests observed, 1 of 3 carried the redaction placeholder, ledger `outcome/real-tool-lane.json` outcome `measured`. Limit: the 150-concurrent-round stress of AAASM-6437 was not re-run at J; macOS arm64 only; this proves the installed-environment path for J70/J72-J75. The governed launch through the AAASM-6496 origin check is the separate AAASM-6504 measurement, which was not rerun at J (see the J83 row).",
+      "evidence_ref": "**PASS** (3 of 3 rows PASS at J plus the real-binary lane measured at J; scope limits below)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J74",
+      "lifecycle_state": "automated",
+      "negative_control": null,
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:0d5e361a1a1b91fc997e5abc3df2ebca0b82e36df4a035570ccefb42c14e11bf",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 6 of 6 J75 rows PASS (groups 19 to 24). Real-binary lane at J (2026-12-19T15:48:50Z, heavy-run `rc8-J-realbin` exit 0, `--no-capture --retries 0`; the script aborts unless HEAD equals J and the tracked tree is clean, and `exit.txt` records `HEAD still H` afterwards, `E/realbin-J-604774b7b/`): `conformance_claude_code the_real_binary_launched_through_the_installed_environment_is_protected` PASS 1/1 in 0.277 s (not a SKIP): real `claude` 2.1.352 (`env.txt`; 2.1.328 at I5) launched, 3 requests observed, 1 of 3 carried the redaction placeholder, ledger `outcome/real-tool-lane.json` outcome `measured`. Limit: the 150-concurrent-round stress of AAASM-6437 was not re-run at J; macOS arm64 only; this proves the installed-environment path for J70/J72-J75. The governed launch through the AAASM-6496 origin check is the separate AAASM-6504 measurement, which was not rerun at J (see the J83 row).",
+      "evidence_ref": "**PASS** (6 of 6 rows PASS at J plus the real-binary lane measured at J; scope limits below)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J75",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-integration-tests/tests/conformance_claude_code.rs::a_tampered_receipt_is_refused_rather_than_believed \u2014 a receipt is directly tampered with and the system is proven to refuse it rather than trust the tampered state.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:724df4f38fea9c63c5d7a82dcc6008cdf0dc8120a67d9112cc60d858bbc1a45c",
+      "evidence_cell": "Negative-control run at J (`E/negctlI-604774b7b/run.out`, HEAD J before and after, tree clean): J76 1/1 PASS (0.024 s). Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 1 of 1 J76 rows PASS (group 5).",
+      "evidence_ref": "**PASS** (lane A and negative control, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J76",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-runtime/src/devint/threat_model.rs::a_replayed_request_reaches_nothing_new \u2014 a captured real request is replayed and proven to reach nothing new, one of the suite's own adversarial-replay assertions rather than a happy-path check restated as a control.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:36e9f0e72926f3c90942080c5f6bab31b49a131521a8a7c8c017900b261bc7f9",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 6 of 6 J77 rows PASS (groups 16, 20, 25).",
+      "evidence_ref": "**PASS** (lane A, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J77",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-core/src/integration/contract.rs::declaring_mcp_without_the_surface_is_a_conformance_violation \u2014 the actual violation case (declared without implemented) is proven to be caught, not just the happy path where declaration and implementation agree.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:b36fb3d1bc86c18baa31e925deeb1147430ca01f000a929d19ec88b7e630f071",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 10 of 10 J78 rows PASS (groups 21, 26, 27).",
+      "evidence_ref": "**PASS** (lane A, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr",
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J78",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-integration-tests/tests/claude_code_integration_lifecycle.rs::a_third_party_managed_file_is_refused_and_left_alone \u2014 a real MDM-style pre-existing file agent-assembly did not write is proven to be refused and left untouched, not silently adopted or overwritten.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:20313661fe75ccacfd32aa2c33a7c65fe15e1bd9a576c49202bdc59bc03ca770",
+      "evidence_cell": "**At J, Run A (QA helper, test automation, `authorization: qa_helper: test automation, NOT native sudo or GUI authorization evidence` as at I5; 2026-12-20 about 17:45 to 17:46 local time (+08:00) per the `ls` stamps in `runA.status`, host restored: `/Library/Application Support/ClaudeCode/` was empty before, between and after the runs per `runA.status`), the installed claude, documents generated by the J code (`E/candJ-604774b7b/j79/docgen.sh`, heavy-run `rc8-J-docgen`, submitted 2026-12-19T23:20:26Z, `DOCGEN_DONE`, exit 0 at 2026-12-20T09:44:12Z; byte-identical to the I5 and I4 documents, `doc-compare.txt`: recommended `f90f66af\u202651a5`, strict `bf6842bf\u20269f94`, re-measured at J):** on the shipped recommended and strict documents verbatim (`runA-J-fulldoc.log`, exit 1), `allowManagedMcpServersOnly` PASS and `allowManagedHooksOnly` PASS (both are `true` in the strict document) and `allowManagedPermissionRulesOnly` and `disableBypassPermissionsMode` NOT_VERIFIED. The shipped recommended document carries `allowManagedHooksOnly` and `allowManagedMcpServersOnly` as `false` (`product-document-recommended-J.json`); the I5 sign-off recorded that the helper allowlist refuses those two false-valued keys, so the recommended document could not be installed verbatim, and the same helper and documents were used at J; the J logs record only the verdicts, so that reason is carried from I5 and not re-observed. On the recommended document with those two false-valued keys removed (`product-document-recommended-J-minus-false-keys.json`) plus the strict document (`runA-J-minusfalse.log`, exit 0), 4 of 4 managed-only key verdicts PASS. The 4 of 4 therefore verifies enforcement of the true keys, not the shipped bytes. **Not native evidence:** the helper replaces `sudo` and the GUI dialog; Run A is helper-based test automation, not evidence of the product's own authorization path. **Run B** (`--admin-auth gui`, native macOS dialog) is owner-run through `qa-orchestrator/rc8-604774b7b-owner-run.sh --phase 3` (sha256 `8c4de280\u2026dc6a`) and was NOT run: **NOT_RUN**, so the GUI authorization path stays NOT_VERIFIED. No earlier observation carries for the GUI path: at J two files under the registry's `run_b_gui_path` globs changed (`aa-devtool-claude-code/src/managed_settings.rs`, `aa-cli/src/commands/integrations/elevation.rs`), which under `scripts/qa/run-b-reuse.py` and WP11 Q4 invalidates any earlier Run B record; none exists for I5 in any case. **Bound to H bdcca94a7, not rerun at J** (owner-attended run `.rc8-evidence/owner-run-bdcca94a7/20261201T013749Z`, real macOS host, terminal sudo): privileged write and remove PASS (install exit 0, file `root:wheel 0 0 644`, sha256 equal to the disclosed hash, a write as the invoking user refused as the expected control, removal exit 0 and file gone); `aasm integrations verify` returned `partially_passed`, exit 6 (the proxy refused the tunnel to api.anthropic.com with HTTP 403, `protected_path_exercised` false, planned `host_enforced`, achieved `integrated`), cause unconfirmed; the post-removal `status --output json` output was unparseable by jq; `/Library/Application Support/ClaudeCode` remained after removal. The real terminal-sudo path, the verify exit 6 cause and `host_enforced` were not re-observed at J, and the J delta changed the recovery and restore code of that path (#2952, #2954).",
+      "evidence_ref": "**PARTIAL** (Run A at J by the QA helper, test automation, is NOT native evidence; Run B, the native GUI dialog, is NOT_RUN at J and earlier GUI evidence is invalid at J; the H terminal-sudo observation is bound to H)",
+      "execution_lanes": [],
+      "fidelity": null,
+      "id": "J79",
+      "lifecycle_state": "manual_live",
+      "negative_control": null,
+      "platforms": [],
+      "priority": "P1",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:ffd5a91ac0bad16e5da4f4313e3a9e18420ebc23265fa5c5b4c3db365fcd3f59",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 3 of 3 J80 rows PASS (group 28).",
+      "evidence_ref": "**PASS** (lane A, observed at J)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J80",
+      "lifecycle_state": "automated",
+      "negative_control": "aa-cli/tests/proxy_build_identity_probe.rs::probe_of_a_foreign_binary_reports_absent_not_a_fabricated_identity \u2014 probes a real binary (cargo itself) that is genuinely not aa-proxy, and asserts the probe reports IdentitySource::Absent rather than a fabricated or coincidentally-matching identity; falsifies the claim that probe() blindly trusts whatever --version prints",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:42ce4957828ad2c96089bf48b894df187d364050512044b432781091cb137480",
+      "evidence_cell": "`scripts/qa/j81-sdk-lease-e2e.sh` at J with the J aasm, aa-runtime and the J-wheel native module (`E/candJ-604774b7b/e2.out`, `res/j81.out`, `res/j81-mut.out`; the `j81` step of the heavy-run `rc8-J-e2`, 14:25:41 to 14:27:48 UTC on 2026-12-19, after the SDK worktree's `_core` was refreshed from the J wheel (`J81 _core refreshed sha256=a0f9b46752007d38`)): `run exit=0`, `J81_SUMMARY mode=governed pass=46 fail=0`; `--mutation-check` exit 0: `mode=ungoverned pass=14 fail=32` (gate scenarios S2-S7 fail with `AA_LEASE_POLICY` unset), so the check can fail. There is a single J run of this script, no rerun. Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 13 of 13 J81 rows PASS (groups 17, 29, 30). Admission wording (the same text as at H, I and I5): in a runtime started in governed lease mode (opt-in `AA_LEASE_POLICY`), a tool call that requires class X and holds no valid Whole lease for X is DENIED BEFORE the tool body executes (admission, cooperative SDK TOOL_CALL path); **J81 is capability admission, not OS-level confinement**: confinement of a process that does not use the governed SDK path is NOT claimed (tracked: AAASM-6273 cross-process authority, Core ADR 0035 isolation backends); AC3 is measured at the next call after the revocation ack, AC4 while the state record survives. The row stays PARTIAL for the registry lifecycle and the admission-not-confinement label, not for missing J evidence; no durable founder record accepting that label as an exception exists (see Open items), so no exception object is written.",
+      "evidence_ref": "**PARTIAL** (lane A, e2e and mutation control PASS at J; registry lifecycle partial; admission, not confinement)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "controlled_fake",
+      "id": "J81",
+      "lifecycle_state": "partial",
+      "negative_control": "AAASM-6259 PR4 wires the governed lease gate into `aa-runtime` (AA_LEASE_POLICY/AA_LEASE_STATE, startup refusals, revocation reload) and the runtime-wide tests above drive the real `aa-runtime` binary over its IPC socket against a counting fake gateway. This is still `partial`, not `automated`: there is no end-to-end journey with a real SDK and a real `aasm lease` operator flow (the PR6 journey), the evidence uses a fake gateway, and the gate is admission control for cooperative SDK tool calls, not confinement. Residuals are recorded in ADR 0038 section 37.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:034a724f0b951001b524f5bc0522348c58905de9cfcd5632840c846986e64fe6",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 43 of 43 J83 rows PASS (groups 15 to 17, 29, 35 to 44), including the renamed origin-check selectors (G38 `aa-proxy --test network_launch_identity` 4 of 4, G39 `aa-gateway --test launch_grant_test` 6 of 6, G40 `proxy_launch_grant` 5 of 5, G41 `proxy_launch_grant_process` 1 of 1). Residual slice at J (`E/j83slice-I-604774b7b/`, heavy-run `rc8-J-j83`, 2026-12-19T15:44:45Z to 15:48:50Z; the scripts assert HEAD equals J, and `exit.txt` records `HEAD still H` where the H-labelled script variable holds the J sha): `aa-gateway registry::store::launch_grant_tests` 13 of 13 passed, exit 0 (`gateway2.log`); `aa-proxy --test network_launch_identity an_ambient_fail_open_flag_does_not_open_a_governed_launch` 1 of 1 passed; the first `gateway` entry, exit 4, ran 0 tests with a WRONG filter and is not a result, as at I5. **Real Claude governed launch through the origin check (AAASM-6504, #2920): measured once at I5 and NOT rerun at J.** The I5 observation (`aa-integration-tests --test cli_run_claude_governed_launch real_binary_governed_launch::run_claude_launches_the_real_binary_and_the_secret_never_reaches_the_provider`, PASS 1 of 1 in 183.5 s on macOS arm64 with real `claude` 2.1.328, a loopback mock provider and a synthetic key, `ac4-real-tool-governed-launch.json` outcome `measured`, \"3 request(s) observed from a governed launch, 1 of 3 carried the redaction placeholder\") is **bound to I5 db2ed46a0, not rerun at J**; no `realclaude/` directory exists for J, and no path under `aa-proxy` changed from I5 to J and `aa-cli` changed only in `src/commands/integrations/elevation.rs` and `tests/integrations_recover.rs`, which is a reason to expect the same result and is not an observation of it. The J real-binary lane (see J70) is a different test (`conformance_claude_code`). The Linux arm64 Docker evidence of I5 (`aa-proxy origin::` 25 of 25 with a falsifier that fails 2 of 25) is likewise bound to I5, not rerun at J. **Claim wording (recorded as founder-approved in an agent-written record; no durable founder record, see Waivers): the proxy checks that a connection belongs to the launch process tree; it does not verify the origin of the request.** The AAASM-6496 check (#2905) refuses a same-user process outside the tree before it reaches the gateway. Stated residuals: code running inside the launched tree is admitted; a same-UID process can ptrace into the tree; a stolen grant is usable until its TTL; a reparented process can be falsely refused. The row stays PARTIAL because AC2 per-connection attribution beyond the launch process tree remains unprovided (J83 AC2 stays as recorded for H), the registry lifecycle is `partial`, the decision to accept AC2 as delivered by the origin check has no durable founder record, and the real-Claude measurement is not at J. Follow-up AAASM-6503 landed as documentation only (#2927: the four `refusal_rule` values in the proxy docs); whether it is complete is not re-read here.",
+      "evidence_ref": "**PARTIAL** (43 of 43 lane A rows PASS at J; origin is checked by the proxy against the launch process tree, not verified; the real Claude governed-launch measurement is bound to I5 and was not rerun at J; AC2 per-connection attribution beyond the tree is not delivered)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "controlled_fake",
+      "id": "J83",
+      "lifecycle_state": "partial",
+      "negative_control": "AAASM-6272 (AAASM-6278/6277) proved the policy-authored egress contract reaches every isolation intent and that a `broker_required` policy under `--isolation none` now refuses instead of silently launching unconfined (closing the fail-open gap #2616 fixed), plus cloud-metadata-service default-deny. AAASM-6261's own acceptance contract also requires identity attribution verifiable in audit/evidence output (today only `EgressAuthority::identity`, documented as asserted-not-verified) and that a policy change narrowing egress takes effect on the next connection attempt. The second is now exercised by `aa-gateway/tests/network_policy_change_next_connection_test.rs` (a real `PolicyService.CheckAction` swap between two connections of one agent; it proves the gateway decision layer, not that the proxy adds no caching). The first is met for PROXY IDENTITY only: a governed launch's proxy holds a gateway-minted, short-lived launch grant (accepted only by CheckAction/BatchCheck, revoked on deregistration, never the agent's registration token) and the gateway binds each decision, `BOUND` assurance and audit entry to the registered agent (`proxy_launch_grant.rs`: two concurrent launches, swapped, guessed, registration-token-as-grant, label-plus-grant and deregistered grants refused). CONNECTION ORIGIN is not verified and not claimed: `another_same_user_process_reaching_the_proxy_is_attributed_to_the_launch` measures that a second same-user process that reaches the proxy is served and attributed to the launch, and that a process without the grant cannot use the gateway as the agent. The proxy's own audit file still carries the `AA_AGENT_ID` label in `agent_id` (a label) and names the bound agent separately in `agent_identity`. The grant mechanism is an open owner decision and not merged, so the row stays partial. AAASM-6292 (ST-5, independent QA) additionally live-verified the full `--isolation {none,process,auto}` x `broker_required` refusal matrix on a real macOS host (all three fail closed, each for a correctly-ordered reason -- `none` at the egress-contract check itself, `process`/`auto` earlier at backend-selection since no Linux/`aasm-macos-vm` backend is configured here -- never a silent admit) and found one real classifier gap: `classify_destination` (and `aa_core::net::blocked_ip_literal`, which `aa-proxy`'s own CONNECT literal check shares) parses a host via `std::str::FromStr<IpAddr>`, which does not accept decimal/octal/hex numeric IPv4 notation (`2852039166` for `169.254.169.254`), so that encoding is classified as a `Name` needing only a NameResolution grant rather than as a `RestrictedAddress` the per-destination check would refuse -- documented as an `#[ignore]`d failing test rather than fixed there. AAASM-6304 then fixed it at the host-classification layer: `aa_core::net::parse_ip_literal` (inet_aton rules: decimal/hex/octal/1-4 part IPv4, plus std IPv4/IPv6) now backs both `classify_destination` and `blocked_ip_literal`, the test is un-ignored, and unit tests cover decimal, hex, octal, short-form and mixed spellings plus a public-address control and name negatives; an independent review differentially tested the first fix against the macOS libc and found it regressed leading-zero dotted forms (inet_aton reads them as octal, getaddrinfo as decimal), so the parser was rewritten to fail closed: it evaluates every plausible resolver reading and reports a restricted address if any reading is restricted, and refuses (0.0.0.0 sentinel) a literal whose public readings disagree or that only resolves public via 32-bit truncation. Four independent reviews differentially tested the parser against the libc of the macOS host it ran on and each found a new gap, all fixed: leading-zero dotted forms; a lone value of 2^32 or more, and then a part of 2^64 or more inside a multi-part literal (e.g. 169.254.169.18446744073709551870 is 169.254.169.254 because macOS accumulates each part modulo 2^64, while 169.254.169.4294967550 is rejected); an empty IPv6 zone id; strings no libc accepts reported routable (`08.1`, `1.0x`, `8.8.8.8.`, a lone invalid-octal value like `0123456789`); IPv6 spellings `std` rejects but getaddrinfo accepts (`::ffff:169.254.169.0254`, `::ffff:0a9fe:a9fe`, `0fe80::1`), now refused structurally (any colon-bearing string of only hex digits, colons and dots that `std` does not accept is refused, `host:port` pairs excepted); and a zone id containing whitespace. A permitted-literal egress exception matches only the canonical spelling. After the fixes, across about 1.9 million literals in several corpora (the fourth review added IPv6 transition prefixes, `host:port` shapes, Unicode and control characters, very long strings, hex-letter hostnames and mutation fuzz) no restricted `inet_aton`/`inet_addr`/`getaddrinfo` reading is left unrefused; `inet_network` readings are not a connect path and are not counted. The remaining differences are strings with trailing text after whitespace whose head is public (`8.8.8.8 x`), which stay names; an interior NUL (which C truncates but Rust `CString` and `ToSocketAddrs` reject); and policy outside this ticket (Teredo, SIIT, `fec0::/10` and multicast are treated as routable). Local mutations of each rule, including the multi-part wrap, the port-pair exemption and the structural IPv6 refusal, each turn at least one suite red; full `--lib` runs are aa-core 571, aa-isolation 256 and aa-proxy 358 (3 skipped) passing. The mutation and differential runs are local, not in CI, and the libc readings come from one macOS host (glibc rejects the wrapped literals). A resolver or libc neither the corpora nor the table model could still disagree; this row stays partial. Two existing tests are now registered so a release run selects them instead of skipping them as unregistered: `the_transparent_tunnel_relays_and_records_one_allowed_uninspected_connection` (the transparent CONNECT tunnel relays and records exactly one allowed, explicitly uninspected connection) and `stub_control_flipping_only_the_policy_lets_the_same_call_through` (the control that flips only the policy and lets the same call through, so the denial is the policy's doing). Registration is a selection, not a pass result. Attribution of the proxy's gateway evidence is now by a launch grant (AAASM-6261), not an asserted label: see the earlier negative_control text and `proxy_launch_grant.rs`. The proxy audit file's `agent_id` is still the launch's `AA_AGENT_ID` LABEL and is not verified; `agent_identity` names the bound agent. Proxy identity is delivered. Connection origin is checked (AAASM-6496) for one fact only: at accept, a same-user process of the launch process tree holds the client end of the connection; a process outside the tree is refused before any gateway check, and the audit records `origin` per request as `launch_process_tree` or `not_verified`. That is tree membership, not caller identity: code inside the tree, a same-user ptrace, and a process that obtains the grant can still call CheckAction as the agent until it expires (it can burn that agent's budget and rate limits, feed its anomaly state, create approval-queue entries and write audit attributed to it), and a daemonized or reparented descendant is falsely refused. The grant mechanism is an open owner decision, so the row stays partial. See AAASM-6284's verification comment for the full AC-by-AC mapping.",
+      "platforms": [],
+      "priority": "P1",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:aec721cb68995d44ff17aefe8ee921e5dabd8c4c962b0fde836beb8189947b33",
+      "evidence_cell": "**Bound to H bdcca94a7, not rerun at J:** second sealed run of the frozen H debug executables (handoff `9b575d19fa494944`, run `20261201T013915Z`, tested_sha equal to pinned_sha equal to H, model gpt-6.2-sol, codex exit 0, harness all_mandatory_pass, 9 of 9 criteria PASS, 0 defects, 0 remaining gaps; sealed record `/Users/Shared/aasm-qa/outbox/9b575d19fa494944-20261205T074645-70113`, manifest_sha256 `3532a582\u20269979`). That run tested H's executables and does not speak for J's, and its tested_sha is H, so it is NOT carried. **Why not carried:** no path under `aa-isolation*` is in the I5 to J path list and the I5 sign-off recorded none from H to I5, which would favour reuse, but `aa-proxy`, `aa-runtime/src/devint/client.rs` and `aa-cli` changed between H and I5 and the sealed run exercised those executables, and at J `aa-gateway` storage, `aa-policy`, `aa-api` and the managed-settings recovery path changed on top; reuse is a judgement and is not accepted here. **A fresh sealed run at J is neither prepared nor executed:** no `qa-orchestrator/run_runtime_qa_604774b7b.py` exists (the newest runner is `run_runtime_qa_db2ed46a0.py`, bound to I5; I did not read it or verify its reviewed-file pins). It needs the owner's `sudo` for the `aasmqa` user (the unattended delegation covers only the other QA user), so it is OWNER-ONLY and NOT_RUN, and a J-bound runner has to be generated first. **At J:** Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 19 of 19 J84 rows PASS (groups 17, 29, 45 to 47); **none with a nextest LEAK flag**. The group 47 `LEAK` flag that `credential_broker_e2e::control_the_scanners_find_a_planted_value_in_each_surface_kind` carried at H, I and I3 is absent in the I5 and J lane A (`results.json`, no row with a leak flag); #2917 (AAASM-6508) changed that test to kill the holder's process group, and no with-and-without comparison was run. The lane-A prose item `cargo nextest run -p aa-isolation --lib credential_broker::` (not run in lane A) was run separately at J on the macOS host: 15 tests run, 15 passed, `J84 rc=0` (`E/candJ-604774b7b/j84-r1.out`, heavy-run `rc8-J-j84`, 2026-12-20T13:05:02Z to 13:06:09Z, HEAD asserted, `tree-dirty=0`). The Linux arm64 Docker figures of I5 (`credential_broker` 15 of 15, `aa-isolation` lib 272 of 272, `aa-isolation-native` lib 106, `aa-isolation-sandlock` lib 64) are bound to I5, not rerun at J. Scope: debug candidate executables, not the release-profile build.",
+      "evidence_ref": "**PARTIAL** (sealed independent QA run is bound to H and was not rerun at J; lane A J84 rows PASS at J with no LEAK flag and the `credential_broker::` tests PASS 15 of 15; a fresh sealed run at J is OWNER-ONLY, NOT_RUN, and no J runner exists)",
+      "execution_lanes": [
+        "release"
+      ],
+      "fidelity": "real_local_process",
+      "id": "J84",
+      "lifecycle_state": "partial",
+      "negative_control": "AAASM-6293 and AAASM-6349 live-verified on a real macOS host, against the real `aasm run` on the default `--isolation none`, using a synthetic random sentinel in ANTHROPIC_API_KEY (never a real credential). (1) With the credential broker active the sentinel never reaches the spawned child's env, argv, lsof-visible descriptors, or any state/receipt/log file the run writes (`broker_active_sentinel_never_reaches_the_child_or_any_artifact`); a paired positive control with no broker shows the sentinel does leak by ambient inheritance, so the absence is not vacuous (`broker_absent_sentinel_leaks_to_the_child_proving_detection_works`). (2) With a policy stating `credentials: posture: broker_required`, the launch is REFUSED before the child starts, with a message naming `credentials: posture: broker_required`, when no explicit `credential` lease covers it (`broker_required_without_a_credential_lease_is_refused_before_the_child_starts`) and when a lease exists but no brokered service covers the launch (`broker_required_with_a_lease_but_no_broker_is_refused`); with a lease and a brokered service it is admitted and the child env/argv/descriptors carry no sentinel (`broker_required_with_a_lease_and_a_broker_launches_without_the_sentinel`); a `not_required` control launches and the sentinel does reach the child (`not_required_posture_launches_and_does_not_withhold_the_ambient_credential`). Both refusal assertions and the env-absence assertions were mutation-checked (gate bypassed and withholding disabled respectively, each making the named tests fail). An egress lease or `egress: broker_required` is never credential authority. RESIDUAL, documented and not fixed: a same-uid descendant can still read the aasm supervisor's own real provider-key value via `ps -Eww -p $PPID` (`a_descendant_can_read_the_supervisors_own_ps_e_environment`), and an ambient credential under a name the broker does not cover still reaches an unconfined child; no plaintext-secret isolation is claimed. Not live: an isolated backend (none is usable on this macOS host), so the backend-arm credential gate is unit-tested only. `lifecycle_state` stays `partial`, not `automated`, for those reasons and because the live evidence is macOS-only (`#[cfg(target_os = \"macos\")]`) and does not run in a Linux CI lane. Proxy-side evidence for AAASM-6262 AC1 (a credential-requiring call succeeds with the key injected upstream while the agent never holds it: `credential_heist_agent_never_sees_real_key_and_upstream_gets_injected`) and AC3 (revocation refuses the next request instead of passing the agent's own header through, over the control socket, and survives a restart: `revoked_credential_refuses_the_request_instead_of_passing_the_agents_header_through`, `revoking_a_running_proxy_over_the_control_socket_refuses_the_next_request_and_survives_a_restart`, plus the `aasm proxy revoke` client tests in `aa-cli/src/commands/proxy/revoke.rs`) is registered above. These run against the aa-proxy test harness, not a real launch, and are registered for selection only. The same-uid `ps -Eww` residual (AAASM-6395) is unchanged and no plaintext-secret isolation is claimed; the row stays `partial`. AAASM-6262 local loopback end-to-end (cli_run_credential_broker_e2e.rs; synthetic credential generated per run, never a real secret; loopback only, ephemeral ports): the real `aasm run` launches an unsigned probe agent that calls a loopback TLS service which validates the credential and answers 401 to anything else. The agent sends a deliberately wrong credential, so the 200 on call 1 can only be the broker's injection (the service saw exactly one valid call). `aasm proxy revoke-credential --agent` then exits 3 (revoked in the running per-launch proxy, memory-only, which is the documented outcome for a per-launch proxy) and the NEXT call is a 403 `credential_revoked` that never reaches the service (still exactly one request seen). At no point did any scanned surface hold the value or its random suffix: 14 surfaces scanned while running, 11 of them non-empty (`ps -Eww` and `lsof` of the supervisor, agent and proxy; the state tree with its receipt `runs/<id>/audit.jsonl`; the agent dir, which holds the agent's own self-report; the CA dir; the proxy data dir; supervisor stderr), and 10 file-backed surfaces after exit, 7 non-empty. The proxy audit JSONL, the standalone proxy log and supervisor stdout were empty (not produced, so not counted as scanned-clean). The test asserts the populated set is non-empty and fails if a host tool cannot run. Controls: with no revocation the next call still returns 200; with the credential ambient and no broker the service returns 401 and the same scanners flag the agent env, `ps -Eww` of the agent, supervisor and proxy (the proxy inherits the ambient key too); the scanners find a value planted in a file, an argv, an environment block and an open descriptor. Product mutations, each run against the main test and each turning it red for the stated reason: removing `capture_and_scrub` flags `ps_eww:aasm`; removing it and the tool-env withholding flags `ps_eww:agent` and the agent dir; making revocation a removal instead of a tombstone returns 401 instead of 403 on call 2; disabling injection returns 401 on call 1; printing the keys from the supervisor flags `file:aasm_stderr`. Opt-in and NOT registered (the validator refuses `#[ignore]` selectors; run with `--run-ignored only`): an `lldb` scan of live same-uid processes (each scan must cover at least 1 MiB of writable memory and fail to read no more than 5% of regions, else it fails as not measured) counted the value in the agent heap 0 times, the proxy heap 2 (it injects, so this is the positive control), the supervisor heap 1, and an ambient-credential agent heap 2. NOT covered, and not claimed: a same-uid debugger can read the proxy and supervisor heaps (documented boundary, ADR 0038, not hidden by this test); the per-launch proxy's stdout and stderr are discarded and its audit JSONL is not written for these calls, so a leak into proxy log output cannot be observed; the proxy is the `proxy_with_mock_upstream` stand-in (a copy of `aa_proxy::run`'s credential loading), not the shipped binary, so a wiring regression there is covered only by the sentinel and proxy suites; no ambient key is set in the brokered run (withholding of one is the sentinel suite's job); the `/tmp/aa-ctl-<uid>` fallback and the in-process gateway state are not scanned; measured on one macOS (Apple Silicon) host at F = 79a0f2d96, debug unsigned build, Linux /proc not exercised; one run, not a soak. Measured at which head: the lldb counts and the five mutation results above were measured at ec4635558 (the test and registry text were last functionally changed there); later commits only gated the gateway support module declaration for non-macOS targets and rewrote the host-tool wait helper to keep partial output and one shared pipe grace, and the lldb tests were re-run after that helper change at the head of the PR (see the PR) but the mutations were not. Separately, the operator's `AA_PROXY_PROVIDER_KEYS` is scrubbed from the supervisor's exec-time environment (0 `ps -Eww` hits in the brokered run), while the documented residual about an ambient `ANTHROPIC_API_KEY` under a name the broker does not cover, and about `ps -Eww` of the supervisor in the sentinel suite, is a different channel and is unchanged. The row stays partial.",
+      "platforms": [
+        "macos-apple-silicon"
+      ],
+      "priority": "P1",
+      "status": "UNTESTED"
+    },
+    {
+      "digest": "sha256:4c2ab9618fb6c57db3238fac66a6f9db103445675a21e01ece759618bafa5eff",
+      "evidence_cell": "AAASM-6269 comment 30753 (AC3 amendment recorded as founder-approved in an agent-written record, no durable founder record; see Waivers: structural E0027 guards, value-proof tests, mutation re-run) applied. At J: lane A at J, 8 of 8 J91 rows PASS (groups 17, 29, 58, 59), including `confined_launch_value_proof::the_backend_receives_the_requested_spec_including_resource_ceilings` and `..._including_leases_and_policy_requirements` (assert all seven `ExecutionSpec` fields by value at plan, prepare and spawn). Mutation re-run on J itself (`E/j91I-604774b7b/run.out`, the `negctl_j91` step of `rc8-J-e2`, HEAD equal to J, tree clean at end): baseline 3 of 3 passed (exit 0) and isolation baseline 1 of 1 (exit 0); M1 drop_args exit 100 (2 failed), M2 drop_working_dir exit 100 (3 failed), M3 drop_resource exit 100 (1 failed); M4 and M5 exit 101 with E0027 twice each. The original literal AC3 (a test that failed before the 6038 fix) is not demonstrable by design and is reported as AMENDED-satisfied, not as a PASS of the old wording. Not covered, stated limits: the Linux real-backend selectors (lane A groups 58 and 59 pass in about 0.01 to 0.02 s on macOS because the tests decline on non-Linux; NOT_VERIFIED, not counted) and the macOS and aa-runtime confined path; the two structural guards are independent per-crate checks (residual stated in 30753).",
+      "evidence_ref": "**PASS** (AC1 value-level, AC2 structural guard and the AC3 amendment recorded as founder-approved in an agent-written record met at J; scope limits below)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "controlled_fake",
+      "id": "J91",
+      "lifecycle_state": "partial",
+      "negative_control": "AAASM-6288 (independent QA pass, candidate 707a037ff3668d00036cc58c6c03e959c8987e9f) live-falsified AAASM-6269's two structural guards, not just read them. (1) Added a field to `ExecutionSpec` (`aa-isolation/src/spec.rs`) consumed by its constructor (so ordinary `cargo check -p aa-isolation` stays clean) but not by `field_sync_tests`'s exhaustive destructure -- `cargo check -p aa-isolation --tests` failed with E0027 (pattern does not mention field), confirming AC2's aa-isolation-side guard; reverted, `git diff` empty after. (2) Added the matching field to `aa-cli::base_spec`'s `BoundLaunchFields` struct and its initializer but not its destructure -- `cargo check -p aa-cli --lib` failed with E0027 in `base_spec` itself, confirming AC2's aa-cli-side guard independently; reverted, `git diff` empty after. (3) Separately, commented out the `spec = spec.with_working_dir(dir)` line in `base_spec` -- `the_execution_spec_carries_the_working_directory` went red (`left: None, right: Some(...)`), confirming that value-level pin actually detects a dropped projection, not just a value it never fails on; reverted, `git diff` empty after. All three reverts confirmed via empty `git diff`; both base tests pass on the candidate SHA afterward. NOTE per the test's own doc comment (run.rs ~9864): the aa-isolation guard and the aa-cli guard are two independently-triggered E0027s in separate crates, not one cross-crate link -- adding a field to `ExecutionSpec` alone does not force a compile error in `aa-cli` (verified: aa-cli compiled and the working-directory test still passed with the aa-isolation-only probe field in place). AC2 is satisfied as \"fails to compile in at least one crate\", per AAASM-6269's own wording, not as \"one guard spanning both\".",
+      "platforms": [],
+      "priority": "P1",
+      "status": "PASS"
+    },
+    {
+      "digest": "sha256:fc91bfe653947986080c1326e8f0f9b7476ae568d1fdc34e0a8cc731c7ef63be",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 6 of 6 J94 rows PASS (groups 17, 61, 62). On the macOS arm64 host. The J94 support-matrix check in a Linux arm64 Docker container at I5 (`aa-isolation-native` 1 of 1, `aa-isolation-sandlock` 1 of 1, `aa-cli` lib egress-policy-wiring 4 of 4) is **bound to I5 db2ed46a0, not rerun at J**; it was a matrix-logic check, NOT real isolation on Linux aarch64. Separately, at J the J85 Linux-only transactional test passed inside a Lima Ubuntu aarch64 guest whose kernel LSM list includes `landlock` (5 of 5, see Deferred); that is one test binary on a real Linux aarch64 kernel and not the J94 matrix, so it does not move this row. The Linux x86_64 real-kernel claim rested at I5 on J62's hosted dispatch jobs, which have no J counterpart (see J62). NOT_VERIFIED, owner AAASM-6301: Linux aarch64 real isolation and real macOS VM isolation (`aasm-macos-vm`, Experimental, not shipped). **DEFERRED** (the conditional macOS deferral, recorded as founder decision 3; no durable founder record of its text was found and no waiver object exists): resume trigger is a release that claims either platform or promotes the macOS VM above Experimental. Claims check (rc.8 release notes label the macOS VM backend Experimental and make no isolation-backend claim for Linux aarch64 or macOS; README platform table lists those platforms only for runtime/proxy reach) is **bound to H bdcca94a7, not rerun at J**; `docs/src/devtools/limitations.md` and `docs/src/governance/capability-matrix.md` changed after H (they are not in the I5 to J path list), so that check is owed again; `README.md` and `docs/src/compatibility.md` did change from I5 to J and were not re-read for platform claims. Not verified: the README runtime/proxy rows for Linux aarch64 and macOS darwin-amd64 are not substantiated by J94. Recorded as DEFERRED, never PASS.",
+      "evidence_ref": "**PARTIAL** (6 of 6 rows PASS on macOS arm64 at J; Linux aarch64 real isolation and real macOS VM isolation NOT_VERIFIED, conditional deferral DEFERRED without a durable founder record)",
+      "execution_lanes": [
+        "main",
+        "pr"
+      ],
+      "fidelity": "controlled_fake",
+      "id": "J94",
+      "lifecycle_state": "partial",
+      "negative_control": "AAASM-6301 live-mutated each claim and watched its test go red, then reverted (byte-identical to a saved copy). (1) Added a `\"gvisor\" =>` arm to `explicit_backend` in aa-cli/src/commands/run.rs: `evaluation_spike_backend_ids_are_refused_and_never_selected` failed (\"gvisor/Process: ... the `gvisor` backend cannot be selected on this host\"). (2) Wrote \"Firecracker is available too\" into the execution-isolation.md support-matrix lead sentence: `no_operator_facing_surface_names_an_evaluation_spike_backend` failed. (3) Dropped `aasm-macos-vm` from `auto_select`'s CANDIDATES: `auto_selection_considers_every_compiled_in_backend_including_macos_vm` failed (\"both Linux backends declined yet auto never considered aasm-macos-vm\"). (4) Flipped the Sandlock `Syscall` cell of the support-matrix table to \"supported\": the sandlock `the_documented_support_matrix_matches_what_discover_reports` failed (\"docs say Syscall is supported for sandlock; discover() reports Unsupported\"). (5) The AASM-native twin of (4) was red against the UNMODIFIED doc before this pass fixed it: docs said `Resource` Unsupported while `discover()` reports Partial -- a real drift, not a synthetic one. Limit: (4)/(5) run `discover()` over a synthetic all-denied probe, which fixes the available-vs-Unsupported class of each domain but not whether a real Linux kernel actually denies; that stays with the CI lanes named in J62. (6) Maturity: flipping metadata `backend_maturity` to \"stable\", deleting the doc maturity line, removing the rc.7 erratum, restoring \"ships with\" in the CHANGELOG bullet, or making `MacosVmBackend::unavailable` report Available each turned `macos_vm_maturity_is_experimental_in_metadata_docs_and_availability` red. An independent re-review found that guard initially scanned only one execution-isolation.md section, so replacing \"Experimental\" with \"generally available\" in the support-matrix lead, \"Production-ready\" in the platform row, or \"Supported for production\" in quick-start/requirements.md stayed green, as did \"is shipped\"/\"is stable\"/\"ship in rc.7\" and dropping the CHANGELOG bullet's label; the guard now judges every macOS VM paragraph, list item and table row of those files (whole-word match, negations such as \"not shipped\" allowed), requires the lead paragraph, both platform rows and the CHANGELOG bullet to say Experimental themselves, and each of those mutations plus (7) is now red. (7) Promoting `aasm-macos-vm` to the front of `auto_select`'s CANDIDATES turned `auto_selection_considers_every_compiled_in_backend_including_macos_vm` red (it now pins the walk to sandlock, aasm-native, aasm-macos-vm order). What the guard still does not pin, found by the third review: the wording of the original rc.7 sentence; a claim phrased without any listed phrase (for example \"is supported on Apple Silicon\", \"is available out of the box\", \"no longer experimental\", \"has graduated\", \"reached GA\", which also still satisfy the substring check for the word Experimental); any paragraph that never names the backend by the tokens \"macos vm\", \"macos-vm\" or \"aasm-macos-vm\" (for example \"the Apple Silicon backend\"); and the order pin compares only the walked prefix, so on a host where Sandlock is Selected the walk is just sandlock and a swap of positions two and three goes unseen (promoting the backend ahead of a Linux one is still caught). All mutations reverted.",
+      "platforms": [
+        "macos-apple-silicon"
+      ],
+      "priority": "P1",
+      "status": "UNTESTED"
+    }
+  ],
+  "published": null,
+  "signoffs": {
+    "qa": {
+      "path": "/Users/bryant/Bryant-Developments/AI-agent-assembly/agent-assembly-v0.0.1-AAASM-6514-docs-signoff_rebind_j/docs/release/qa-signoff/v0.0.1-rc.8.md",
+      "verdict": "BLOCK"
+    },
+    "security": {
+      "path": "/Users/bryant/Bryant-Developments/AI-agent-assembly/agent-assembly-v0.0.1-AAASM-6514-docs-signoff_rebind_j/docs/release/security-signoff/v0.0.1-rc.8.md",
+      "verdict": "BLOCK"
+    }
+  },
+  "verdict": "BLOCK",
+  "version": "0.0.1-rc.8"
+}
