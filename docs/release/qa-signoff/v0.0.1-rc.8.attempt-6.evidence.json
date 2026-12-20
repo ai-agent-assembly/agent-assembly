@@ -270,7 +270,7 @@
     }
   },
   "candidate": {
-    "candidate_sha": "8e554ce0f13dd4356177a99c4a503c4d03e20a1e",
+    "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
     "repo": "ai-agent-assembly/agent-assembly"
   },
   "catalog": {
@@ -279,7 +279,7 @@
     "requirements_digest": "sha256:11aac3af529793ba7df1e72e80cd4e82f40c411f05f8748ace57c1cb21b76f27"
   },
   "evidence_version": "1",
-  "generated_at": "2026-12-20T15:03:36Z",
+  "generated_at": "2026-12-20T14:19:18Z",
   "harness": {
     "scripts/qa/build-release-evidence.py": "git-blob:6db0ab2c7335aa6a322ce9339046304ae36fb8a0",
     "scripts/qa/publication_obligations.py": "git-blob:e0814dfcdaf01fcdb152ece6bf9ee3376f07e02c",
@@ -384,7 +384,7 @@
             "status": "PASS"
           }
         ],
-        "candidate_sha": "8e554ce0f13dd4356177a99c4a503c4d03e20a1e",
+        "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
         "depends_on": [
           {
             "event": "SDK release publishes the wheel to PyPI",
@@ -518,8 +518,8 @@
     },
     {
       "digest": "sha256:de46e9dc10419e7a6164a7b2431bc0f64a93b02237f6b32f8ac1d66ceae4b979",
-      "evidence_cell": "Verification-only `workflow_dispatch` of `ci.yml` at J: run 50636790932, `head_sha` 604774b7b3b7c865df95a3c65a8d100502cd648c, hosted Linux runners, 2026-12-20 (saved: `E/candJ-604774b7b/hostedJ-dispatch-50636790932.json`). **The dispatch run as a whole concluded `failure`, not success** (81 jobs: 68 success, 12 skipped, 1 failed); the one failed job is the separate non-required arm64 lane described in J62, and the run is not called green here. `e2e \u2014 eBPF (Linux)` job 156247805124 success; its log was read: AAASM-1520 suite 8 passed, 0 failed; AAASM-1522 suite 8 passed, 0 failed; AAASM-1523 suite 5 passed, 0 failed (the same counts as at I5). Also success, conclusion read, logs NOT read: `eBPF probes build (Linux nightly)` 156247805119 and `aa-ebpf cross-target build` x86_64-unknown-linux-musl 156247805156 and aarch64-unknown-linux-musl 156247805164. The J push run (50497084831) had skipped these jobs by path gating, which is why the dispatch was run. Hosted evidence on Linux runners, not a local run.",
-      "evidence_ref": "**PASS** (hosted Linux jobs in the verification-only dispatch at J, logs read for the three suites)",
+      "evidence_cell": "At I5 this row rested on the verification-only `workflow_dispatch` run 49936114414 (`e2e \u2014 eBPF (Linux)` suites of 8, 8 and 5 passed). **There is no such run at J.** The J push run 50497084831 (head_sha J) SKIPPED `e2e \u2014 eBPF (Linux)` job 155812166453, `eBPF probes build (Linux nightly)` 155812166207 and `aa-ebpf cross-target build` 155812165934 by path gating (`gh run view 50497084831 --json jobs`, read 2026-12-20), and no local Linux eBPF run was made at J. The I5 observations are **bound to I5 db2ed46a0, not rerun at J, and not carried**: no path under `aa-ebpf*` changed from I5 to J, but `Cargo.toml` and `Cargo.lock` did (sqlx 0.9.1, rusqlite 0.43, wasmtime 50.0.5, per WP11 Q3) and those are not release-mechanical paths for rule R1. Owed: a verification-only dispatch of `ci.yml` at J (a coordinator action, not taken by this change).",
+      "evidence_ref": "**PARTIAL** (no J evidence: the hosted eBPF jobs were skipped in the J push run and no verification-only dispatch exists at J; the I5 result is bound to I5, not carried)",
       "execution_lanes": [
         "main",
         "pr",
@@ -533,7 +533,7 @@
         "linux"
       ],
       "priority": "P0",
-      "status": "PASS"
+      "status": "UNTESTED"
     },
     {
       "digest": "sha256:71166f9123a146aa61d1cd49cafb92d62d2a0732955f0e8325f1233cd60fc130",
@@ -619,7 +619,7 @@
             "status": "PASS"
           }
         ],
-        "candidate_sha": "8e554ce0f13dd4356177a99c4a503c4d03e20a1e",
+        "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
         "depends_on": [
           {
             "event": "docker.yml publish-gateway on the release tag",
@@ -861,7 +861,7 @@
             "status": "PASS"
           }
         ],
-        "candidate_sha": "8e554ce0f13dd4356177a99c4a503c4d03e20a1e",
+        "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
         "depends_on": [
           {
             "event": "SDK release publishes the wheel to PyPI",
@@ -1181,7 +1181,7 @@
             "status": "PASS"
           }
         ],
-        "candidate_sha": "8e554ce0f13dd4356177a99c4a503c4d03e20a1e",
+        "candidate_sha": "ee9e4cc04e0fb38651b3bf1b6e63d447513e4760",
         "depends_on": [
           {
             "event": "release.yml publish (GitHub Release assets)",
@@ -1250,8 +1250,8 @@
     },
     {
       "digest": "sha256:a43a5e1ec143f2e1fb3a39d9274c30f5e67a34e8c2202230880c1e5774568342",
-      "evidence_cell": "Same dispatch run 50636790932 at J (see J41; the run concluded `failure`, not success): `Isolation backend confinement (Linux)` job 156247805128 success, nextest 120 tests run, 120 passed; `Isolation backend confinement, AASM-native (Linux)` job 156247805168 success, 163 tests run, 163 passed (logs read; the same counts as at I5). Also success at conclusion level only (logs not read): `Isolation dogfooding: real scenario driver (Linux)` 156247805184, `Isolation benchmark harness` 156247805518 and `Isolation benchmark: three-arm measurement (Linux)` 156247805182. **Not green and not hidden:** the new non-required, dispatch-only `Isolation backend confinement (Linux arm64)` job 156247805047 FAILED: 163 tests run, 158 passed, 5 failed (log read). Per the coordinator the cause is an x86_64-only seccomp filter that refuses on aarch64 (AAASM-6517, open, red on earlier scheduled runs too); I did not diagnose it. That lane is not a required check and did not exist at I5, so it is outside this row's I5 criteria, but aarch64 native seccomp confinement is NOT_VERIFIED and measured failing at J, and it is the reason the dispatch run's conclusion is `failure`. Related local evidence that is not this row: the J85 Linux-only transactional test passed in a Lima Ubuntu aarch64 guest with Landlock (see Deferred), one test binary and not these jobs.",
-      "evidence_ref": "**PASS** (hosted x86_64 Linux jobs in the verification-only dispatch at J, logs read; the separate non-required arm64 lane is red, see the evidence)",
+      "evidence_cell": "At I5 this row rested on the dispatch run 49936114414 (`Isolation backend confinement (Linux)` 120 of 120 and `Isolation backend confinement, AASM-native (Linux)` 163 of 163). **There is no such run at J.** The J push run 50497084831 SKIPPED `Isolation backend confinement (Linux)` 155812166444, `Isolation backend confinement, AASM-native (Linux)` 155812165690, `Isolation backend confinement (Linux arm64)` 155812165848 (the new non-required `workflow_dispatch`-only lane of #2925), `Isolation dogfooding: real scenario driver (Linux)` 155812165921, `Isolation benchmark harness` 155812166371 and `Isolation benchmark: three-arm measurement (Linux)` 155812166058. No local x86_64 Linux run of these jobs was made at J. The I5 results are **bound to I5 db2ed46a0, not rerun at J, and not carried**. Related local evidence at J that is not this row: the J85 Linux-only transactional test passed in a Lima Ubuntu aarch64 guest with Landlock (see Deferred), one test binary and not these jobs.",
+      "evidence_ref": "**PARTIAL** (no J evidence: the hosted isolation-backend jobs were skipped in the J push run and no verification-only dispatch exists at J; the I5 result is bound to I5, not carried)",
       "execution_lanes": [
         "main",
         "pr",
@@ -1265,7 +1265,7 @@
         "linux"
       ],
       "priority": "P0",
-      "status": "PASS"
+      "status": "UNTESTED"
     },
     {
       "digest": "sha256:4053b0003663cb0143a565b9903473f0a95437b4e8a45292b4bcf33283957e33",
@@ -1613,7 +1613,7 @@
     },
     {
       "digest": "sha256:fc91bfe653947986080c1326e8f0f9b7476ae568d1fdc34e0a8cc731c7ef63be",
-      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 6 of 6 J94 rows PASS (groups 17, 61, 62). On the macOS arm64 host. The J94 support-matrix check in a Linux arm64 Docker container at I5 (`aa-isolation-native` 1 of 1, `aa-isolation-sandlock` 1 of 1, `aa-cli` lib egress-policy-wiring 4 of 4) is **bound to I5 db2ed46a0, not rerun at J**; it was a matrix-logic check, NOT real isolation on Linux aarch64. Separately, at J the J85 Linux-only transactional test passed inside a Lima Ubuntu aarch64 guest whose kernel LSM list includes `landlock` (5 of 5, see Deferred); that is one test binary on a real Linux aarch64 kernel and not the J94 matrix, so it does not move this row. The Linux x86_64 real-kernel claim rested at I5 on J62's hosted dispatch jobs, which ran at J in the dispatch (see J62); the arm64 lane of that same dispatch FAILED (5 of 163, AAASM-6517), so Linux aarch64 native seccomp isolation stays NOT_VERIFIED. NOT_VERIFIED, owner AAASM-6301: Linux aarch64 real isolation and real macOS VM isolation (`aasm-macos-vm`, Experimental, not shipped). **DEFERRED** (the conditional macOS deferral, recorded as founder decision 3; no durable founder record of its text was found and no waiver object exists): resume trigger is a release that claims either platform or promotes the macOS VM above Experimental. Claims check (rc.8 release notes label the macOS VM backend Experimental and make no isolation-backend claim for Linux aarch64 or macOS; README platform table lists those platforms only for runtime/proxy reach) is **bound to H bdcca94a7, not rerun at J**; `docs/src/devtools/limitations.md` and `docs/src/governance/capability-matrix.md` changed after H (they are not in the I5 to J path list), so that check is owed again; `README.md` and `docs/src/compatibility.md` did change from I5 to J and were not re-read for platform claims. Not verified: the README runtime/proxy rows for Linux aarch64 and macOS darwin-amd64 are not substantiated by J94. Recorded as DEFERRED, never PASS.",
+      "evidence_cell": "Lane A at J (`E/laneA/J-604774b7b/results.json`, run 2026-12-19, heavy-run `rc8-J-laneA` exit 0): 6 of 6 J94 rows PASS (groups 17, 61, 62). On the macOS arm64 host. The J94 support-matrix check in a Linux arm64 Docker container at I5 (`aa-isolation-native` 1 of 1, `aa-isolation-sandlock` 1 of 1, `aa-cli` lib egress-policy-wiring 4 of 4) is **bound to I5 db2ed46a0, not rerun at J**; it was a matrix-logic check, NOT real isolation on Linux aarch64. Separately, at J the J85 Linux-only transactional test passed inside a Lima Ubuntu aarch64 guest whose kernel LSM list includes `landlock` (5 of 5, see Deferred); that is one test binary on a real Linux aarch64 kernel and not the J94 matrix, so it does not move this row. The Linux x86_64 real-kernel claim rested at I5 on J62's hosted dispatch jobs, which have no J counterpart (see J62). NOT_VERIFIED, owner AAASM-6301: Linux aarch64 real isolation and real macOS VM isolation (`aasm-macos-vm`, Experimental, not shipped). **DEFERRED** (the conditional macOS deferral, recorded as founder decision 3; no durable founder record of its text was found and no waiver object exists): resume trigger is a release that claims either platform or promotes the macOS VM above Experimental. Claims check (rc.8 release notes label the macOS VM backend Experimental and make no isolation-backend claim for Linux aarch64 or macOS; README platform table lists those platforms only for runtime/proxy reach) is **bound to H bdcca94a7, not rerun at J**; `docs/src/devtools/limitations.md` and `docs/src/governance/capability-matrix.md` changed after H (they are not in the I5 to J path list), so that check is owed again; `README.md` and `docs/src/compatibility.md` did change from I5 to J and were not re-read for platform claims. Not verified: the README runtime/proxy rows for Linux aarch64 and macOS darwin-amd64 are not substantiated by J94. Recorded as DEFERRED, never PASS.",
       "evidence_ref": "**PARTIAL** (6 of 6 rows PASS on macOS arm64 at J; Linux aarch64 real isolation and real macOS VM isolation NOT_VERIFIED, conditional deferral DEFERRED without a durable founder record)",
       "execution_lanes": [
         "main",
