@@ -66,14 +66,29 @@ pub struct InspectArgs {
 }
 
 /// Arguments for `aasm receipt list`.
-#[derive(clap::Args)]
+#[derive(Default, clap::Args)]
 pub struct ListArgs {
     /// Emit machine-readable JSON instead of a human-readable report.
     #[arg(long)]
     pub json: bool,
-    /// Show at most this many receipts, newest first.
+    /// Show at most this many receipts, newest first. Applied after the
+    /// identity filters, so `--agent-id X --limit 1` is the newest match.
     #[arg(long)]
     pub limit: Option<usize>,
+    /// Only list the receipt(s) whose run id equals this value (matched
+    /// against the filename's sanitized run-id suffix, exactly as
+    /// `inspect <RUN_ID>` resolves it). Filename-only: no file is opened.
+    #[arg(long)]
+    pub run_id: Option<String>,
+    /// Only list receipts whose recorded `asserted_identity.agent_id` equals
+    /// this value. The identity is asserted by the launching caller and never
+    /// authenticated (see "What receipt integrity proves"), so this filters on
+    /// a claim, not a verified principal. Reads each candidate file to get the
+    /// field but does NOT verify any seal — `inspect` remains the verifying
+    /// gate. A file that cannot be read or parsed never matches and is counted
+    /// in the report instead of being silently dropped.
+    #[arg(long)]
+    pub agent_id: Option<String>,
 }
 
 /// Why `inspect` refused to render a receipt's body (Gate A).
@@ -767,26 +782,89 @@ pub fn list_report(args: &ListArgs) -> (ExitCode, String) {
         Ok(s) => s,
         Err(e) => return (ExitCode::FAILURE, format!("could not resolve the receipt store: {e}")),
     };
-    let mut entries = match store.entries() {
+    let listed = match &args.run_id {
+        Some(run_id) => store.entries_for_run_id(run_id),
+        None => store.entries(),
+    };
+    let mut entries = match listed {
         Ok(e) => e,
         Err(e) => return (ExitCode::FAILURE, format!("could not list receipts: {e}")),
     };
+
+    // The agent filter has to open each file (the filename carries no identity),
+    // so it is the only path that reads receipt content; it still verifies no
+    // seal. Unreadable files are counted, never silently treated as non-matches.
+    let mut agent_ids: Vec<Option<String>> = Vec::new();
+    let mut skipped_unreadable = 0usize;
+    if let Some(wanted) = &args.agent_id {
+        let mut kept = Vec::new();
+        for entry in entries {
+            match read_asserted_agent_id(&entry.path) {
+                Ok(agent) if agent.as_deref() == Some(wanted.as_str()) => {
+                    agent_ids.push(agent);
+                    kept.push(entry);
+                }
+                Ok(_) => {}
+                Err(()) => skipped_unreadable += 1,
+            }
+        }
+        entries = kept;
+    }
     if let Some(limit) = args.limit {
         entries.truncate(limit);
+        agent_ids.truncate(limit);
     }
+    let filtered_by_agent = args.agent_id.is_some();
 
     let output = if args.json {
-        serde_json::json!({ "receipts": entries.iter().map(entry_json).collect::<Vec<_>>() }).to_string()
-    } else if entries.is_empty() {
-        "(no stored receipts)".to_string()
-    } else {
-        entries
+        let receipts = entries
             .iter()
-            .map(|e| format!("{} {} {}", e.recorded_at_unix_secs, e.run_id, e.path.display()))
-            .collect::<Vec<_>>()
-            .join("\n")
+            .enumerate()
+            .map(|(i, e)| {
+                let mut value = entry_json(e);
+                if filtered_by_agent {
+                    value["agent_id"] = serde_json::json!(agent_ids.get(i).cloned().flatten());
+                }
+                value
+            })
+            .collect::<Vec<_>>();
+        let mut report = serde_json::json!({ "receipts": receipts });
+        if filtered_by_agent {
+            report["skipped_unreadable"] = serde_json::json!(skipped_unreadable);
+        }
+        report.to_string()
+    } else {
+        let mut text = if entries.is_empty() {
+            if args.run_id.is_some() || filtered_by_agent {
+                "(no stored receipts match)".to_string()
+            } else {
+                "(no stored receipts)".to_string()
+            }
+        } else {
+            entries
+                .iter()
+                .map(|e| format!("{} {} {}", e.recorded_at_unix_secs, e.run_id, e.path.display()))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        if filtered_by_agent && skipped_unreadable > 0 {
+            text.push_str(&format!(
+                "\n(skipped {skipped_unreadable} unreadable receipt file(s) while filtering by agent id)"
+            ));
+        }
+        text
     };
     (ExitCode::SUCCESS, output)
+}
+
+/// The receipt's recorded `asserted_identity.agent_id`, read without verifying
+/// the seal. `Ok(None)` when the field was withheld (screened); `Err(())` when
+/// the file cannot be read or parsed as a receipt envelope. Read-only: unlike
+/// [`ReceiptStore::load`] it never re-asserts file permissions.
+fn read_asserted_agent_id(path: &std::path::Path) -> Result<Option<String>, ()> {
+    let raw = std::fs::read_to_string(path).map_err(|_| ())?;
+    let envelope: ReceiptEnvelope = serde_json::from_str(&raw).map_err(|_| ())?;
+    Ok(envelope.body.asserted_identity.agent_id.as_str().map(str::to_string))
 }
 
 fn entry_json(e: &ReceiptEntry) -> serde_json::Value {

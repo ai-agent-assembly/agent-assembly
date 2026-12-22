@@ -200,6 +200,15 @@ impl ReceiptStore {
         Ok(out)
     }
 
+    /// Every receipt whose filename's sanitized run-id suffix equals `run_id`
+    /// sanitized the same way [`Self::path_for`] sanitized it at write time,
+    /// newest first. Unlike [`Self::resolve_run_id`] this never fails on zero
+    /// or several matches: a listing filter reports what matched.
+    pub fn entries_for_run_id(&self, run_id: &str) -> Result<Vec<ReceiptEntry>, StoreError> {
+        let sanitized = sanitize_run_id(run_id);
+        Ok(self.entries()?.into_iter().filter(|e| e.run_id == sanitized).collect())
+    }
+
     /// The single receipt whose filename's sanitized run-id suffix matches
     /// `run_id` (sanitized identically to how [`Self::path_for`] sanitized
     /// it at write time — never matched against the raw, unsanitized

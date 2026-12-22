@@ -416,6 +416,7 @@ fn list_enumerates_without_verifying_and_respects_limit() {
     let (code, output) = list_report(&ListArgs {
         json: false,
         limit: None,
+        ..Default::default()
     });
     assert_eq!(code, std::process::ExitCode::SUCCESS);
     assert!(output.contains("run-a"));
@@ -424,6 +425,7 @@ fn list_enumerates_without_verifying_and_respects_limit() {
     let (_, limited) = list_report(&ListArgs {
         json: false,
         limit: Some(1),
+        ..Default::default()
     });
     assert!(limited.contains("run-b"));
     assert!(!limited.contains("run-a"));
