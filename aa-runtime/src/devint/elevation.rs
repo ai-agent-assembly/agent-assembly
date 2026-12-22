@@ -111,6 +111,7 @@ pub(crate) fn to_wire(request_id: u64, sequence: u32, operation: &ElevatedOperat
             .map(|p| p.display().to_string())
             .unwrap_or_default(),
         staged_sha256: operation.staged_sha256.clone().unwrap_or_default(),
+        expected_current_sha256: operation.expected_current_sha256.clone().unwrap_or_default(),
     }
 }
 
@@ -210,7 +211,16 @@ mod tests {
             target: PathBuf::from("/t"),
             staged: Some(PathBuf::from("/s")),
             staged_sha256: Some("ab".repeat(32)),
+            expected_current_sha256: None,
         }
+    }
+
+    #[test]
+    fn the_wire_form_carries_the_pin_and_an_unpinned_operation_carries_none() {
+        let mut op = operation();
+        assert_eq!(to_wire(1, 1, &op).expected_current_sha256, "");
+        op.expected_current_sha256 = Some("cd".repeat(32));
+        assert_eq!(to_wire(1, 1, &op).expected_current_sha256, "cd".repeat(32));
     }
 
     #[test]
@@ -392,6 +402,7 @@ mod server_tests {
             target: PathBuf::from("/t"),
             staged: Some(PathBuf::from("/s")),
             staged_sha256: Some("ab".repeat(32)),
+            expected_current_sha256: None,
         }
     }
     async fn wait_for_outcomes(server: &TestServer, count: usize) -> Vec<ElevationOutcome> {
