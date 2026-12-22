@@ -870,4 +870,137 @@ mod tests {
             lines[1]
         );
     }
+
+    const ALL_SYSCALLS: [Syscall; 15] = [
+        Syscall::Read,
+        Syscall::Write,
+        Syscall::Close,
+        Syscall::Openat,
+        Syscall::Fstat,
+        Syscall::Lseek,
+        Syscall::Mmap,
+        Syscall::Munmap,
+        Syscall::Brk,
+        Syscall::RtSigaction,
+        Syscall::RtSigprocmask,
+        Syscall::Exit,
+        Syscall::ExitGroup,
+        Syscall::ClockGettime,
+        Syscall::Getrandom,
+    ];
+
+    /// The disjointness invariant holds on every architecture's own table, not
+    /// just x86_64's: an aarch64 baseline number equal to an aarch64 vocabulary
+    /// number would silently widen a policy name there.
+    #[test]
+    fn baseline_never_shadows_the_vocabulary_on_either_architecture() {
+        for arch in [Arch::X86_64, Arch::Aarch64] {
+            let vocabulary: BTreeSet<u32> = ALL_SYSCALLS.iter().map(|s| arch.policy_number(*s)).collect();
+            assert_eq!(vocabulary.len(), 15, "{arch:?}: vocabulary numbers must be distinct");
+            let baseline: BTreeSet<u32> = arch.baseline().iter().map(|(_, nr)| *nr).collect();
+            assert_eq!(
+                baseline.len(),
+                arch.baseline().len(),
+                "{arch:?}: duplicate baseline number"
+            );
+            assert!(
+                vocabulary.is_disjoint(&baseline),
+                "{arch:?}: baseline shadows the vocabulary"
+            );
+        }
+    }
+
+    /// Pins the aarch64 vocabulary to the asm-generic numbers, so a transcription
+    /// slip (the failure mode of a blind table) is caught by an independent copy
+    /// of the kernel header's values.
+    #[test]
+    fn the_aarch64_vocabulary_uses_the_asm_generic_numbers() {
+        let expected = [
+            (Syscall::Read, 63),
+            (Syscall::Write, 64),
+            (Syscall::Close, 57),
+            (Syscall::Openat, 56),
+            (Syscall::Fstat, 80),
+            (Syscall::Lseek, 62),
+            (Syscall::Mmap, 222),
+            (Syscall::Munmap, 215),
+            (Syscall::Brk, 214),
+            (Syscall::RtSigaction, 134),
+            (Syscall::RtSigprocmask, 135),
+            (Syscall::Exit, 93),
+            (Syscall::ExitGroup, 94),
+            (Syscall::ClockGettime, 113),
+            (Syscall::Getrandom, 278),
+        ];
+        for (syscall, nr) in expected {
+            assert_eq!(Arch::Aarch64.policy_number(syscall), nr, "{syscall}");
+        }
+    }
+
+    /// aarch64 has no legacy syscalls; none may appear in its baseline, and the
+    /// x86_64-only startup entries must not leak across.
+    #[test]
+    fn the_aarch64_baseline_carries_no_x86_only_call() {
+        let names: Vec<&str> = STARTUP_BASELINE_AARCH64.iter().map(|(n, _)| *n).collect();
+        for legacy in [
+            "arch_prctl",
+            "access",
+            "dup2",
+            "readlink",
+            "stat",
+            "lstat",
+            "getpgrp",
+            "vfork",
+        ] {
+            assert!(!names.contains(&legacy), "`{legacy}` does not exist on aarch64");
+        }
+        for needed in ["execve", "clone", "clone3", "wait4", "mprotect", "faccessat2"] {
+            assert!(names.contains(&needed), "`{needed}` missing from the aarch64 baseline");
+        }
+    }
+
+    /// The aarch64 program checks the aarch64 audit arch (never x86_64's), keeps
+    /// the kill/allow layout, and sends a mismatched arch to the kill instruction.
+    #[test]
+    fn the_aarch64_program_kills_any_other_architecture() {
+        let filter = SyscallFilter::Allow([Syscall::Read].into_iter().collect());
+        let built = program_for(Arch::Aarch64, &filter).expect("fits");
+        assert_eq!(built.arch(), Arch::Aarch64);
+        let instructions = built.instructions();
+        let permitted_count = built.permitted_numbers().len();
+        assert_eq!(instructions[1].code, OP_JEQ_K);
+        assert_eq!(instructions[1].k, AUDIT_ARCH_AARCH64);
+        assert_ne!(instructions[1].k, AUDIT_ARCH_X86_64);
+        assert_eq!(
+            1 + 1 + instructions[1].jf as usize,
+            4 + permitted_count,
+            "arch mismatch must kill"
+        );
+        assert_eq!(instructions[4 + permitted_count].k, SECCOMP_RET_KILL_PROCESS);
+        assert_eq!(instructions[5 + permitted_count].k, SECCOMP_RET_ALLOW);
+        assert!(built.permitted_numbers().contains(&63), "aarch64 `read` is 63");
+        assert!(
+            !built.permitted_numbers().contains(&0),
+            "x86_64 `read` (0) must not be permitted"
+        );
+    }
+
+    /// Default-deny holds per architecture: with no policy names the program
+    /// permits exactly that architecture's baseline.
+    #[test]
+    fn each_architecture_permits_exactly_its_own_baseline_when_nothing_is_requested() {
+        for arch in [Arch::X86_64, Arch::Aarch64] {
+            let built = program_for(arch, &SyscallFilter::NotRequested).expect("fits");
+            let baseline: BTreeSet<u32> = arch.baseline().iter().map(|(_, nr)| *nr).collect();
+            assert_eq!(built.permitted_numbers(), &baseline, "{arch:?}");
+        }
+    }
+
+    /// `describe()` reports the program's own architecture's baseline.
+    #[test]
+    fn describe_lists_the_baseline_of_the_programs_architecture() {
+        let built = program_for(Arch::Aarch64, &SyscallFilter::NotRequested).expect("fits");
+        let line = &built.describe()[1];
+        assert!(line.contains("faccessat2") && !line.contains("arch_prctl"), "{line}");
+    }
 }
