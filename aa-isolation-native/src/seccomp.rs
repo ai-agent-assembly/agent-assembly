@@ -5,8 +5,10 @@
 //! [`program`] is pure, total and platform-free — it computes the instruction
 //! vector and is unit-testable on any host, including this crate's macOS
 //! development machine. [`install`] is the only function that calls the
-//! kernel, gated to `Linux` + `x86_64` (Finding 3), and does nothing but load
-//! what [`program`] already built.
+//! kernel, gated to `Linux` + (`x86_64` | `aarch64`), and does nothing but load
+//! what [`program`] already built. The aarch64 number table is **unmeasured on
+//! a real arm64 host** (AAASM-6517): it fails closed, and no confinement is
+//! claimed there until a real arm64 run proves it.
 //!
 //! # Deviation from ADR 0035's literal "Seccomp model" text (AAASM-5803)
 //!
@@ -44,7 +46,6 @@
 
 use std::collections::BTreeSet;
 
-#[cfg(test)]
 use aa_security::policy::syscall::Syscall;
 
 use crate::launch::SyscallFilter;
@@ -97,6 +98,10 @@ const SECCOMP_DATA_ARCH_OFFSET: u32 = 4;
 /// `EM_X86_64 (62) | __AUDIT_ARCH_64BIT (0x8000_0000) | __AUDIT_ARCH_LE (0x4000_0000)`.
 pub const AUDIT_ARCH_X86_64: u32 = 0xC000_003E;
 
+/// `AUDIT_ARCH_AARCH64`, from `linux/audit.h`:
+/// `EM_AARCH64 (183) | __AUDIT_ARCH_64BIT (0x8000_0000) | __AUDIT_ARCH_LE (0x4000_0000)`.
+pub const AUDIT_ARCH_AARCH64: u32 = 0xC000_00B7;
+
 /// The x32 ABI marker bit (`__X32_SYSCALL_BIT`, `linux/unistd.h`). A syscall
 /// number with this bit set is an x32 (32-bit userspace on the x86_64 kernel
 /// entry point) call, which this backend's rules were not built against
@@ -134,6 +139,76 @@ pub struct Instruction {
     /// The generic operand: a byte offset for `BPF_LD`, a comparison value for
     /// `BPF_JMP`, or a verdict for `BPF_RET`.
     pub k: u32,
+}
+
+/// The syscall ABI a filter's numbers belong to.
+///
+/// The cBPF program matches on raw syscall *numbers*, which differ per
+/// architecture (aarch64 uses the `asm-generic` table and has no legacy
+/// `open`/`stat`/`fork`/`dup2`/... at all), and the program's first check
+/// kills any task whose `seccomp_data.arch` is not the one it was built for.
+/// Both tables are compiled on every host so [`program_for`] is testable on a
+/// macOS development machine; only [`Arch::NATIVE`] is ever installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arch {
+    /// Linux x86_64. Baseline measured live on a real x86_64 kernel.
+    X86_64,
+    /// Linux aarch64. Numbers come from the kernel's `asm-generic` table and
+    /// have **not** been measured on a real arm64 host (AAASM-6517): a call the
+    /// loader needs that is missing from the baseline kills the launch, which
+    /// fails closed, but the table is unvalidated until a real arm64 run proves it.
+    Aarch64,
+}
+
+impl Arch {
+    /// The architecture [`program`] builds for: aarch64 only on Linux aarch64,
+    /// x86_64 everywhere else, so non-Linux hosts keep their existing behaviour.
+    pub const NATIVE: Arch = if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Arch::Aarch64
+    } else {
+        Arch::X86_64
+    };
+
+    /// The `AUDIT_ARCH_*` value the program compares `seccomp_data.arch` to.
+    pub const fn audit_arch(self) -> u32 {
+        match self {
+            Arch::X86_64 => AUDIT_ARCH_X86_64,
+            Arch::Aarch64 => AUDIT_ARCH_AARCH64,
+        }
+    }
+
+    /// The startup baseline for this architecture.
+    pub const fn baseline(self) -> &'static [(&'static str, u32)] {
+        match self {
+            Arch::X86_64 => STARTUP_BASELINE,
+            Arch::Aarch64 => STARTUP_BASELINE_AARCH64,
+        }
+    }
+
+    /// This architecture's number for a policy-vocabulary syscall.
+    /// `Syscall::number` is the x86_64 number (it also feeds the eBPF map).
+    pub fn policy_number(self, syscall: Syscall) -> u32 {
+        match self {
+            Arch::X86_64 => syscall.number(),
+            Arch::Aarch64 => match syscall {
+                Syscall::Read => 63,
+                Syscall::Write => 64,
+                Syscall::Close => 57,
+                Syscall::Openat => 56,
+                Syscall::Fstat => 80,
+                Syscall::Lseek => 62,
+                Syscall::Mmap => 222,
+                Syscall::Munmap => 215,
+                Syscall::Brk => 214,
+                Syscall::RtSigaction => 134,
+                Syscall::RtSigprocmask => 135,
+                Syscall::Exit => 93,
+                Syscall::ExitGroup => 94,
+                Syscall::ClockGettime => 113,
+                Syscall::Getrandom => 278,
+            },
+        }
+    }
 }
 
 /// Syscalls this launcher permits regardless of what policy named, so that its
@@ -267,6 +342,51 @@ pub const STARTUP_BASELINE: &[(&str, u32)] = &[
     ("vfork", 58),
 ];
 
+/// The aarch64 counterpart of [`STARTUP_BASELINE`], from the kernel's
+/// `asm-generic` syscall table (`include/uapi/asm-generic/unistd.h`).
+///
+/// Same invariant: no number here is one the policy vocabulary can name
+/// (checked per architecture by a test). aarch64 has no `arch_prctl`, `access`,
+/// `dup2`, `readlink`, `stat`, `lstat`, `getpgrp` or `vfork`; their loader/shell
+/// equivalents are `faccessat`/`faccessat2`, `dup3`, `readlinkat`,
+/// `newfstatat`, `getpgid` and `clone`. **Not measured on a real arm64 host**
+/// (AAASM-6517); an omission kills the launch (fail closed) rather than widening
+/// the filter, and is fixed by adding the missing number once a real run shows it.
+pub const STARTUP_BASELINE_AARCH64: &[(&str, u32)] = &[
+    ("mprotect", 226),
+    ("set_tid_address", 96),
+    ("set_robust_list", 99),
+    ("rseq", 293),
+    ("prlimit64", 261),
+    ("newfstatat", 79),
+    ("pread64", 67),
+    ("faccessat", 48),
+    ("faccessat2", 439),
+    ("futex", 98),
+    ("execve", 221),
+    ("clone", 220),
+    ("clone3", 435),
+    ("wait4", 260),
+    ("dup3", 24),
+    ("ioctl", 29),
+    ("fcntl", 25),
+    ("getpid", 172),
+    ("gettid", 178),
+    ("readlinkat", 78),
+    ("getuid", 174),
+    ("geteuid", 175),
+    ("getgid", 176),
+    ("getegid", 177),
+    ("getppid", 173),
+    ("getpgid", 155),
+    ("setpgid", 154),
+    ("umask", 166),
+    ("sigaltstack", 132),
+    ("rt_sigreturn", 139),
+    ("getsid", 156),
+    ("getcwd", 17),
+];
+
 /// Build the cBPF program a [`SyscallFilter`] compiles to.
 ///
 /// Pure and total: no filesystem or kernel call is made, so the same filter
@@ -288,18 +408,30 @@ pub const STARTUP_BASELINE: &[(&str, u32)] = &[
 /// `LandlockStatus` contradiction arm states an unreachable condition instead
 /// of asserting it away.
 pub fn program(filter: &SyscallFilter) -> Result<FilterProgram, String> {
+    program_for(Arch::NATIVE, filter)
+}
+
+/// [`program`] for an explicit architecture. Exists so both number tables are
+/// testable on any host; installing a program built for an architecture other
+/// than the running kernel's is impossible by construction, because the
+/// program's first check kills any task reporting a different `arch`.
+///
+/// # Errors
+///
+/// As [`program`].
+pub fn program_for(arch: Arch, filter: &SyscallFilter) -> Result<FilterProgram, String> {
     let mut policy_numbers: BTreeSet<u32> = BTreeSet::new();
     let mut policy_names: Vec<String> = Vec::new();
     if let SyscallFilter::Allow(syscalls) = filter {
         for syscall in syscalls {
-            policy_numbers.insert(syscall.number());
+            policy_numbers.insert(arch.policy_number(*syscall));
             policy_names.push(syscall.name().to_string());
         }
     }
     policy_names.sort();
 
     let mut permitted: BTreeSet<u32> = policy_numbers;
-    permitted.extend(STARTUP_BASELINE.iter().map(|(_, nr)| *nr));
+    permitted.extend(arch.baseline().iter().map(|(_, nr)| *nr));
 
     let permitted_count = permitted.len();
     let total_instructions = 6 + permitted_count;
@@ -326,7 +458,7 @@ pub fn program(filter: &SyscallFilter) -> Result<FilterProgram, String> {
         code: OP_JEQ_K,
         jt: 0,
         jf: offset(kill_index, 1)?,
-        k: AUDIT_ARCH_X86_64,
+        k: arch.audit_arch(),
     });
     instructions.push(Instruction {
         code: OP_LD_W_ABS,
@@ -363,6 +495,7 @@ pub fn program(filter: &SyscallFilter) -> Result<FilterProgram, String> {
     });
 
     Ok(FilterProgram {
+        arch,
         instructions,
         permitted,
         policy_names,
@@ -395,6 +528,7 @@ fn offset(to_index: usize, from_index: usize) -> Result<u8, String> {
 /// The complete, checked cBPF program one [`SyscallFilter`] compiles to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FilterProgram {
+    arch: Arch,
     instructions: Vec<Instruction>,
     permitted: BTreeSet<u32>,
     /// The syscall names policy itself named, sorted — excludes
@@ -404,6 +538,11 @@ pub struct FilterProgram {
 }
 
 impl FilterProgram {
+    /// The architecture this program's numbers and arch check belong to.
+    pub fn arch(&self) -> Arch {
+        self.arch
+    }
+
     /// The instructions, in the exact order [`install`] loads them.
     pub fn instructions(&self) -> &[Instruction] {
         &self.instructions
@@ -431,8 +570,9 @@ impl FilterProgram {
             format!(
                 "{} startup-baseline syscall(s) permitted unconditionally, none of which policy could \
                  have named: {}",
-                STARTUP_BASELINE.len(),
-                STARTUP_BASELINE
+                self.arch.baseline().len(),
+                self.arch
+                    .baseline()
                     .iter()
                     .map(|(name, _)| *name)
                     .collect::<Vec<_>>()
@@ -465,7 +605,7 @@ pub struct Installed {
 ///
 /// A sentence naming what failed, suitable for [`crate::launch::FAILURE_MARKER`]
 /// output. Nothing is executed after an error.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub fn install(program: &FilterProgram) -> Result<Installed, String> {
     let rc = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) };
     if rc != 0 {
@@ -528,10 +668,10 @@ pub fn install(program: &FilterProgram) -> Result<Installed, String> {
 /// (`src/bin/aa-isolation-launch.rs`); present so this crate compiles
 /// everywhere and so a caller that reaches this directly gets a refusal naming
 /// the measured platform rather than a missing symbol.
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
 pub fn install(_program: &FilterProgram) -> Result<Installed, String> {
     Err(format!(
-        "this backend's syscall filter is built for Linux on x86_64; this host is {} on {}",
+        "this backend's syscall filter is built for Linux on x86_64 and aarch64; this host is {} on {}",
         std::env::consts::OS,
         std::env::consts::ARCH
     ))
@@ -589,7 +729,7 @@ mod tests {
     #[test]
     fn a_known_allowlist_produces_the_documented_instruction_shape() {
         let filter = SyscallFilter::Allow([Syscall::Read].into_iter().collect());
-        let built = program(&filter).expect("a one-syscall filter always fits");
+        let built = program_for(Arch::X86_64, &filter).expect("a one-syscall filter always fits");
         let instructions = built.instructions();
 
         // [0] LD arch
@@ -632,7 +772,7 @@ mod tests {
     #[test]
     fn a_mismatched_arch_and_an_x32_number_both_jump_toward_kill() {
         let filter = SyscallFilter::Allow([Syscall::Read].into_iter().collect());
-        let built = program(&filter).expect("fits");
+        let built = program_for(Arch::X86_64, &filter).expect("fits");
         let instructions = built.instructions();
         let kill_index = 4 + built.permitted_numbers().len();
 
@@ -678,7 +818,8 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        let built = program(&SyscallFilter::Allow(all)).expect("the full vocabulary plus the baseline still fits");
+        let built = program_for(Arch::X86_64, &SyscallFilter::Allow(all))
+            .expect("the full vocabulary plus the baseline still fits");
         assert!(built.instructions().len() < BPF_MAXINSNS);
         for instruction in built.instructions() {
             // `jt`/`jf` are already `u8` by type; this asserts the vector built
@@ -691,8 +832,8 @@ mod tests {
     /// off the end of the permitted-number checks reaches KILL first.
     #[test]
     fn kill_precedes_allow() {
-        let built =
-            program(&SyscallFilter::NotRequested).expect("even an empty policy allowlist plus the baseline fits");
+        let built = program_for(Arch::X86_64, &SyscallFilter::NotRequested)
+            .expect("even an empty policy allowlist plus the baseline fits");
         let permitted_count = built.permitted_numbers().len();
         let instructions = built.instructions();
         assert_eq!(instructions[4 + permitted_count].k, SECCOMP_RET_KILL_PROCESS);
@@ -703,7 +844,7 @@ mod tests {
     /// launcher can still `execve`, but nothing else.
     #[test]
     fn not_requested_permits_only_the_baseline() {
-        let built = program(&SyscallFilter::NotRequested).expect("fits");
+        let built = program_for(Arch::X86_64, &SyscallFilter::NotRequested).expect("fits");
         assert_eq!(built.permitted_numbers().len(), STARTUP_BASELINE.len());
         for (_, nr) in STARTUP_BASELINE {
             assert!(built.permitted_numbers().contains(nr));
@@ -714,9 +855,10 @@ mod tests {
     /// baseline is policy-visible.
     #[test]
     fn describe_names_policy_syscalls_and_states_the_baseline_separately() {
-        let built = program(&SyscallFilter::Allow(
-            [Syscall::Read, Syscall::Write].into_iter().collect(),
-        ))
+        let built = program_for(
+            Arch::X86_64,
+            &SyscallFilter::Allow([Syscall::Read, Syscall::Write].into_iter().collect()),
+        )
         .expect("fits");
         let lines = built.describe();
         assert!(lines[0].contains("read") && lines[0].contains("write"));
