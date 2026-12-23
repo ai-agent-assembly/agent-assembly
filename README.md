@@ -81,7 +81,6 @@ curl -fsSL https://agent-assembly.com/install.sh | sh
 This downloads and installs the `aasm` binary to `~/.local/bin`. Requires a
 [published release](https://github.com/ai-agent-assembly/agent-assembly/releases).
 The installer script lives at [`scripts/install-cli.sh`](scripts/install-cli.sh).
-The alternate host `https://tool.agent-assembly.dev` serves the same script.
 
 The installer verifies the release's [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 signature (bound to the exact release tag) and **requires `cosign` to be installed**; it
