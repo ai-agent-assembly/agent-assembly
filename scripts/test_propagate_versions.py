@@ -40,7 +40,7 @@ mdbook_mermaid_version: "{MERMAID}"
 
 README = f"""# agent-assembly
 
-AASM_VERSION={CORE_TAG} curl -sSf https://agent-assembly.com/install.sh | sh
+curl -sSf https://agent-assembly.com/install.sh | AASM_VERSION={CORE_TAG} sh
 
 Releases are published as GitHub pre-releases — latest
 [`{CORE_TAG}`](https://github.com/ai-agent-assembly/agent-assembly/releases/tag/{CORE_TAG})
@@ -51,7 +51,7 @@ Historical prose that must be LEFT ALONE: `v0.0.1-alpha.1` … `beta.4`, `v0.0.1
 
 INSTALLATION = f"""# Install
 
-AASM_VERSION={CORE_TAG} curl -sSf https://agent-assembly.com/install.sh | sh
+curl -sSf https://agent-assembly.com/install.sh | AASM_VERSION={CORE_TAG} sh
 
 VERSION={CORE_TAG}
 ASSET=aasm-aarch64-apple-darwin.tar.gz
@@ -113,7 +113,7 @@ def build_fixture(root: Path) -> None:
 # write pass. Covers the core-version tier (README/installation) and the tool-pin
 # tier (docs.yml/CONTRIBUTING).
 STALINGS = {
-    "README.md": (f"AASM_VERSION={CORE_TAG} curl", "AASM_VERSION=v0.0.1-beta.4 curl"),
+    "README.md": (f"| AASM_VERSION={CORE_TAG} sh", "| AASM_VERSION=v0.0.1-beta.4 sh"),
     "docs/src/quick-start/installation.md": (f"aasm {CORE_VERSION}", "aasm 0.0.1-beta.4"),
     ".github/workflows/docs.yml": (f"--version {MDBOOK} mdbook", "--version 0.4.9 mdbook"),
     "CONTRIBUTING.md": (

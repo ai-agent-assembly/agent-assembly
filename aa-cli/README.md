@@ -41,7 +41,7 @@ to verify the release signature and stops without installing if it is missing; s
 Pin a specific version with `AASM_VERSION`:
 
 ```sh
-AASM_VERSION=v0.0.1-beta.4 curl -sSf https://agent-assembly.com/install.sh | sh
+curl -sSf https://agent-assembly.com/install.sh | AASM_VERSION=v0.0.1-beta.4 sh
 ```
 
 Or build/install from source via cargo:

@@ -163,8 +163,9 @@ def build_rules(ctx: Context) -> list[Rule]:
         return lambda m: f"{m.group(1)}{value}{m.group(3)}"
 
     # --- core-version tier ---------------------------------------------------
-    # AASM_VERSION=v<tag> ... (install snippet, shared shape in README + install)
-    aasm_pin = (re.compile(r"(AASM_VERSION=)(v\S+)( curl)"), const(tag))
+    # `| AASM_VERSION=v<tag> sh` (install snippet, shared shape in README + install). The variable
+    # must sit on the `sh` side of the pipe: on the `curl` side `sh` never sees it (AAASM-6492).
+    aasm_pin = (re.compile(r"(\| AASM_VERSION=)(v\S+)( sh)"), const(tag))
 
     readme = Rule(
         "README.md",
