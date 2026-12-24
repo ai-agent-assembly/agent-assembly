@@ -370,7 +370,7 @@ fn arc_legacy_checksum_ok(first: char, second: char, digits: &str) -> bool {
     let (Some(code), Some(second_code)) = (letter_code(first), letter_code(second)) else {
         return false;
     };
-    if !matches!(second, 'A' | 'B' | 'C' | 'D') || digits.len() != 8 {
+    if !matches!(second, 'A'..='D') || digits.len() != 8 {
         return false;
     }
     let mut sum = code / 10 + (code % 10) * 9 + (second_code % 10) * 8;
