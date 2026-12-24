@@ -131,10 +131,7 @@ fn protected_router() -> Router {
         // Direction-asymmetric enforcement-mode toggle (AAASM-5097, ADR 0021):
         // Write to strengthen (→ enforce), Admin + reason + bounded expiry to
         // weaken (→ observe / shadow).
-        .route(
-            "/agents/{id}/enforcement-mode",
-            post(agents::set_enforcement_mode),
-        )
+        .route("/agents/{id}/enforcement-mode", post(agents::set_enforcement_mode))
         // Cascade dry-run: the affected subtree (root + descendants) for a
         // subtree-wide enforcement-mode change, computed without mutating
         // anything (AAASM-5340). The apply path echoes this set back.
@@ -175,11 +172,14 @@ fn protected_router() -> Router {
         .route("/costs", get(costs::get_cost_summary))
         // Capability matrix (dashboard) — AAASM-1366
         .route("/capability/matrix", get(capability::get_matrix))
-        .route("/capability/override", get(capability::list_overrides).post(capability::apply_override))
+        .route(
+            "/capability/override",
+            get(capability::list_overrides).post(capability::apply_override),
+        )
         .route("/capability/override/{id}", delete(capability::revoke_override))
         // Identity & Access — API key management (dashboard) — AAASM-1397
         .route("/iam/roles", get(iam::list_roles))
-.route("/iam/api-keys", get(iam::list_api_keys).post(iam::generate_api_key))
+        .route("/iam/api-keys", get(iam::list_api_keys).post(iam::generate_api_key))
         .route("/iam/api-keys/{id}/revoke", post(iam::revoke_api_key))
         .route("/iam/api-keys/{id}/rotate", post(iam::rotate_api_key))
         // Alerts
@@ -225,7 +225,10 @@ fn protected_router() -> Router {
         .route("/topology/lineage/{agent_id}", get(topology::get_lineage))
         .route("/topology/stats", get(topology::get_stats))
         // Edges (mesh topology edge store)
-        .route("/topology/edges", post(edges::report_edge).get(edges::list_topology_edges))
+        .route(
+            "/topology/edges",
+            post(edges::report_edge).get(edges::list_topology_edges),
+        )
         .route("/agents/{id}/edges", get(edges::list_agent_edges))
         .route("/agents/{id}/graph", get(edges::get_agent_graph))
         // Per-op lifecycle registry (AAASM-1525)
