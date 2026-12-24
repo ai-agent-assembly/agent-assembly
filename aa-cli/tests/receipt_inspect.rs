@@ -697,3 +697,151 @@ fn binary_list_by_agent_then_inspect_by_run_id_resolves_the_same_receipt_read_on
     assert_eq!(listed_out, String::from_utf8_lossy(&again.get_output().stdout));
     assert_eq!(before, snapshot(dir.path()));
 }
+
+// ---------------------------------------------------------------------------
+// AAASM-6522 follow-up: the two list-filter cases the first patch left uncovered.
+// Both are CHARACTERIZATIONS of what the code does today on synthetic fixtures.
+// ---------------------------------------------------------------------------
+
+/// Points `AASM_STATE_DIR` at one directory, then puts the process back exactly
+/// as found: the prior `OsString` if the variable was set, absence if it was
+/// not. Restoration is in `Drop`, so it also runs when a failed assertion
+/// unwinds. Declare it AFTER the `ENV_GUARD` guard: locals drop in reverse
+/// order, so the variable is restored while the lock is still held.
+struct StateDirOverride {
+    prior: Option<std::ffi::OsString>,
+}
+
+impl StateDirOverride {
+    fn set(dir: &std::path::Path) -> Self {
+        let prior = std::env::var_os("AASM_STATE_DIR");
+        // SAFETY: callers hold `ENV_GUARD`; see its doc comment.
+        unsafe { std::env::set_var("AASM_STATE_DIR", dir) };
+        Self { prior }
+    }
+}
+
+impl Drop for StateDirOverride {
+    fn drop(&mut self) {
+        // SAFETY: callers hold `ENV_GUARD` until after this drop; see its doc comment.
+        match self.prior.take() {
+            Some(prior) => unsafe { std::env::set_var("AASM_STATE_DIR", prior) },
+            None => unsafe { std::env::remove_var("AASM_STATE_DIR") },
+        }
+    }
+}
+
+/// CHARACTERIZATION, not a stated contract. `list --run-id` matches the
+/// filename's sanitized run-id suffix and opens no file (the doc comment on
+/// `ListArgs::run_id` says so), so a receipt whose embedded `run_id` disagrees
+/// with its filename is listed under the FILENAME's id, and `inspect <RUN_ID>`
+/// resolves the same way yet renders the EMBEDDED body. Nothing in the docs or
+/// the code states whether such a mismatch should be refused, flagged or
+/// accepted; this pins current behavior so a later change is deliberate. The
+/// seal does not cover the filename, so the seal still holds here.
+///
+/// The fixture directory is kept (`TempDir::keep`), so neither a pass nor a
+/// failing unwind deletes it.
+#[test]
+fn list_run_id_selects_on_the_filename_not_the_embedded_run_id_characterization() {
+    let _guard = ENV_GUARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap().keep();
+    let _state = StateDirOverride::set(&dir);
+    let store = ReceiptStore::default_location().unwrap();
+
+    let mut body = build_body(&[]);
+    body.run_id = "run-embedded".to_string();
+    body.recorded_at_unix_secs = 1_700_000_200;
+    let written = store.write(&sealed(body)).unwrap();
+    // Move the file to a name carrying a different run id (a rename inside the
+    // fixture directory; nothing is deleted).
+    let renamed = written.with_file_name("1700000200-run-filename.execution-receipt.json");
+    std::fs::rename(&written, &renamed).unwrap();
+
+    let by_filename = list_json(&ListArgs {
+        json: true,
+        run_id: Some("run-filename".to_string()),
+        ..Default::default()
+    });
+    let listed = by_filename["receipts"].as_array().unwrap();
+    assert_eq!(listed.len(), 1, "selected by the filename's run id");
+    assert_eq!(listed[0]["run_id"], "run-filename", "the listed id is the filename's");
+
+    let by_embedded = list_json(&ListArgs {
+        json: true,
+        run_id: Some("run-embedded".to_string()),
+        ..Default::default()
+    });
+    assert!(
+        by_embedded["receipts"].as_array().unwrap().is_empty(),
+        "the embedded run id is never consulted by the filter"
+    );
+
+    let (code, rendered) = inspect_report(&InspectArgs {
+        run_id: Some("run-filename".to_string()),
+        path: None,
+        json: false,
+        re_evaluate: false,
+    });
+    // Exit status is SUCCESS exactly when the seal holds and `verify` reports no
+    // defects (`render_report`); `verify` sees the envelope only, never the filename.
+    assert_eq!(code, std::process::ExitCode::SUCCESS, "{rendered}");
+    assert!(
+        rendered.contains("run_id=run-embedded"),
+        "inspect resolves by filename but renders the embedded body: {rendered}"
+    );
+}
+
+/// Selection is not authenticity. `list --agent-id` filters on the claim a
+/// receipt file carries and verifies no seal (documented on
+/// `ListArgs::agent_id`), so a receipt whose claimed agent was changed after
+/// sealing, leaving a seal that no longer matches, is still SELECTED, while
+/// `inspect` refuses it and renders none of its body. Listing it says only
+/// that the file asserts that agent; it does not say the receipt is intact or
+/// that the agent is who it claims to be. Whether `list` should also flag a
+/// non-matching seal is not specified anywhere; this pins the documented
+/// "does not verify" behavior only.
+///
+/// The fixture directory is kept (`TempDir::keep`), so neither a pass nor a
+/// failing unwind deletes it.
+#[test]
+fn list_agent_id_selects_on_the_asserted_claim_without_verifying_the_seal_characterization() {
+    let _guard = ENV_GUARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap().keep();
+    let _state = StateDirOverride::set(&dir);
+    let store = ReceiptStore::default_location().unwrap();
+    write_two_agent_receipts(&store);
+
+    let mut forged = build_body(&[]);
+    forged.run_id = "run-spoof".to_string();
+    forged.recorded_at_unix_secs = 1_700_000_100;
+    forged.asserted_identity.agent_id = ReceiptText::screened("agent-alpha");
+    let mut envelope = sealed(forged);
+    // Change the claim AFTER sealing and do not reseal: the seal no longer
+    // matches the body.
+    envelope.body.asserted_identity.agent_id = ReceiptText::screened("agent-spoof");
+    let path = write_envelope(
+        &dir.join("execution-receipts"),
+        "1700000100-run-spoof.execution-receipt.json",
+        &envelope,
+    );
+
+    let listed = list_json(&ListArgs {
+        json: true,
+        agent_id: Some("agent-spoof".to_string()),
+        ..Default::default()
+    });
+    let receipts = listed["receipts"].as_array().unwrap();
+    assert_eq!(receipts.len(), 1, "selected on the claim alone");
+    assert_eq!(receipts[0]["run_id"], "run-spoof");
+    assert_eq!(receipts[0]["agent_id"], "agent-spoof");
+    assert_eq!(listed["skipped_unreadable"], 0, "it parses, so it is not 'unreadable'");
+
+    let (code, output) = inspect_report(&inspect_args_for_path(path, false));
+    assert_eq!(code, std::process::ExitCode::FAILURE);
+    assert!(output.contains("seal does not match"), "{output}");
+    assert!(
+        !output.contains("agent-spoof"),
+        "the refusing gate must not render the claimed agent: {output}"
+    );
+}
