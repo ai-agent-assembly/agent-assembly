@@ -17,7 +17,8 @@ use std::process::ExitCode;
 use aa_isolation::{
     host_capability_gate, BuildAction, CapabilityDomain, CapabilityLease, ConfigurationName, Destination,
     ExecutionSpec, HostCapabilityAuthority, HostCapabilityContract, IdentityRef, LeaseBasis, LeaseId, OperationKind,
-    OutputCeiling, RequirementScope, SchemeName, SimulatorUdid, XcodeBuildRequest, XcodeContainer, XcodeListRequest,
+    OutputCeiling, RequirementScope, RevocationState, SchemeName, SimulatorUdid, XcodeBuildRequest, XcodeContainer,
+    XcodeListRequest,
 };
 
 use super::run_host_capability::{known_devices, known_schemes, perform, report_for_launch};
@@ -143,6 +144,14 @@ pub fn dispatch(args: HostArgs) -> ExitCode {
 ///   "expires_at_unix_secs": 0
 /// }
 /// ```
+///
+/// Optional revocation (AAASM-6267 AC4): `"revoked": true` (with an optional
+/// `"revocation_generation"` number, default 1, and `"revocation_reason"`
+/// string) makes the lease [`RevocationState::Revoked`], so `authority_gate`
+/// refuses it as `LeaseInvalid::Revoked` even inside its time window. An
+/// absent `revoked` field, or `false`, is an active lease exactly as before. A
+/// `revoked` that is present but not a boolean is an error, never read as
+/// active: a malformed revocation must not silently keep a grant alive.
 fn load_lease(path: &PathBuf) -> Result<CapabilityLease, String> {
     let contents = std::fs::read_to_string(path).map_err(|e| format!("could not read `{}`: {e}", path.display()))?;
     let value: serde_json::Value =
@@ -169,7 +178,7 @@ fn load_lease(path: &PathBuf) -> Result<CapabilityLease, String> {
     let not_before = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs_field("not_before_unix_secs")?);
     let expires_at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs_field("expires_at_unix_secs")?);
 
-    Ok(CapabilityLease::new(
+    let lease = CapabilityLease::new(
         LeaseId::new(lease_id),
         IdentityRef::root(subject_agent_id),
         CapabilityDomain::ProcessCreation,
@@ -177,7 +186,104 @@ fn load_lease(path: &PathBuf) -> Result<CapabilityLease, String> {
         not_before,
         expires_at,
         LeaseBasis::new(IdentityRef::root(issuer_agent_id), basis_reason),
-    ))
+    );
+
+    let revoked = match value.get("revoked") {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(_) => {
+            return Err(format!(
+                "lease file `{}` has a non-boolean `revoked` field; refusing to read it as active",
+                path.display()
+            ))
+        }
+    };
+    if !revoked {
+        return Ok(lease);
+    }
+    let generation = match value.get("revocation_generation") {
+        None | Some(serde_json::Value::Null) => 1,
+        Some(v) => v.as_u64().ok_or_else(|| {
+            format!(
+                "lease file `{}` has a non-numeric `revocation_generation`",
+                path.display()
+            )
+        })?,
+    };
+    let reason = value
+        .get("revocation_reason")
+        .and_then(|v| v.as_str())
+        .unwrap_or("revoked by the lease file")
+        .to_string();
+    Ok(lease.with_revocation(RevocationState::Revoked { generation, reason }))
+}
+
+/// Where the authority for one host operation comes from.
+///
+/// AAASM-6267 AC4: revoking a host-capability grant mid-run must block the NEXT
+/// attempted use. A lease file is operator-owned state that can change between
+/// two gated steps of one `aasm host` invocation (the scheme-allowlist lookup,
+/// the device lookup, then the real operation), so the authority is re-derived
+/// from the file immediately before EVERY gated step, never once at start and
+/// reused. Reading the file again is the revocation channel: there is no
+/// daemon to signal, by the same "operator-invoked, not a socket a confined
+/// child calls" shape the module doc describes.
+enum AuthoritySource {
+    /// No lease file: `HostCapabilityContract::not_required`, nothing to revoke.
+    Inert,
+    /// A lease file plus the operations the contract permits.
+    LeaseFile {
+        path: PathBuf,
+        permitted: Vec<OperationKind>,
+    },
+}
+
+impl AuthoritySource {
+    fn from_args(lease_file: &Option<PathBuf>, permitted: Vec<OperationKind>) -> Self {
+        match lease_file {
+            None => Self::Inert,
+            Some(path) => Self::LeaseFile {
+                path: path.clone(),
+                permitted,
+            },
+        }
+    }
+}
+
+/// One freshly derived authority, valid for exactly one gated step.
+struct FreshAuthority {
+    contract: HostCapabilityContract,
+    authority: HostCapabilityAuthority,
+    requested_scope: RequirementScope,
+}
+
+/// Re-read the lease (if any), re-run `authority_gate` at `now`, and build the
+/// authority for the next gated step. Any failure, including a revoked lease,
+/// is a refusal string for the caller to print; nothing is performed.
+fn fresh_authority(source: &AuthoritySource, now: std::time::SystemTime) -> Result<FreshAuthority, String> {
+    let (spec, contract) = match source {
+        AuthoritySource::Inert => (
+            ExecutionSpec::new("aasm-host", IdentityRef::root("aasm-host-operator")),
+            HostCapabilityContract::not_required(),
+        ),
+        AuthoritySource::LeaseFile { path, permitted } => {
+            base_spec_and_contract(&Some(path.clone()), permitted.clone())?
+        }
+    };
+    let witness = aa_isolation::authority_gate(&spec, &aa_isolation::Ancestry::Root, now)
+        .map_err(|e| format!("authority refused: {e}"))?;
+    let authority = HostCapabilityAuthority::from_gated_spec(&spec, &witness);
+    let requested_scope = spec
+        .requirements()
+        .iter()
+        .find(|r| r.domain() == CapabilityDomain::ProcessCreation)
+        .map(|r| r.scope().clone())
+        .unwrap_or(RequirementScope::Whole);
+    Ok(FreshAuthority {
+        contract,
+        authority,
+        requested_scope,
+    })
 }
 
 fn base_spec_and_contract(
@@ -208,14 +314,8 @@ fn base_spec_and_contract(
 
 fn xcode_list(args: XcodeListArgs) -> ExitCode {
     let op = aa_isolation::HostOperation::XcodeList(XcodeListRequest::new(args.project.clone()));
-    let (spec, contract) = match base_spec_and_contract(&args.lease_file, vec![OperationKind::XcodeList]) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    run_operation(spec, contract, op, &args.project)
+    let source = AuthoritySource::from_args(&args.lease_file, vec![OperationKind::XcodeList]);
+    run_operation(source, op, &args.project)
 }
 
 fn xcode_build(args: XcodeBuildArgs) -> ExitCode {
@@ -267,22 +367,13 @@ fn xcode_build(args: XcodeBuildArgs) -> ExitCode {
     if needs_device_list {
         permitted.push(OperationKind::SimulatorList);
     }
-    let (spec, contract) = match base_spec_and_contract(&args.lease_file, permitted) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-
-    run_operation(spec, contract, build_op, &args.project)
+    let source = AuthoritySource::from_args(&args.lease_file, permitted);
+    run_operation(source, build_op, &args.project)
 }
 
 fn simulator_list() -> ExitCode {
     let op = aa_isolation::HostOperation::SimulatorList(Default::default());
-    let identity = IdentityRef::root("aasm-host-operator");
-    let spec = ExecutionSpec::new("aasm-host", identity);
-    run_operation(spec, HostCapabilityContract::not_required(), op, &PathBuf::from("."))
+    run_operation(AuthoritySource::Inert, op, &PathBuf::from("."))
 }
 
 /// Gate-then-perform one already-permitted host operation, using `contract`
@@ -329,42 +420,33 @@ fn gated_list(
 }
 
 /// Shared gate-then-perform path for every subcommand above.
-fn run_operation(
-    spec: ExecutionSpec,
-    contract: HostCapabilityContract,
-    op: aa_isolation::HostOperation,
-    project_root: &Path,
-) -> ExitCode {
+///
+/// The authority is re-derived from `source` immediately before each gated
+/// step (the scheme allowlist, the device allowlist, then the operation
+/// itself), so a lease revoked between two steps blocks the next one rather
+/// than being honoured from a witness cached at start (AAASM-6267 AC4).
+fn run_operation(source: AuthoritySource, op: aa_isolation::HostOperation, project_root: &Path) -> ExitCode {
     let broker = report_for_launch();
-
-    let witness = match aa_isolation::authority_gate(&spec, &aa_isolation::Ancestry::Root, std::time::SystemTime::now())
-    {
-        Ok(w) => w,
-        Err(e) => {
-            eprintln!("error: authority refused: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let authority = HostCapabilityAuthority::from_gated_spec(&spec, &witness);
 
     let permitted_read = vec![project_root.to_path_buf()];
     let permitted_write = vec![project_root.to_path_buf()];
-    let requested_scope = spec
-        .requirements()
-        .iter()
-        .find(|r| r.domain() == CapabilityDomain::ProcessCreation)
-        .map(|r| r.scope().clone())
-        .unwrap_or(RequirementScope::Whole);
 
     let known_schemes_list = if matches!(op, aa_isolation::HostOperation::XcodeBuild(_)) {
+        let fresh = match fresh_authority(&source, std::time::SystemTime::now()) {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
         let list_op = aa_isolation::HostOperation::XcodeList(XcodeListRequest::new(project_root.to_path_buf()));
         match gated_list(
-            &contract,
+            &fresh.contract,
             &broker,
-            &authority,
+            &fresh.authority,
             list_op,
             &permitted_read,
-            &requested_scope,
+            &fresh.requested_scope,
         ) {
             Ok(list) => list,
             Err(reason) => {
@@ -378,14 +460,21 @@ fn run_operation(
 
     let known_devices_list = if matches!(op, aa_isolation::HostOperation::XcodeBuild(ref r) if matches!(r.destination(), Destination::SimulatorById(_)))
     {
+        let fresh = match fresh_authority(&source, std::time::SystemTime::now()) {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
         let list_op = aa_isolation::HostOperation::SimulatorList(Default::default());
         match gated_list(
-            &contract,
+            &fresh.contract,
             &broker,
-            &authority,
+            &fresh.authority,
             list_op,
             &permitted_read,
-            &requested_scope,
+            &fresh.requested_scope,
         ) {
             Ok(list) => list,
             Err(reason) => {
@@ -397,14 +486,21 @@ fn run_operation(
         Vec::new()
     };
 
+    let fresh = match fresh_authority(&source, std::time::SystemTime::now()) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let host_witness = match host_capability_gate(
-        &contract,
+        &fresh.contract,
         &broker,
-        &authority,
+        &fresh.authority,
         &op,
         &permitted_read,
         &permitted_write,
-        &requested_scope,
+        &fresh.requested_scope,
         &known_schemes_list,
         &known_devices_list,
         std::time::SystemTime::now(),
