@@ -329,8 +329,11 @@ fn syscall_limitations() -> Vec<String> {
          permitted for every path it is given and a permitted `write` for every file descriptor, the same \
          way this backend's filesystem domains attach rights to a path rather than to a call"
             .to_string(),
-        "the filter is built for x86_64 numbers only; a host reporting a different architecture measures \
-         as unsupported rather than partially covered (Finding 3)"
+        "the filter carries number tables for x86_64 (measured live) and aarch64 (taken from the kernel's \
+         asm-generic table and not yet measured on a real arm64 host, AAASM-6517: a loader call missing \
+         from that table kills the launch, so it fails closed, and aarch64 confinement is reported only \
+         if this backend's own probe observes the denial); any other architecture measures as \
+         unsupported rather than partially covered (Finding 3)"
             .to_string(),
         "the kernel delivers the kill to the confined process, not to this supervisor, so — like the \
          filesystem domains — this backend has no per-decision record for a syscall denial; only \
@@ -363,7 +366,9 @@ fn syscall(facts: &HostFacts, probe: &ConfinementProbe) -> CapabilityReport {
             ),
             SyscallFilterSupport::Absent { detail } => format!("this kernel has no seccomp filter support: {detail}"),
             SyscallFilterSupport::WrongArchitecture { arch } => {
-                format!("this backend's syscall filter is built for Linux on x86_64; this host measured {arch}")
+                format!(
+                    "this backend's syscall filter is built for Linux on x86_64 and aarch64; this host measured {arch}"
+                )
             }
         };
         return report.with_support(SupportLevel::Unsupported { reason });
@@ -624,7 +629,7 @@ mod tests {
             "/nonexistent/aa-isolation-launch",
             AbiFloor::Met { measured: 5 },
             SyscallFilterSupport::WrongArchitecture {
-                arch: "linux/aarch64".to_string(),
+                arch: "linux/riscv64".to_string(),
             },
         );
         let capabilities = discover(&unsupported_facts, &denied_everything());
@@ -632,7 +637,7 @@ mod tests {
         let SupportLevel::Unsupported { reason } = report.support() else {
             panic!("{report:?}");
         };
-        assert!(reason.contains("linux/aarch64"), "{reason}");
+        assert!(reason.contains("linux/riscv64"), "{reason}");
         assert!(!report.can_prevent());
     }
 
