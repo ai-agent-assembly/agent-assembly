@@ -749,4 +749,123 @@ mod tests {
             "NotRequired must admit without consulting the (unavailable) broker: {gate_result:?}"
         );
     }
+
+    // ---- AAASM-6267 AC4: revoking a host-capability grant blocks the next use -----
+
+    fn write_lease(dir: &Path, name: &str, extra: &str) -> PathBuf {
+        std::fs::create_dir_all(dir).expect("create fixture dir");
+        let path = dir.join(name);
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{
+                "lease_id": "lease-under-test",
+                "subject_agent_id": "aasm-host-operator",
+                "issuer_agent_id": "issuer",
+                "basis_reason": "test fixture",
+                "not_before_unix_secs": 0,
+                "expires_at_unix_secs": 9999999999{extra}
+            }}"#
+            ),
+        )
+        .expect("write fixture lease file");
+        path
+    }
+
+    fn fixture_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("aaasm-6267-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// Control: a lease file with no revocation field (the only format that
+    /// existed before AAASM-6267) is still active and still gates cleanly.
+    #[test]
+    fn lease_file_without_revocation_field_stays_active() {
+        let dir = fixture_dir("active");
+        let path = write_lease(&dir, "active.json", "");
+        let source = AuthoritySource::from_args(&Some(path), vec![OperationKind::XcodeList]);
+        let fresh = fresh_authority(&source, std::time::SystemTime::now());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            fresh.is_ok(),
+            "an unrevoked lease must still be honoured: {:?}",
+            fresh.err()
+        );
+    }
+
+    /// `"revoked": false` is an explicit active lease, not a revocation.
+    #[test]
+    fn lease_file_with_revoked_false_stays_active() {
+        let dir = fixture_dir("revoked-false");
+        let path = write_lease(&dir, "explicit-active.json", ",\n \"revoked\": false");
+        let source = AuthoritySource::from_args(&Some(path), vec![OperationKind::XcodeList]);
+        let fresh = fresh_authority(&source, std::time::SystemTime::now());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(fresh.is_ok(), "revoked=false must not revoke: {:?}", fresh.err());
+    }
+
+    /// A lease file carrying `"revoked": true` is refused at the gate inside
+    /// its still-open time window, with the operator's reason in the refusal.
+    #[test]
+    fn lease_file_with_revoked_true_is_refused_inside_its_window() {
+        let dir = fixture_dir("revoked-true");
+        let path = write_lease(
+            &dir,
+            "revoked.json",
+            ",\n \"revoked\": true,\n \"revocation_generation\": 7,\n \"revocation_reason\": \"operator-revoked-for-test\"",
+        );
+        let source = AuthoritySource::from_args(&Some(path), vec![OperationKind::XcodeList]);
+        let fresh = fresh_authority(&source, std::time::SystemTime::now());
+        let _ = std::fs::remove_dir_all(&dir);
+        let err = fresh.err().expect("a revoked lease must not yield an authority");
+        assert!(
+            err.starts_with("authority refused:") && err.contains("operator-revoked-for-test"),
+            "the refusal must be an authority refusal naming the revocation reason: {err}"
+        );
+    }
+
+    /// The AC itself: the SAME lease file, active for one gated step and then
+    /// revoked, blocks the very next step. `fresh_authority` is what
+    /// `run_operation` calls before each step, so this is the mid-run case
+    /// without needing a real Xcode toolchain.
+    #[test]
+    fn revoking_the_lease_between_two_steps_blocks_the_next_step() {
+        let dir = fixture_dir("mid-run");
+        let path = write_lease(&dir, "mid-run.json", "");
+        let source = AuthoritySource::from_args(&Some(path.clone()), vec![OperationKind::XcodeList]);
+
+        assert!(
+            fresh_authority(&source, std::time::SystemTime::now()).is_ok(),
+            "control: the first step must be admitted while the lease is active"
+        );
+
+        // The operator revokes while the run is in flight.
+        write_lease(
+            &dir,
+            "mid-run.json",
+            ",\n \"revoked\": true,\n \"revocation_reason\": \"operator-revoked-mid-run\"",
+        );
+
+        let second = fresh_authority(&source, std::time::SystemTime::now());
+        let _ = std::fs::remove_dir_all(&dir);
+        let err = second.err().expect("the step after the revocation must be refused");
+        assert!(
+            err.contains("operator-revoked-mid-run"),
+            "the second step must be refused because of the revocation: {err}"
+        );
+    }
+
+    /// A malformed revocation must never be read as an active lease.
+    #[test]
+    fn non_boolean_revoked_field_is_an_error_not_an_active_lease() {
+        let dir = fixture_dir("revoked-malformed");
+        let path = write_lease(&dir, "malformed.json", ",\n \"revoked\": \"yes\"");
+        let result = load_lease(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            matches!(&result, Err(msg) if msg.contains("non-boolean `revoked`")),
+            "a non-boolean revoked field must be refused: {result:?}"
+        );
+    }
 }
