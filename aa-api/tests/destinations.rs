@@ -802,7 +802,9 @@ async fn create_destination_with_malformed_json_returns_400() {
                 .header("content-type", "application/json")
                 // Valid kind, but `config` has the wrong type → serde error that
                 // is NOT "unknown variant", exercising the generic 400 branch.
-                .body(Body::from(r#"{"name":"x","kind":"webhook","config":"not-an-object","enabled":true}"#))
+                .body(Body::from(
+                    r#"{"name":"x","kind":"webhook","config":"not-an-object","enabled":true}"#,
+                ))
                 .unwrap(),
         )
         .await
