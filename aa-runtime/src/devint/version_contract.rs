@@ -821,6 +821,7 @@ async fn an_installed_handler_answers_the_runtimes_elevation_request() {
         target: std::path::PathBuf::from("/t"),
         staged: Some(std::path::PathBuf::from("/s")),
         staged_sha256: Some("ab".repeat(32)),
+        expected_current_sha256: None,
     };
     let server = TestServer::start(FakeLifecycle::elevating(operation)).await;
     let home = a_real_user_config_home();

@@ -1846,9 +1846,9 @@ impl ManagedSettingsInstaller {
         // the digest just checked: a file swapped in meanwhile (MDM, root) is
         // left alone instead of being deleted or replaced on a stale check.
         // Only an authority that overrides the `_if_digest` methods enforces the
-        // pin inside the privileged step (the macOS GUI authority does); the
-        // terminal broker does not yet carry the digest and falls back to the
-        // unpinned operation (AAASM-6518).
+        // pin: the macOS GUI authority inside its privileged shell, and the
+        // terminal broker by sending the digest to the client, which re-checks
+        // it after the operator has answered (AAASM-6518).
         let installed_sha256 =
             self.current()?
                 .as_deref()

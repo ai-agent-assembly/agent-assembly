@@ -922,6 +922,9 @@ pub struct Elevator {
     /// ends up reporting: a placement followed by a failed cleanup is still a
     /// changed host.
     placed_this_op: bool,
+    /// The digest the current request pinned the target to (AAASM-6518);
+    /// `None` when the request carried none.
+    pin: Option<String>,
     /// Test hook run between verifying the staged bytes and placing them.
     #[cfg(test)]
     after_verify: Option<Box<dyn FnMut() + Send>>,
@@ -942,6 +945,7 @@ impl Elevator {
             budget: CLIENT_ELEVATION_BUDGET,
             deadline: None,
             placed_this_op: false,
+            pin: None,
             #[cfg(test)]
             after_verify: None,
         }
@@ -1063,6 +1067,16 @@ impl Elevator {
             );
         }
 
+        // AAASM-6518: what the runtime checked unprivileged may be stale by the
+        // time root acts, so a pinned request is re-checked here and again after
+        // the password prompt (see `adopt_pin` for the recovery rule).
+        if let Err(refusal) = self.adopt_pin(request, kind, purpose) {
+            return refusal;
+        }
+        if let Some(refusal) = self.refuse_changed_target(&paths) {
+            return refusal;
+        }
+
         match kind {
             wire::ElevationKind::InstallFile => self.install_verified(request, purpose, &paths),
             _ => {
@@ -1085,6 +1099,77 @@ impl Elevator {
                 }
                 self.delete(&paths)
             }
+        }
+    }
+
+    /// Record the digest this request pins the target to, or refuse. Recovery
+    /// works from unauthenticated records and always pins, so a recovery delete
+    /// or restore that arrives without a pin is refused rather than performed
+    /// blind (AAASM-6518); the other verbs still accept an unpinned request
+    /// because not every caller pins yet.
+    fn adopt_pin(
+        &mut self,
+        request: &wire::ElevationRequest,
+        kind: wire::ElevationKind,
+        purpose: wire::ElevationPurpose,
+    ) -> Result<(), ElevationOutcome> {
+        self.pin = (!request.expected_current_sha256.is_empty()).then(|| request.expected_current_sha256.clone());
+        let pin_required = self.mode == Mode::Recover
+            && (kind == wire::ElevationKind::DeleteFile || purpose == wire::ElevationPurpose::RestoreBackup);
+        if pin_required && self.pin.is_none() {
+            return Err(ElevationOutcome::Cancelled(
+                "refusing to delete or restore the managed-settings file without the digest the runtime checked \
+                 it against; nothing was changed"
+                    .to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// `Some(Cancelled)` when this request pinned the target to a digest and the
+    /// file there now hashes to something else (AAASM-6518). An absent target
+    /// passes (a delete has nothing to do; a replace creates it), the same rule
+    /// as the GUI authority's privileged pin. The file is opened without
+    /// following a symlink and anything that is not a readable regular file
+    /// within the size cap counts as changed. No pin, no refusal.
+    ///
+    /// This runs in the unprivileged client, right before the `sudo` command and
+    /// after the operator has answered, so it closes the minutes-long prompt
+    /// window; the few milliseconds between this read and root's action remain
+    /// (the privileged commands are fixed argv, not a shell that could hash).
+    fn refuse_changed_target(&self, paths: &Paths) -> Option<ElevationOutcome> {
+        let pin = self.pin.as_deref()?;
+        let changed = |why: String| {
+            Some(ElevationOutcome::Cancelled(format!(
+                "refusing to change {}: {why}; it was changed after it was checked, so it was left alone and \
+                 nothing was deleted or replaced",
+                paths.target
+            )))
+        };
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&paths.target)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(e) => return changed(format!("it can no longer be opened as the file that was checked ({e})")),
+        };
+        let Ok(meta) = file.metadata() else {
+            return changed("it cannot be inspected".to_string());
+        };
+        if !meta.is_file() || meta.len() >= MAX_STAGED_BYTES {
+            return changed("it is no longer a regular file of the expected size".to_string());
+        }
+        let mut body = String::new();
+        if (&file).take(MAX_STAGED_BYTES).read_to_string(&mut body).is_err() {
+            return changed("it cannot be read as a settings document".to_string());
+        }
+        let now = sha256_hex(&body);
+        if now.eq_ignore_ascii_case(pin) {
+            None
+        } else {
+            changed(format!("it is now sha256:{now}, not the sha256:{pin} that was checked"))
         }
     }
 
@@ -1326,10 +1411,10 @@ impl Elevator {
                     "no reviewed document digest is on record; nothing was placed".to_string(),
                 )),
             },
-            // The digest of the file this install displaced is not on the
-            // wire, so it cannot be compared with a recorded one; the check
-            // available without new IPC is that it is one of Agent Assembly's
-            // own documents, plus showing which and asking.
+            // The digest the displaced file must still have rides on the wire
+            // (`expected_current_sha256`, AAASM-6518) and is enforced around the
+            // prompt by `refuse_changed_target`; here the operator is shown
+            // which document is being restored and asked.
             wire::ElevationPurpose::RestoreBackup => {
                 // AAASM-6505: the recovery record that asks for this restore is
                 // user-writable and unauthenticated, so the one thing nobody
@@ -1415,6 +1500,10 @@ impl Elevator {
         if let Some(late) = self.out_of_time() {
             return late;
         }
+        // The file may have been swapped while the prompt was open (AAASM-6518).
+        if let Some(changed) = self.refuse_changed_target(paths) {
+            return changed;
+        }
         // The managed directory is created only when it is absent. An existing
         // one is not touched at all — `install -d` would rewrite its mode and
         // group — and is instead checked, without privilege, before anything is
@@ -1499,10 +1588,11 @@ impl Elevator {
                 Some(late) => late,
                 // The check before the password prompt can be minutes stale by
                 // now; look again right before root deletes (AAASM-6506).
-                None => match matches!(self.mode, Mode::Remove | Mode::Recover)
-                    .then(|| Self::refuse_foreign_delete(paths))
-                    .flatten()
-                {
+                None => match self.refuse_changed_target(paths).or_else(|| {
+                    matches!(self.mode, Mode::Remove | Mode::Recover)
+                        .then(|| Self::refuse_foreign_delete(paths))
+                        .flatten()
+                }) {
                     Some(refused) => refused,
                     None => match run_until(&remove_argv(&paths.sudo, &paths.target), None, self.deadline) {
                         Ok(ran) if ran.success => O::Completed,
@@ -1612,6 +1702,7 @@ impl aa_core::integration::ElevationBroker for LocalBroker {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
             staged_sha256: operation.staged_sha256.clone().unwrap_or_default(),
+            expected_current_sha256: operation.expected_current_sha256.clone().unwrap_or_default(),
             ..Default::default()
         };
         let mut elevator = self.elevator.lock().unwrap_or_else(|e| e.into_inner());
@@ -2349,6 +2440,7 @@ mod tests {
             target: target.to_string(),
             staged_path: String::new(),
             staged_sha256: String::new(),
+            expected_current_sha256: String::new(),
         }
     }
 
@@ -2481,7 +2573,9 @@ mod tests {
 for a in "$@"; do printf 'ARG:%s\n' "$a" >> '{rec}'; done
 echo CALL_END >> '{rec}'
 case "$1" in
-  -v) if [ -e '{slow_v}' ]; then sleep 3; fi; exit 0 ;;
+  -v) if [ -e '{slow_v}' ]; then sleep 3; fi
+      if [ -e '{swap}' ]; then cat '{swap}.body' > "$(cat '{swap}')"; fi
+      exit 0 ;;
   -k) exit 0 ;;
 esac
 shift
@@ -2506,7 +2600,8 @@ esac
             rec = record.display(),
             fail = dir.join("fail-install").display(),
             slow_tee = dir.join("slow-tee").display(),
-            slow_v = dir.join("slow-v").display()
+            slow_v = dir.join("slow-v").display(),
+            swap = dir.join("swap-v").display()
         );
         std::fs::write(&path, script).expect("write stub");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -2658,6 +2753,140 @@ esac
 
         assert!(matches!(outcome, O::Cancelled(_)), "{outcome:?}");
         assert!(target.exists(), "a replaced file must not be deleted");
+    }
+
+    /// What the test stub does while "the operator is at the prompt" (`sudo -v`):
+    /// overwrite `target` with `body`, as MDM or root could.
+    fn swap_target_during_the_prompt(dir: &Path, target: &Path, body: &str) {
+        std::fs::write(dir.join("swap-v"), target.display().to_string()).expect("swap marker");
+        std::fs::write(dir.join("swap-v.body"), body).expect("swap body");
+    }
+
+    fn pinned_request(
+        target: &Path,
+        kind: wire::ElevationKind,
+        purpose: wire::ElevationPurpose,
+        pin: &str,
+    ) -> wire::ElevationRequest {
+        let mut request = request_for(target.to_str().unwrap(), kind, purpose);
+        request.expected_current_sha256 = pin.to_string();
+        request
+    }
+
+    /// AAASM-6518. The swap is this build's *own other document*, so the
+    /// own-document gate (AAASM-6506) lets it through and only the digest pin can
+    /// refuse. Removing the pin check makes this test fail.
+    #[test]
+    fn a_pinned_delete_leaves_a_file_swapped_while_the_prompt_was_open() {
+        let scratch = tempfile::tempdir().expect("tempdir");
+        let record = scratch.path().join("record");
+        let stub = write_stub(scratch.path(), &record);
+        let target = scratch.path().join("managed-settings.json");
+        std::fs::write(&target, MANAGED_DOCUMENT_STRICT).expect("target");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        let paths = Paths::new(stub.to_str().unwrap(), target.to_str().unwrap());
+        let checked = sha256_hex(MANAGED_DOCUMENT_STRICT);
+        swap_target_during_the_prompt(scratch.path(), &target, RECOMMENDED_DOC);
+
+        let mut elevator = Elevator::new(Mode::Remove, None, new_record());
+        elevator.pin = Some(checked);
+        let outcome = elevator.delete(&paths);
+
+        assert!(matches!(outcome, O::Cancelled(_)), "{outcome:?}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), RECOMMENDED_DOC, "left alone");
+        let seen = std::fs::read_to_string(&record).expect("record");
+        assert!(!seen.contains("/bin/rm"), "root never ran the delete: {seen}");
+    }
+
+    #[test]
+    fn a_pinned_delete_of_the_file_that_was_checked_proceeds() {
+        let scratch = tempfile::tempdir().expect("tempdir");
+        let record = scratch.path().join("record");
+        let stub = write_stub(scratch.path(), &record);
+        let target = scratch.path().join("managed-settings.json");
+        std::fs::write(&target, MANAGED_DOCUMENT_STRICT).expect("target");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        let paths = Paths::new(stub.to_str().unwrap(), target.to_str().unwrap());
+
+        let mut elevator = Elevator::new(Mode::Remove, None, new_record());
+        elevator.pin = Some(sha256_hex(MANAGED_DOCUMENT_STRICT).to_uppercase());
+        assert_eq!(elevator.delete(&paths), O::Completed);
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn a_pinned_replace_leaves_a_file_swapped_while_the_prompt_was_open() {
+        let scratch = tempfile::tempdir().expect("tempdir");
+        let record = scratch.path().join("record");
+        let stub = write_stub(scratch.path(), &record);
+        let target = scratch.path().join("ClaudeCode").join("managed-settings.json");
+        std::fs::create_dir_all(target.parent().unwrap()).expect("dir");
+        std::fs::write(&target, MANAGED_DOCUMENT_STRICT).expect("target");
+        let paths = Paths::new(stub.to_str().unwrap(), target.to_str().unwrap());
+        swap_target_during_the_prompt(scratch.path(), &target, "{\"org\":\"mdm\"}");
+
+        let mut elevator = Elevator::new(Mode::Recover, None, new_record());
+        elevator.pin = Some(sha256_hex(MANAGED_DOCUMENT_STRICT));
+        let outcome = elevator.place(&paths, RECOMMENDED_DOC);
+
+        assert!(matches!(outcome, O::Cancelled(_)), "{outcome:?}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "{\"org\":\"mdm\"}");
+        let seen = std::fs::read_to_string(&record).expect("record");
+        assert!(!seen.contains("/usr/bin/tee"), "nothing was handed to root: {seen}");
+    }
+
+    #[test]
+    fn a_pinned_operation_on_an_absent_target_passes_the_pin() {
+        let scratch = tempfile::tempdir().expect("tempdir");
+        let paths = Paths::new(
+            "/nonexistent/stub-sudo",
+            scratch.path().join("absent.json").to_str().unwrap(),
+        );
+        let mut elevator = Elevator::new(Mode::Recover, None, new_record());
+        elevator.pin = Some(sha256_hex("anything"));
+        assert!(elevator.refuse_changed_target(&paths).is_none());
+    }
+
+    #[test]
+    fn a_pin_refuses_a_symlink_a_directory_and_an_unpinned_request_is_not_checked() {
+        let (dir, real) = installed_file(MANAGED_DOCUMENT_STRICT, 0o644);
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let mut elevator = Elevator::new(Mode::Recover, None, new_record());
+        elevator.pin = Some(sha256_hex(MANAGED_DOCUMENT_STRICT));
+        let paths_for = |p: &Path| Paths::new("/nonexistent/stub-sudo", p.to_str().unwrap());
+        assert!(elevator.refuse_changed_target(&paths_for(&link)).is_some(), "symlink");
+        assert!(
+            elevator.refuse_changed_target(&paths_for(dir.path())).is_some(),
+            "directory"
+        );
+        assert!(
+            elevator.refuse_changed_target(&paths_for(&real)).is_none(),
+            "the checked file"
+        );
+        elevator.pin = None;
+        assert!(
+            elevator.refuse_changed_target(&paths_for(&link)).is_none(),
+            "no pin, no check"
+        );
+    }
+
+    /// A recovery works from unauthenticated records, so a delete or restore that
+    /// arrives without a pin is refused before any prompt.
+    #[test]
+    fn a_recovery_refuses_an_unpinned_delete_or_restore_and_other_verbs_still_accept_one() {
+        use wire::{ElevationKind as K, ElevationPurpose as P};
+        let pinned = pinned_request(Path::new("/t"), K::DeleteFile, P::Remove, &"ab".repeat(32));
+        let bare = pinned_request(Path::new("/t"), K::DeleteFile, P::Remove, "");
+        for (kind, purpose) in [(K::DeleteFile, P::Remove), (K::InstallFile, P::RestoreBackup)] {
+            let mut recover = Elevator::new(Mode::Recover, None, new_record());
+            assert!(matches!(recover.adopt_pin(&bare, kind, purpose), Err(O::Cancelled(_))));
+            assert_eq!(recover.adopt_pin(&pinned, kind, purpose), Ok(()));
+            assert_eq!(recover.pin.as_deref(), Some("ab".repeat(32).as_str()));
+        }
+        let mut remove = Elevator::new(Mode::Remove, None, new_record());
+        assert_eq!(remove.adopt_pin(&bare, K::DeleteFile, P::Remove), Ok(()));
+        assert_eq!(remove.pin, None, "an unpinned request clears any earlier pin");
     }
 
     #[test]

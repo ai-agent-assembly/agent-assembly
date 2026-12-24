@@ -100,6 +100,22 @@ impl BrokeredAuthority {
         self.availability().require(target)
     }
 
+    /// The digest a pinned operation carries, normalized; anything that is not
+    /// a SHA-256 hex digest is refused so a blank or garbled pin can never
+    /// reach the wire, where an empty value would read as "not pinned".
+    fn require_pin(target: &Path, digest: &str) -> Result<String, ManagedSettingsError> {
+        if digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+            Ok(digest.to_ascii_lowercase())
+        } else {
+            Err(ManagedSettingsError::AuthorizationUnavailable {
+                detail: format!(
+                    "refusing to change {} without a valid digest to pin it to; nothing was changed",
+                    target.display()
+                ),
+            })
+        }
+    }
+
     fn perform(&self, target: &Path, operation: ElevatedOperation) -> Result<(), ManagedSettingsError> {
         let Channel::Broker(broker) = &self.channel else {
             // `guard` already refused every non-broker channel through
@@ -171,6 +187,37 @@ impl PrivilegedFileAuthority for BrokeredAuthority {
                 target: target.to_path_buf(),
                 staged: Some(staged.to_path_buf()),
                 staged_sha256: Some(sha256_hex(&body)),
+                expected_current_sha256: None,
+            },
+        )
+    }
+
+    /// As `install_file_for`, carrying the digest the target must still have
+    /// when the client acts (AAASM-6518). The client re-checks it after the
+    /// operator has answered; without a digest to carry there is nothing to
+    /// pin, and a pinned call that cannot pin is refused rather than run bare.
+    fn replace_file_if_digest(
+        &self,
+        target: &Path,
+        staged: &Path,
+        purpose: ElevationPurpose,
+        expected_current_sha256: &str,
+    ) -> Result<(), ManagedSettingsError> {
+        self.guard(target)?;
+        let pin = Self::require_pin(target, expected_current_sha256)?;
+        let body = std::fs::read_to_string(staged).map_err(|e| ManagedSettingsError::Io {
+            path: staged.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        self.perform(
+            target,
+            ElevatedOperation {
+                kind: ElevatedKind::InstallFile,
+                purpose,
+                target: target.to_path_buf(),
+                staged: Some(staged.to_path_buf()),
+                staged_sha256: Some(sha256_hex(&body)),
+                expected_current_sha256: Some(pin),
             },
         )
     }
@@ -185,6 +232,25 @@ impl PrivilegedFileAuthority for BrokeredAuthority {
                 target: target.to_path_buf(),
                 staged: None,
                 staged_sha256: None,
+                expected_current_sha256: None,
+            },
+        )
+    }
+
+    /// As `delete_file`, but the client refuses unless the target still hashes
+    /// to `expected_sha256` once the operator has answered (AAASM-6518).
+    fn delete_file_if_digest(&self, target: &Path, expected_sha256: &str) -> Result<(), ManagedSettingsError> {
+        self.guard(target)?;
+        let pin = Self::require_pin(target, expected_sha256)?;
+        self.perform(
+            target,
+            ElevatedOperation {
+                kind: ElevatedKind::DeleteFile,
+                purpose: ElevationPurpose::Remove,
+                target: target.to_path_buf(),
+                staged: None,
+                staged_sha256: None,
+                expected_current_sha256: Some(pin),
             },
         )
     }
@@ -386,6 +452,70 @@ mod tests {
         assert_eq!(ops.len(), 2, "{ops:?}");
         assert_eq!(ops[1].kind, ElevatedKind::DeleteFile);
         assert_eq!(ops[1].purpose, ElevationPurpose::Remove);
+    }
+
+    /// AAASM-6518: the digest-pinned methods used to fall through to the trait
+    /// default, whose unpinned operation carried no digest at all.
+    #[test]
+    fn a_pinned_delete_hands_the_broker_the_digest_to_hold_the_target_to() {
+        let host = Host::new();
+        let broker = FakeBroker::completing();
+        let authority = BrokeredAuthority::new(broker.clone(), &host.target);
+        let pin = "ab".repeat(32);
+        authority.delete_file_if_digest(&host.target, &pin).expect("delete");
+        let ops = broker.operations();
+        assert_eq!(ops.len(), 1, "{ops:?}");
+        assert_eq!(ops[0].kind, ElevatedKind::DeleteFile);
+        assert_eq!(ops[0].expected_current_sha256.as_deref(), Some(pin.as_str()));
+    }
+
+    #[test]
+    fn a_pinned_replace_hands_the_broker_both_the_staged_and_the_current_digest() {
+        let host = Host::new();
+        let broker = FakeBroker::completing();
+        let authority = BrokeredAuthority::new(broker.clone(), &host.target);
+        let staged = host.work.join("staged.json");
+        std::fs::create_dir_all(&host.work).expect("work");
+        std::fs::write(&staged, document()).expect("staged");
+        let pin = "CD".repeat(32);
+        authority
+            .replace_file_if_digest(&host.target, &staged, ElevationPurpose::RestoreBackup, &pin)
+            .expect("replace");
+        let ops = broker.operations();
+        assert_eq!(ops.len(), 1, "{ops:?}");
+        assert_eq!(ops[0].kind, ElevatedKind::InstallFile);
+        assert_eq!(ops[0].purpose, ElevationPurpose::RestoreBackup);
+        assert_eq!(ops[0].staged_sha256.as_deref(), Some(sha256_hex(&document()).as_str()));
+        assert_eq!(
+            ops[0].expected_current_sha256.as_deref(),
+            Some("cd".repeat(32).as_str()),
+            "the pin is carried (normalized to lower case)"
+        );
+    }
+
+    #[test]
+    fn a_pinned_operation_without_a_usable_digest_is_refused_not_run_bare() {
+        let host = Host::new();
+        let broker = FakeBroker::completing();
+        let authority = BrokeredAuthority::new(broker.clone(), &host.target);
+        let staged = host.work.join("staged.json");
+        std::fs::create_dir_all(&host.work).expect("work");
+        std::fs::write(&staged, document()).expect("staged");
+        for bad in ["", "abc", &"zz".repeat(32), &"ab".repeat(33)] {
+            let err = authority.delete_file_if_digest(&host.target, bad).expect_err("refused");
+            assert!(
+                matches!(err, ManagedSettingsError::AuthorizationUnavailable { .. }),
+                "{bad:?}: {err}"
+            );
+            let err = authority
+                .replace_file_if_digest(&host.target, &staged, ElevationPurpose::RestoreBackup, bad)
+                .expect_err("refused");
+            assert!(
+                matches!(err, ManagedSettingsError::AuthorizationUnavailable { .. }),
+                "{bad:?}: {err}"
+            );
+        }
+        assert!(broker.operations().is_empty(), "nothing reached the broker");
     }
 
     #[test]
