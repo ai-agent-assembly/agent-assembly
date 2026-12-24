@@ -15,7 +15,7 @@ that detects tampering since each one was written.
 ```text
 aasm receipt verify <PATH> [--json]
 aasm receipt inspect <RUN_ID|--path <PATH>> [--json] [--re-evaluate]
-aasm receipt list [--json] [--limit N]
+aasm receipt list [--json] [--limit N] [--run-id ID] [--agent-id ID]
 ```
 
 ## Where receipts come from
@@ -183,15 +183,18 @@ meaningful" whenever `workspace.committed != true`, in both the text and
 ## `aasm receipt list` (AAASM-6172)
 
 Enumerates stored receipts, newest first, from the filename alone —
-**`list` never opens or verifies any file's seal**; that's `inspect`'s job,
-per receipt you actually choose to look at.
+**`list` never verifies any file's seal**; that's `inspect`'s job, per receipt
+you actually choose to look at. Without `--agent-id` it does not even open a
+file.
 
 ### `list` options
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--json` | flag | off | Emit a machine-readable JSON array instead of one line per receipt. |
-| `--limit` | integer | unlimited | Show at most this many receipts. |
+| `--limit` | integer | unlimited | Show at most this many receipts. Applied after the filters below. |
+| `--run-id` | string | _(none)_ | Only the receipt(s) whose run id equals this value, matched against the filename's sanitized run-id suffix exactly as `inspect <RUN_ID>` resolves it. Filename-only: no file is opened. |
+| `--agent-id` | string | _(none)_ | Only receipts whose recorded `asserted_identity.agent_id` equals this value. That identity is **asserted by the launching caller, never authenticated**, so this filters on a claim, not a verified principal. It reads each candidate file to get the field but **does not verify any seal**; a file that cannot be read or parsed never matches and is counted (`skipped_unreadable` in `--json`, a trailing note in text) rather than dropped silently. With `--json` each entry also carries `agent_id`. Combine with `--run-id` to AND the filters. |
 
 ## What a receipt records
 
