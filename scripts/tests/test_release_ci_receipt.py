@@ -304,6 +304,75 @@ class DuplicateCheckRuns(TestCase):
         self.assertTrue(any("conflicting duplicate check run" in r for r in d.reasons), d.reasons)
 
 
+class MalformedReceipts(TestCase):
+    """Malformed input must produce a structured reject, never a traceback (AAASM-6538, #2991 review)."""
+
+    def _w(self):
+        w = World()
+        w.job(CI, CI_PATH)
+        return w
+
+    def _reject(self, d, needle):
+        self.assertEqual((d.verdict, d.exit_code), ("reject", 1), d.reasons)
+        self.assertTrue(any(needle in r for r in d.reasons), d.reasons)
+
+    def test_bad_total_count_values(self):
+        for label, bad in {"bool-true": True, "bool-false": False, "negative": -1, "string": "1", "float": 1.0, "none": None}.items():
+            with self.subTest(label):
+                w = self._w()
+                pages = w.pages()
+                pages[0]["total_count"] = bad
+                self._reject(w.decide(required=[REQ[0]], pages=pages), "total_count")
+
+    def test_total_count_must_equal_unique_rows_exactly(self):
+        w = self._w()
+        self._reject(w.decide(required=[REQ[0]], pages=w.pages(total=0)), "larger than its total_count")
+        self._reject(w.decide(required=[REQ[0]], pages=w.pages(total=2)), "truncated")
+
+    def test_page_count_drift_is_a_mixed_snapshot_not_the_maximum(self):
+        w = World()
+        for i in range(100):
+            w.job(f"noise-{i}", OTHER_PATH, run_id=900 + i)
+        w.job(CI, CI_PATH)
+        p1, p2 = w.pages()
+        # Unique rows are 101. Page 1 claims 101, page 2 claims 150 or 100: neither may pass via max().
+        for bad in (150, 100):
+            with self.subTest(bad):
+                self._reject(w.decide(required=[REQ[0]], pages=[p1, {**p2, "total_count": bad}]), "mixed snapshots")
+
+    def test_malformed_app_shapes(self):
+        for label, bad in {"list": ["github-actions"], "string": "github-actions", "int": 7}.items():
+            with self.subTest(label):
+                w = self._w()
+                w.cr[0]["app"] = bad
+                self._reject(w.decide(required=[REQ[0]]), "malformed app")
+
+    def test_malformed_repository_shapes(self):
+        for label, bad in {"list": ["x/y"], "string": "ai-agent-assembly/agent-assembly", "full_name-int": {"full_name": 5}}.items():
+            with self.subTest(label):
+                w = self._w()
+                w.runs[0]["repository"] = bad
+                self._reject(w.decide(required=[REQ[0]]), "malformed repository")
+
+    def test_invalid_run_and_attempt_association_ids(self):
+        for field in ("run_id", "run_attempt"):
+            for label, bad in {"list": [1], "dict": {"a": 1}, "bool": True, "string": "1", "none": None}.items():
+                with self.subTest(f"{field}/{label}"):
+                    w = self._w()
+                    w.jobs[0][field] = bad
+                    self._reject(w.decide(required=[REQ[0]]), "invalid run/attempt association ids")
+
+    def test_cli_reports_malformed_receipt_as_json_not_traceback(self):
+        w = self._w()
+        w.jobs[0]["run_id"] = [1]
+        r = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/qa/release_ci_receipt.py"), "--sha", SHA, "--repo", REPO,
+                            "--branch", BRANCH, "--event", "push", "--require", f"{CI}::{CI_PATH}"],
+                           input=json.dumps({"pages": w.pages(), "provenance": w.prov()}), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(json.loads(r.stdout)["verdict"], "reject")
+
+
 class Ordering(TestCase):
     def test_newer_queued_job_with_null_started_at_is_not_masked_by_older_green(self):
         w = World()
