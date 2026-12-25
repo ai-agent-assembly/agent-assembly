@@ -13,7 +13,14 @@ Statuses (a row takes its weakest applicable one):
   CHANGED_SINCE_TREE  a cited path differs between meta.evidence_tree and HEAD: must be re-run
   STATIC_OK_NOT_RERUN refs exist and are unchanged since meta.evidence_tree; NOT yet re-run, so NOT refreshed
 
-Usage: manifest_evidence_ledger.py [--json OUT.json] [--md OUT.md]   (run from the repo root)
+Every fact is read from the named REVISION (default HEAD, resolved to a full SHA that the output
+records): the manifest, path existence, test names and the evidence_tree diff all come from git objects,
+never from the worktree, so uncommitted edits cannot change a result and "at <sha>" is literally true.
+Any git failure (unresolvable revision, evidence_tree absent from the object store, diff error) exits 2
+with no ledger: an unavailable evidence_tree must never read as an empty diff, i.e. as "nothing changed".
+
+Usage: manifest_evidence_ledger.py [--rev REV] [--repo DIR] [--json OUT.json] [--md OUT.md]
+Exit: 0 ledger written; 2 fail-closed (git could not establish the facts).
 """
 from __future__ import annotations
 
@@ -27,22 +34,50 @@ import sys
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-MANIFEST = REPO / "governance" / "capability-manifest.yaml"
+MANIFEST_PATH = "governance/capability-manifest.yaml"
 
 
-def git(*a: str) -> str:
-    return subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True, check=False).stdout
+class GitUnavailable(RuntimeError):
+    """git could not establish a fact the ledger depends on; the ledger must not be produced."""
 
 
-def main() -> int:
+def git(repo: pathlib.Path, *a: str, check: bool = True) -> subprocess.CompletedProcess:
+    proc = subprocess.run(["git", *a], cwd=repo, capture_output=True, text=True, check=False)
+    if check and proc.returncode != 0:
+        raise GitUnavailable(f"git {' '.join(a)} exited {proc.returncode}: {proc.stderr.strip()[:200]}")
+    return proc
+
+
+def blob_text(repo: pathlib.Path, rev: str, path: str) -> str | None:
+    """Content of the tracked blob `path` at `rev`, or None when that revision has no such blob."""
+    probe = git(repo, "cat-file", "-e", f"{rev}:{path}", check=False)
+    if probe.returncode != 0:
+        return None
+    return git(repo, "show", f"{rev}:{path}").stdout
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--rev", default="HEAD")
+    ap.add_argument("--repo", type=pathlib.Path, default=REPO)
     ap.add_argument("--json", type=pathlib.Path)
     ap.add_argument("--md", type=pathlib.Path)
-    args = ap.parse_args()
-    doc = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
-    meta = doc["meta"]
-    head = git("rev-parse", "HEAD").strip()
-    changed = set(git("diff", "--name-only", meta["evidence_tree"], "HEAD").splitlines())
+    args = ap.parse_args(argv)
+    repo = args.repo
+    try:
+        head = git(repo, "rev-parse", "--verify", f"{args.rev}^{{commit}}").stdout.strip()
+        text = blob_text(repo, head, MANIFEST_PATH)
+        if text is None:
+            raise GitUnavailable(f"{MANIFEST_PATH} is not a tracked blob at {head}")
+        doc = yaml.safe_load(text)
+        meta = doc["meta"]
+        # The tree must exist in the object store; otherwise the diff below fails and we stop,
+        # rather than treating "cannot compare" as "nothing changed".
+        git(repo, "cat-file", "-e", f"{meta['evidence_tree']}^{{tree}}")
+        changed = set(git(repo, "diff-tree", "-r", "--name-only", meta["evidence_tree"], head).stdout.splitlines())
+    except (GitUnavailable, KeyError, TypeError, yaml.YAMLError) as exc:
+        sys.stderr.write(f"manifest_evidence_ledger: FAIL CLOSED, no ledger produced: {exc}\n")
+        return 2
     out = []
     for row in doc["capabilities"]:
         refs, gaps, state = [], [], "GAP_ONLY"
@@ -59,13 +94,13 @@ def main() -> int:
             # Citations may carry a line range (`file.rs:222-272`); the file is what exists, the range is
             # a pointer that can drift and is reported, not trusted.
             path = re.sub(r":\d+(?:-\d+)?$", "", ev["path"])
-            p = REPO / path
-            r = {"path": path, "cited": ev["path"], "test": ev.get("test"), "exists": p.is_file(), "named_test_found": None, "changed_since_tree": path in changed}
-            if not p.is_file():
+            content = blob_text(repo, head, path)
+            r = {"path": path, "cited": ev["path"], "test": ev.get("test"), "exists": content is not None, "named_test_found": None, "changed_since_tree": path in changed}
+            if content is None:
                 bump("REF_MISSING")
             else:
                 if ev.get("test"):
-                    r["named_test_found"] = ev["test"] in p.read_text(encoding="utf-8", errors="replace")
+                    r["named_test_found"] = ev["test"] in content
                     if not r["named_test_found"]:
                         bump("REF_MISSING")
                 bump("CHANGED_SINCE_TREE" if r["changed_since_tree"] else "STATIC_OK_NOT_RERUN")
