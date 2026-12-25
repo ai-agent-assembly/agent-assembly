@@ -19,6 +19,13 @@ authentication offline; it verifies that three independently fetched payloads
 agree on SHA, repository, job name, run and attempt, and rejects missing or
 conflicting records rather than guessing.
 
+Scope (release evidence = authenticated exact-candidate records from the release
+branch): the caller states the expected `branch` and a non-empty set of allowed
+`events`; a run on any other head_branch or event is insufficient even for the
+same SHA (a feature-branch push can share the candidate SHA).  The Actions job
+record's status/conclusion must equal the check run's; a contradiction (green check
+run, failed job) is rejected as unverified rather than trusted from either side.
+
 Ordering: the newest result is chosen by (run_id, run_attempt, job id) from the
 join, never by timestamps.  A queued job has `started_at: null`; ordering by time
 let an older green attempt mask a newer queued re-run.
@@ -119,14 +126,17 @@ def decide(
     pages: Any,
     provenance: Any,
     repo: str,
+    branch: str,
+    allowed_events: frozenset[str],
     app_slug: str = DEFAULT_APP_SLUG,
     max_pages: int = DEFAULT_MAX_PAGES,
-    allowed_events: frozenset[str] | None = None,
 ) -> Decision:
     if not required:
         return Decision("reject", ["no required jobs given; a pass over an empty set is vacuous"])
-    if not sha or not repo:
-        return Decision("reject", ["no commit SHA or repository given"])
+    if not sha or not repo or not branch:
+        return Decision("reject", ["no commit SHA, repository or expected branch given"])
+    if not allowed_events:
+        return Decision("reject", ["no explicit allowed event given; release evidence needs an approved event scope"])
     runs, problems = _collect(pages, max_pages)
     if problems:
         return Decision("reject", problems)
@@ -168,6 +178,12 @@ def decide(
                     f"{j.get('run_attempt')} with no run record; provenance missing"
                 )
                 continue
+            if not w.get("head_branch") or "status" not in j or "conclusion" not in j:
+                rejects.append(
+                    f"required job {label!r}: check run {r['id']} lacks run head_branch or job status/conclusion; "
+                    "provenance missing"
+                )
+                continue
             repo_of = ((w.get("repository") or {}).get("full_name") or "")
             conflicts = [
                 what for what, ok in (
@@ -175,6 +191,8 @@ def decide(
                     ("job head_sha", j.get("head_sha") == sha),
                     ("run head_sha", w.get("head_sha") == sha),
                     ("run repository", repo_of.lower() == repo.lower()),
+                    ("job status", j.get("status") == r.get("status")),
+                    ("job conclusion", j.get("conclusion") == r.get("conclusion")),
                 ) if not ok
             ]
             if conflicts:
@@ -186,7 +204,10 @@ def decide(
             if w.get("path") != req.workflow_path or (req.workflow_id is not None and w.get("workflow_id") != req.workflow_id):
                 elsewhere.append(f"{w.get('path')} (run {w['id']})")
                 continue
-            if allowed_events is not None and w.get("event") not in allowed_events:
+            if w.get("head_branch") != branch:
+                elsewhere.append(f"branch {w.get('head_branch')!r} (run {w['id']}) is not {branch!r}")
+                continue
+            if w.get("event") not in allowed_events:
                 elsewhere.append(f"event {w.get('event')!r} (run {w['id']}) outside approved events")
                 continue
             trusted.append(((w["id"], w["run_attempt"], r["id"]), r))
@@ -219,7 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", required=True, help="OWNER/NAME the runs must belong to")
     p.add_argument("--require", action="append", required=True,
                    help="NAME::WORKFLOW_PATH[::WORKFLOW_ID]; repeatable")
-    p.add_argument("--event", action="append", help="approved run event; repeatable (unset = not checked)")
+    p.add_argument("--branch", required=True, help="expected run head_branch, e.g. main")
+    p.add_argument("--event", action="append", required=True, help="approved run event; repeatable")
     p.add_argument("--app-slug", default=DEFAULT_APP_SLUG)
     p.add_argument("--max-pages", type=int, default=DEFAULT_MAX_PAGES)
     a = p.parse_args(argv)
@@ -235,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, KeyError, TypeError, json.JSONDecodeError) as e:
         print(json.dumps({"verdict": "reject", "reasons": [f"unusable input: {e!r}"]}))
         return 1
-    d = decide(a.sha, req, pages, prov, a.repo, a.app_slug, a.max_pages, frozenset(a.event) if a.event else None)
+    d = decide(a.sha, req, pages, prov, a.repo, a.branch, frozenset(a.event), a.app_slug, a.max_pages)
     print(json.dumps({"verdict": d.verdict, "reasons": d.reasons}, indent=2))
     return d.exit_code
 
