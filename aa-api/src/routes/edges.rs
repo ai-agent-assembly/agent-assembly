@@ -275,11 +275,13 @@ pub async fn report_edge(
                 }));
             }
             ensure_max_depth(json_str.as_bytes(), MAX_EDGE_METADATA_DEPTH).map_err(bad_metadata)?;
-            let v: serde_json::Value = serde_json::from_str(&json_str).map_err(|e| {
+            // Edge metadata is annotation data: every producer sends a JSON
+            // object, so parse into an object map rather than any JSON value.
+            let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&json_str).map_err(|e| {
                 ProblemDetail::from_status(StatusCode::BAD_REQUEST)
-                    .with_detail(format!("metadata_json is not valid JSON: {e}"))
+                    .with_detail(format!("metadata_json must be a JSON object: {e}"))
             })?;
-            Some(v)
+            Some(serde_json::Value::Object(map))
         }
     } else {
         None
