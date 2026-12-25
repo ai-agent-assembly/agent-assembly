@@ -83,6 +83,24 @@ def findings(out: str, rule: str) -> int:
     return sum(1 for line in out.splitlines() if line.startswith("error:") and rule in line)
 
 
+def r11_only_verdict(code: int, out: str) -> str | None:
+    """None when the stale-evidence control is satisfied; else why not.
+
+    SPE-557 review: `code != 0` plus "no [R16] error" accepted exit 2 (invalid input) and an exit 1 that
+    carried only an [R3] error, so the control passed without R11 ever firing. It needs EXACTLY exit 1,
+    at least one [R11] error, and no error line that is not R11 (which also excludes R16).
+    """
+    if code != 1:
+        return f"expected exactly exit 1, got {code}"
+    errors = [line for line in out.splitlines() if line.startswith("error:")]
+    if not any("[R11]" in line for line in errors):
+        return "no [R11] error line: the gate went red for another reason"
+    other = [line for line in errors if "[R11]" not in line]
+    if other:
+        return f"{len(other)} error line(s) not attributed to R11: {other[0][:120]}"
+    return None
+
+
 # ── Mutations. Each takes the manifest text and returns the mutated text. ─────
 
 
@@ -161,7 +179,7 @@ def stale_evidence_date(text: str) -> str:
 # yields {R2: 1, R16: 4}, so it isolates nothing. `evidence_date` avoids the
 # ambiguity entirely at {R11: 1}.
 ATTRIBUTION_CONTROLS = [
-    ("evidence_date -> 2024 is R11, must NOT be attributed to R16",
+    ("stale evidence_date is R11 only (exit 1, [R11], no other error, not R16)",
      stale_evidence_date, "[R16]"),
 ]
 EXPECTED_ATTRIBUTION_CONTROLS = 1
@@ -238,9 +256,10 @@ def main() -> int:
         for name, mutate, not_rule in ATTRIBUTION_CONTROLS:
             MANIFEST.write_text(mutate(original.decode("utf-8")), encoding="utf-8")
             code, out = run_gate()
+            why = r11_only_verdict(code, out)
             hits = findings(out, not_rule)
-            if code == 0:
-                print(f"  FAIL  {name} — expected a non-zero exit, got 0")
+            if why is not None:
+                print(f"  FAIL  {name} — {why}")
                 failures += 1
             elif hits:
                 print(
@@ -249,7 +268,7 @@ def main() -> int:
                 )
                 failures += 1
             else:
-                print(f"  ok    {name} -> exit {code}, 0 {not_rule} error lines")
+                print(f"  ok    {name} -> exit {code}, [R11] only, 0 {not_rule} error lines")
     finally:
         # No `return` in here: it would swallow an in-flight exception and report
         # a tidy exit code for a run that actually blew up.
