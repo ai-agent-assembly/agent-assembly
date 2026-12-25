@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Synthetic GitHub check-runs fixtures for scripts/qa/release_ci_receipt.py (AAASM-6538, AA12-T01).
+"""Synthetic GitHub results for scripts/qa/release_ci_receipt.py (AAASM-6538, AA12-T01).
 
-Everything is in memory (the CLI case feeds stdin): no files are created or removed,
+A fixture "world" holds check-run pages plus the authenticated run/job join records.
+Everything is in memory (the CLI case feeds stdin): no files created or removed,
 no network, no process signalled.
 
 Run: python3 -I scripts/tests/test_release_ci_receipt.py
@@ -21,131 +22,268 @@ M = importlib.util.module_from_spec(_spec)
 sys.modules["rcr"] = M
 _spec.loader.exec_module(M)
 
-SHA = "a" * 40
-OTHER = "b" * 40
-CI = "CI Success"
-IT = "Integration tests (ubuntu-latest)"
-_n = [0]
+SHA, OTHER = "a" * 40, "b" * 40
+REPO = "ai-agent-assembly/agent-assembly"
+CI, IT = "CI Success", "Integration tests (macos-latest)"
+CI_PATH, IT_PATH, OTHER_PATH = ".github/workflows/ci.yml", ".github/workflows/integration-tests.yml", ".github/workflows/other.yml"
+REQ = [M.RequiredJob(CI, CI_PATH), M.RequiredJob(IT, IT_PATH)]
+_ids = [1000]
 
 
-def run(name, status="completed", conclusion="success", sha=SHA, app="github-actions", started="2026-12-26T10:00:00Z", rid=None):
-    _n[0] += 1
-    return {"id": rid or _n[0], "name": name, "head_sha": sha, "status": status,
-            "conclusion": conclusion if status == "completed" else None,
-            "started_at": started, "app": {"slug": app}}
+def nid():
+    _ids[0] += 1
+    return _ids[0]
 
 
-def page(runs, total=None):
-    return {"total_count": len(runs) if total is None else total, "check_runs": runs}
+class World:
+    def __init__(self):
+        self.cr, self.jobs, self.runs = [], [], []
+
+    def job(self, name, path, *, status="completed", conclusion="success", started="2026-12-26T10:00:00Z",
+            run_id=100, attempt=1, event="push", repo=REPO, sha=SHA, job_sha=None, run_sha=None,
+            app="github-actions", workflow_id=None, with_job=True, with_run=True, job_name=None):
+        jid = nid()
+        self.cr.append({"id": jid, "name": name, "head_sha": sha, "status": status,
+                        "conclusion": conclusion if status == "completed" else None,
+                        "started_at": started, "app": {"slug": app}})
+        if with_job:
+            self.jobs.append({"id": jid, "run_id": run_id, "run_attempt": attempt,
+                              "name": job_name or name, "head_sha": job_sha or sha})
+        run = {"id": run_id, "run_attempt": attempt, "path": path, "workflow_id": workflow_id,
+               "repository": {"full_name": repo}, "head_sha": run_sha or sha, "event": event}
+        if with_run and run not in self.runs:
+            self.runs.append(run)
+        return jid
+
+    def pages(self, per=100, total=None):
+        ch = [self.cr[i:i + per] for i in range(0, len(self.cr), per)] or [[]]
+        t = len(self.cr) if total is None else total
+        return [{"total_count": t, "check_runs": c} for c in ch]
+
+    def prov(self, authenticated=True):
+        return {"authenticated": authenticated, "runs": self.runs, "jobs": self.jobs}
+
+    def decide(self, required=REQ, sha=SHA, pages=None, prov=None, **kw):
+        return M.decide(sha, required, self.pages() if pages is None else pages,
+                        self.prov() if prov is None else prov, kw.pop("repo", REPO), **kw)
 
 
 def green():
-    return [page([run(CI), run(IT)])]
-
-
-def verdict(pages, required=(CI, IT), sha=SHA):
-    return M.decide(sha, list(required), pages)
+    w = World()
+    w.job(CI, CI_PATH, run_id=100)
+    w.job(IT, IT_PATH, run_id=101)
+    return w
 
 
 class Accepts(TestCase):
-    def test_green_success_for_both_required_jobs(self):
-        d = verdict(green())
+    def test_exact_positive_both_jobs_from_their_workflows(self):
+        d = green().decide()
         self.assertEqual((d.verdict, d.exit_code), ("accept", 0), d.reasons)
 
-    def test_later_success_supersedes_earlier_failure(self):
-        pages = [page([run(CI, conclusion="failure", started="2026-12-26T09:00:00Z"),
-                       run(CI, started="2026-12-26T11:00:00Z"), run(IT)])]
-        self.assertEqual(verdict(pages).verdict, "accept")
+    def test_pinned_numeric_workflow_id_matches(self):
+        w = World()
+        w.job(CI, CI_PATH, workflow_id=555)
+        d = w.decide(required=[M.RequiredJob(CI, CI_PATH, 555)])
+        self.assertEqual(d.verdict, "accept", d.reasons)
 
-    def test_complete_two_page_listing_with_noise_accepts(self):
-        noise = [run(f"job-{i}") for i in range(100)]
-        pages = [page(noise, total=102), page([run(CI), run(IT)], total=102)]
-        self.assertEqual(verdict(pages).verdict, "accept")
+    def test_later_attempt_success_supersedes_earlier_failure(self):
+        w = World()
+        w.job(CI, CI_PATH, conclusion="failure", attempt=1)
+        w.job(CI, CI_PATH, attempt=2)
+        self.assertEqual(w.decide(required=[REQ[0]]).verdict, "accept")
+
+    def test_approved_event_scope(self):
+        d = green().decide(allowed_events=frozenset({"push", "pull_request"}))
+        self.assertEqual(d.verdict, "accept", d.reasons)
+
+    def test_complete_two_page_listing_accepts(self):
+        w = World()
+        for i in range(100):
+            w.job(f"noise-{i}", OTHER_PATH, run_id=900 + i)
+        w.job(CI, CI_PATH)
+        self.assertEqual(len(w.pages()), 2)
+        self.assertEqual(w.decide(required=[REQ[0]]).verdict, "accept")
 
 
-class Rejects(TestCase):
+class WrongWorkflow(TestCase):
     def assertRejected(self, d, needle):
         self.assertEqual((d.verdict, d.exit_code), ("reject", 1), d.reasons)
         self.assertTrue(any(needle in r for r in d.reasons), d.reasons)
 
-    def test_wrong_sha(self):
-        self.assertRejected(verdict([page([run(CI, sha=OTHER), run(IT, sha=OTHER)])]), "wrong commit")
+    def test_same_name_github_actions_row_from_another_workflow(self):
+        w = World()
+        w.job(CI, OTHER_PATH)  # green, same name, same app, wrong workflow
+        self.assertRejected(w.decide(required=[REQ[0]]), "same-named rows came from")
 
-    def test_one_wrong_sha_row_poisons_the_listing(self):
-        self.assertRejected(verdict([page([run(CI), run(IT), run("x", sha=OTHER)])]), "wrong commit")
+    def test_wrong_pinned_workflow_id(self):
+        w = World()
+        w.job(CI, CI_PATH, workflow_id=1)
+        self.assertRejected(w.decide(required=[M.RequiredJob(CI, CI_PATH, 2)]), "missing from workflow")
 
-    def test_same_name_from_a_different_app(self):
-        d = verdict([page([run(CI, app="some-status-bot"), run(IT)])])
-        self.assertRejected(d, "only reported by app")
+    def test_other_workflow_does_not_satisfy_when_real_one_failed(self):
+        w = World()
+        w.job(CI, CI_PATH, conclusion="failure", run_id=100)
+        w.job(CI, OTHER_PATH, run_id=200)
+        self.assertRejected(w.decide(required=[REQ[0]]), "failure")
 
-    def test_latest_failure_after_earlier_success(self):
-        pages = [page([run(CI), run(IT, started="2026-12-26T09:00:00Z"),
-                       run(IT, conclusion="failure", started="2026-12-26T11:00:00Z")])]
-        self.assertRejected(verdict(pages), "failure")
+    def test_event_outside_approved_scope(self):
+        w = World()
+        w.job(CI, CI_PATH, event="workflow_dispatch")
+        self.assertRejected(w.decide(required=[REQ[0]], allowed_events=frozenset({"push"})), "outside approved events")
 
-    def test_latest_skipped_is_not_a_success(self):
-        self.assertRejected(verdict([page([run(CI, conclusion="skipped"), run(IT)])]), "skipped")
-
-    def test_neutral_cancelled_stale_are_not_success(self):
-        for c in ("neutral", "cancelled", "stale", "timed_out", "action_required"):
-            with self.subTest(c):
-                self.assertRejected(verdict([page([run(CI, conclusion=c), run(IT)])]), c)
-
-    def test_unknown_conclusion(self):
-        self.assertRejected(verdict([page([run(CI, conclusion="weird"), run(IT)])]), "unknown conclusion")
-
-    def test_missing_required_job(self):
-        self.assertRejected(verdict([page([run(CI)])]), "missing")
-
-    def test_truncated_pagination(self):
-        # total_count says 150 but only the first 100-row page was supplied.
-        pages = [page([run(f"job-{i}") for i in range(99)] + [run(CI)], total=150)]
-        self.assertRejected(verdict(pages, required=(CI,)), "truncated")
-
-    def test_failure_found_only_on_a_later_page(self):
-        p1 = page([run(f"job-{i}") for i in range(98)] + [run(CI), run(IT, started="2026-12-26T09:00:00Z")], total=101)
-        p2 = page([run(IT, conclusion="failure", started="2026-12-26T11:00:00Z")], total=101)
-        self.assertEqual(verdict([p1]).verdict, "reject")  # page 1 alone: truncated
-        self.assertRejected(verdict([p1, p2]), "failure")  # both pages: later-page failure wins
-
-    def test_page_bound_exceeded_is_truncation_not_pass(self):
-        pages = [page([run(CI), run(IT)])] * 3
-        d = M.decide(SHA, [CI, IT], pages, max_pages=2)
-        self.assertRejected(d, "truncated")
-
-    def test_malformed_inputs(self):
-        self.assertRejected(M.decide(SHA, [CI], None), "no check-runs pages")
-        self.assertRejected(M.decide(SHA, [CI], [{"check_runs": []}]), "total_count")
-        self.assertRejected(M.decide(SHA, [CI], [{"total_count": 1}]), "not a check-runs object")
-        self.assertRejected(M.decide(SHA, [], green()), "vacuous")
-        self.assertRejected(M.decide("", [CI], green()), "no commit SHA")
+    def test_wrong_repository(self):
+        w = World()
+        w.job(CI, CI_PATH, repo="someone/fork")
+        self.assertRejected(w.decide(required=[REQ[0]]), "repository")
 
 
-class Pending(TestCase):
-    def test_latest_rerun_in_flight_is_pending_not_masked_by_old_success(self):
-        pages = [page([run(CI), run(IT, started="2026-12-26T09:00:00Z"),
-                       run(IT, status="in_progress", started="2026-12-26T11:00:00Z")])]
-        d = verdict(pages)
+class Provenance(TestCase):
+    def assertRejected(self, d, needle):
+        self.assertEqual(d.verdict, "reject", d.reasons)
+        self.assertTrue(any(needle in r for r in d.reasons), d.reasons)
+
+    def test_not_authenticated(self):
+        w = green()
+        self.assertRejected(w.decide(prov=w.prov(authenticated=False)), "authenticated")
+
+    def test_no_provenance_at_all(self):
+        self.assertRejected(green().decide(prov={}), "authenticated")
+
+    def test_missing_job_record(self):
+        w = World()
+        w.job(CI, CI_PATH, with_job=False)
+        self.assertRejected(w.decide(required=[REQ[0]]), "provenance missing")
+
+    def test_missing_run_record(self):
+        w = World()
+        w.job(CI, CI_PATH, with_run=False)
+        self.assertRejected(w.decide(required=[REQ[0]]), "provenance missing")
+
+    def test_unproven_newer_same_name_row_rejects_even_with_trusted_green(self):
+        w = World()
+        w.job(CI, CI_PATH, run_id=100)
+        w.job(CI, CI_PATH, run_id=300, with_job=False)
+        self.assertRejected(w.decide(required=[REQ[0]]), "provenance missing")
+
+    def test_conflicting_duplicate_job_records_are_ambiguous(self):
+        w = World()
+        jid = w.job(CI, CI_PATH)
+        w.jobs.append({**w.jobs[0], "run_id": 999})
+        self.assertRejected(w.decide(required=[REQ[0]]), "ambiguous provenance")
+
+    def test_job_head_sha_disagrees(self):
+        w = World()
+        w.job(CI, CI_PATH, job_sha=OTHER)
+        self.assertRejected(w.decide(required=[REQ[0]]), "job head_sha")
+
+    def test_run_head_sha_disagrees(self):
+        w = World()
+        w.job(CI, CI_PATH, run_sha=OTHER)
+        self.assertRejected(w.decide(required=[REQ[0]]), "run head_sha")
+
+    def test_job_name_disagrees(self):
+        w = World()
+        w.job(CI, CI_PATH, job_name="something else")
+        self.assertRejected(w.decide(required=[REQ[0]]), "job name")
+
+
+class Ordering(TestCase):
+    def test_newer_queued_job_with_null_started_at_is_not_masked_by_older_green(self):
+        w = World()
+        w.job(CI, CI_PATH, attempt=1, started="2026-12-26T09:00:00Z")
+        w.job(CI, CI_PATH, attempt=2, status="queued", started=None)
+        d = w.decide(required=[REQ[0]])
         self.assertEqual((d.verdict, d.exit_code), ("pending", 2), d.reasons)
 
+    def test_newer_run_failure_beats_older_run_success(self):
+        w = World()
+        w.job(CI, CI_PATH, run_id=100)
+        w.job(CI, CI_PATH, run_id=200, conclusion="failure", started=None)
+        self.assertEqual(w.decide(required=[REQ[0]]).verdict, "reject")
+
     def test_failure_beats_pending_sibling(self):
-        d = verdict([page([run(CI, conclusion="failure"), run(IT, status="queued")])])
-        self.assertEqual(d.verdict, "reject")
+        w = World()
+        w.job(CI, CI_PATH, conclusion="failure")
+        w.job(IT, IT_PATH, run_id=101, status="queued", started=None)
+        self.assertEqual(w.decide().verdict, "reject")
+
+
+class Basics(TestCase):
+    def assertRejected(self, d, needle):
+        self.assertEqual(d.verdict, "reject", d.reasons)
+        self.assertTrue(any(needle in r for r in d.reasons), d.reasons)
+
+    def test_wrong_sha(self):
+        w = World()
+        w.job(CI, CI_PATH, sha=OTHER)
+        self.assertRejected(w.decide(required=[REQ[0]]), "wrong commit")
+
+    def test_non_success_conclusions(self):
+        for c in ("skipped", "neutral", "cancelled", "stale", "timed_out", "action_required", "failure"):
+            with self.subTest(c):
+                w = World()
+                w.job(CI, CI_PATH, conclusion=c)
+                self.assertRejected(w.decide(required=[REQ[0]]), c)
+
+    def test_unknown_conclusion(self):
+        w = World()
+        w.job(CI, CI_PATH, conclusion="weird")
+        self.assertRejected(w.decide(required=[REQ[0]]), "unknown conclusion")
+
+    def test_missing_required_job(self):
+        w = World()
+        w.job(CI, CI_PATH)
+        self.assertRejected(w.decide(), "missing from workflow")
+
+    def test_other_app_same_name(self):
+        w = World()
+        w.job(CI, CI_PATH, app="status-bot")
+        self.assertRejected(w.decide(required=[REQ[0]]), "missing from workflow")
+
+    def test_truncated_pagination(self):
+        w = World()
+        w.job(CI, CI_PATH)
+        self.assertRejected(w.decide(required=[REQ[0]], pages=w.pages(total=150)), "truncated")
+
+    def test_failure_found_only_on_a_later_page(self):
+        w = World()
+        for i in range(99):
+            w.job(f"noise-{i}", OTHER_PATH, run_id=900 + i)
+        w.job(CI, CI_PATH, run_id=100)
+        w.job(CI, CI_PATH, run_id=200, conclusion="failure")  # lands on page 2
+        pages = w.pages()
+        self.assertEqual(len(pages), 2)
+        self.assertRejected(w.decide(required=[REQ[0]], pages=pages[:1], ), "truncated")
+        self.assertRejected(w.decide(required=[REQ[0]], pages=pages), "failure")
+
+    def test_page_bound_exceeded(self):
+        w = green()
+        self.assertRejected(w.decide(pages=w.pages() * 3, max_pages=2), "truncated")
+
+    def test_malformed_and_vacuous(self):
+        w = green()
+        self.assertRejected(w.decide(pages=[{"check_runs": []}]), "total_count")
+        self.assertRejected(M.decide(SHA, [], w.pages(), w.prov(), REPO), "vacuous")
+        self.assertRejected(M.decide("", REQ, w.pages(), w.prov(), REPO), "no commit SHA")
 
 
 class Cli(TestCase):
-    def _go(self, pages, *extra):
-        return subprocess.run([sys.executable, "-I", str(ROOT / "scripts/qa/release_ci_receipt.py"), "--sha", SHA,
-                               "--require", CI, "--require", IT, *extra],
-                              input=json.dumps(pages), capture_output=True, text=True, timeout=30)
+    ARGS = ["--sha", SHA, "--repo", REPO, "--require", f"{CI}::{CI_PATH}", "--require", f"{IT}::{IT_PATH}"]
+
+    def _go(self, w, *extra):
+        return subprocess.run([sys.executable, "-I", str(ROOT / "scripts/qa/release_ci_receipt.py"), *self.ARGS, *extra],
+                              input=json.dumps({"pages": w.pages(), "provenance": w.prov()}),
+                              capture_output=True, text=True, timeout=30)
 
     def test_exit_codes_through_the_entrypoint(self):
         self.assertEqual(self._go(green()).returncode, 0)
-        self.assertEqual(self._go([page([run(CI, conclusion="failure"), run(IT)])]).returncode, 1)
-        self.assertEqual(self._go([page([run(CI), run(IT, status="queued")])]).returncode, 2)
+        w = World(); w.job(CI, OTHER_PATH); w.job(IT, IT_PATH, run_id=101)
+        self.assertEqual(self._go(w).returncode, 1)
+        w = World(); w.job(CI, CI_PATH); w.job(IT, IT_PATH, run_id=101, status="queued", started=None)
+        self.assertEqual(self._go(w).returncode, 2)
 
-    def test_non_json_stdin_rejects(self):
-        r = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/qa/release_ci_receipt.py"), "--sha", SHA, "--require", CI],
+    def test_bad_input_rejects(self):
+        r = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/qa/release_ci_receipt.py"), *self.ARGS],
                            input="not json", capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 1)
 
