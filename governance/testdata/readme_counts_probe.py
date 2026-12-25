@@ -26,6 +26,8 @@ import re
 import subprocess
 import sys
 
+import fixture_clock
+
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 README = REPO / "governance" / "README.md"
@@ -51,7 +53,9 @@ def parse(lines) -> dict[tuple[str, str], list[str]]:
 
 def main() -> int:
     proc = subprocess.run(
-        [sys.executable, str(VALIDATOR)],
+        # SPE-557: README counts are independent of freshness; pin the clock to the manifest's own
+        # evidence date so ageing cannot make the counts "untrustworthy". R11 is the real gate's job.
+        [sys.executable, str(VALIDATOR), "--today", fixture_clock.real_manifest_today().isoformat()],
         cwd=REPO,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

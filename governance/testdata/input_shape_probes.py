@@ -92,6 +92,8 @@ import sys
 
 import yaml
 
+import fixture_clock  # noqa: E402  (sibling module; the harness runs from this directory)
+
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 VALIDATOR = REPO / "scripts" / "validate_capability_manifest.py"
@@ -174,8 +176,9 @@ def set_at(doc: dict[str, object], parts: tuple[str, ...], value: object) -> Non
 
 
 def run(path: pathlib.Path) -> tuple[int, str]:
+    # SPE-557: the dated fixtures are judged at the harness's pinned clock, never the real date.
     proc = subprocess.run(
-        [sys.executable, str(VALIDATOR), "--manifest", str(path)],
+        [sys.executable, str(VALIDATOR), "--manifest", str(path), "--today", fixture_clock.fixture_today().isoformat()],
         cwd=REPO,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

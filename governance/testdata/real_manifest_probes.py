@@ -39,15 +39,25 @@ import pathlib
 import subprocess
 import sys
 
+import fixture_clock
+
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 MANIFEST = REPO / "governance" / "capability-manifest.yaml"
 VALIDATOR = REPO / "scripts" / "validate_capability_manifest.py"
 
 
+# Read ONCE from the pristine manifest. Re-reading it per run would move the clock with a mutated
+# evidence_date, so the stale-date control would be judged fresh against itself.
+PINNED_TODAY = fixture_clock.real_manifest_today()
+
+
 def run_gate() -> tuple[int, str]:
     proc = subprocess.run(
-        [sys.executable, str(VALIDATOR)],
+        # SPE-557: these probes mutate OTHER rules in copies of the real manifest; they are judged at a
+        # clock pinned to that manifest's own evidence date so its ageing cannot redden them. Whether the
+        # real manifest is fresh is the real gate's question, asked with the real date (no --today).
+        [sys.executable, str(VALIDATOR), "--today", PINNED_TODAY.isoformat()],
         cwd=REPO,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -127,8 +137,13 @@ def drop_declared_divergences(text: str) -> str:
 EXPECTED_PROBES = 5
 
 def stale_evidence_date(text: str) -> str:
-    """An R11-only defect: the gate goes red for a reason that is not R16."""
-    return text.replace("  evidence_date: '2026-08-06'\n", "  evidence_date: '2024-01-01'\n", 1)
+    """An R11-only defect: the gate goes red for a reason that is not R16.
+
+    The stale date is derived from the pinned clock (one day past the 180-day limit) and written by
+    pattern, so refreshing the manifest's real date cannot turn this into a no-op; with_evidence_date
+    raises if nothing changed.
+    """
+    return fixture_clock.with_evidence_date(text, fixture_clock.stale_date(PINNED_TODAY))
 
 
 # R3-F2 / R4-F2. Mutations that make the gate go red for a rule OTHER than the
