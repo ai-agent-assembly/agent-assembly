@@ -23,6 +23,7 @@ import subprocess
 import sys
 
 import fixture_clock
+import real_manifest_probes
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -104,9 +105,25 @@ def main() -> int:
     else:
         bad("with_evidence_date did not change the content or accepted a no-op")
 
+    # The stale-evidence control's predicate must go red for the two wrong outcomes and green for genuine R11.
+    genuine = "error: meta: [R11] evidence is 181 days old (limit 180)\n"
+    verdicts = {
+        "exit 2 (invalid input)": real_manifest_probes.r11_only_verdict(2, "validate: invalid input\n"),
+        "exit 1 with only an [R3] error": real_manifest_probes.r11_only_verdict(1, "error: meta: [R3] evidence_tree is a branch\n"),
+        "exit 1 with [R11] plus an unrelated [R16] error": real_manifest_probes.r11_only_verdict(1, genuine + "error: x: [R16] drift\n"),
+    }
+    if all(v is not None for v in verdicts.values()):
+        ok("stale-control predicate goes red for exit 2, an [R3]-only exit 1, and R11 mixed with another error")
+    else:
+        bad(f"stale-control predicate accepted a wrong outcome: {[k for k, v in verdicts.items() if v is None]}")
+    if real_manifest_probes.r11_only_verdict(1, genuine) is None:
+        ok("stale-control predicate passes a genuine exit 1 with only an [R11] error")
+    else:
+        bad("stale-control predicate rejected a genuine R11-only failure")
+
     offenders = []
     if WORKFLOWS.is_dir():
-        for wf in sorted(WORKFLOWS.glob("*.yml")):
+        for wf in sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")]):
             for n, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), 1):
                 if "--today" in line or "validate_at" in line:
                     offenders.append(f"{wf.name}:{n}")
