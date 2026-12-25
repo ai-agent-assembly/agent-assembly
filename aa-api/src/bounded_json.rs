@@ -126,7 +126,10 @@ mod tests {
 
     #[test]
     fn malformed_json_reports_invalid_not_a_bound_error() {
-        assert!(matches!(from_str_bounded::<Value>("{not json", 64, 4), Err(BoundedJsonError::Invalid(_))));
+        assert!(matches!(
+            from_str_bounded::<Value>("{not json", 64, 4),
+            Err(BoundedJsonError::Invalid(_))
+        ));
     }
 
     #[test]

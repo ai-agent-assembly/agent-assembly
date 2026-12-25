@@ -18,6 +18,14 @@ use utoipa::{IntoParams, ToSchema};
 use aa_core::identity::AgentId;
 use aa_core::topology::{Edge, EdgeType, NewEdge};
 
+use crate::bounded_json::from_str_bounded;
+
+/// Largest accepted `metadata_json` (bytes). Edge metadata is small annotation data;
+/// the cap keeps one report from storing an arbitrarily large blob (AAASM-6525).
+const MAX_EDGE_METADATA_BYTES: usize = 16 * 1024;
+/// Deepest accepted `metadata_json` nesting.
+const MAX_EDGE_METADATA_DEPTH: usize = 16;
+
 use crate::auth::scope::{RequireRead, RequireWrite, Scope};
 use crate::auth::AuthenticatedCaller;
 use crate::error::ProblemDetail;
@@ -254,10 +262,13 @@ pub async fn report_edge(
         if json_str.is_empty() {
             None
         } else {
-            let v: serde_json::Value = serde_json::from_str(&json_str).map_err(|e| {
-                ProblemDetail::from_status(StatusCode::BAD_REQUEST)
-                    .with_detail(format!("metadata_json is not valid JSON: {e}"))
-            })?;
+            // AAASM-6525: caller-supplied JSON is bounded explicitly before it
+            // is parsed and stored, not left to the transport-wide body cap.
+            let v: serde_json::Value = from_str_bounded(&json_str, MAX_EDGE_METADATA_BYTES, MAX_EDGE_METADATA_DEPTH)
+                .map_err(|e| {
+                    ProblemDetail::from_status(StatusCode::BAD_REQUEST)
+                        .with_detail(format!("metadata_json is not acceptable JSON: {e}"))
+                })?;
             Some(v)
         }
     } else {

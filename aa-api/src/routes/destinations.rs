@@ -14,6 +14,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::auth::scope::{RequireRead, RequireWrite, Scope};
 use crate::auth::AuthenticatedCaller;
+use crate::bounded_json::from_slice_bounded;
 use crate::destinations::connectors::slack::SlackConnector;
 use crate::destinations::connectors::webhook::WebhookConnector;
 use crate::destinations::connectors::{ConnectorError, DispatchRequest, NotificationConnector};
@@ -249,6 +250,11 @@ pub struct ConnectorFailedBody {
     pub connector_body: String,
 }
 
+/// Largest accepted create/update body (bytes); destination configs are small (AAASM-6525).
+const MAX_DESTINATION_BODY_BYTES: usize = 64 * 1024;
+/// Deepest accepted nesting in a destination body.
+const MAX_DESTINATION_BODY_DEPTH: usize = 32;
+
 // ── Error helpers ───────────────────────────────────────────────────────────
 
 fn validation_error_to_problem(e: ValidationError) -> ProblemDetail {
@@ -260,29 +266,31 @@ fn validation_error_to_problem(e: ValidationError) -> ProblemDetail {
 }
 
 fn parse_create_body(bytes: &[u8]) -> Result<CreateDestinationRequest, ProblemDetail> {
-    serde_json::from_slice::<CreateDestinationRequest>(bytes).map_err(|e| {
-        let msg = e.to_string();
-        // serde reports unknown discriminator values like `unknown variant
-        // `carrier_pigeon`, expected one of …` when the `kind` tag is
-        // unrecognised. Map those to invalid_kind so the client gets a
-        // stable detail code instead of axum's default 422.
-        if msg.contains("unknown variant") {
-            validation_error_to_problem(ValidationError::InvalidKind)
-        } else {
-            ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail(msg)
-        }
-    })
+    from_slice_bounded::<CreateDestinationRequest>(bytes, MAX_DESTINATION_BODY_BYTES, MAX_DESTINATION_BODY_DEPTH)
+        .map_err(|e| {
+            let msg = e.to_string();
+            // serde reports unknown discriminator values like `unknown variant
+            // `carrier_pigeon`, expected one of …` when the `kind` tag is
+            // unrecognised. Map those to invalid_kind so the client gets a
+            // stable detail code instead of axum's default 422.
+            if msg.contains("unknown variant") {
+                validation_error_to_problem(ValidationError::InvalidKind)
+            } else {
+                ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail(msg)
+            }
+        })
 }
 
 fn parse_update_body(bytes: &[u8]) -> Result<UpdateDestinationRequest, ProblemDetail> {
-    serde_json::from_slice::<UpdateDestinationRequest>(bytes).map_err(|e| {
-        let msg = e.to_string();
-        if msg.contains("unknown variant") {
-            validation_error_to_problem(ValidationError::InvalidKind)
-        } else {
-            ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail(msg)
-        }
-    })
+    from_slice_bounded::<UpdateDestinationRequest>(bytes, MAX_DESTINATION_BODY_BYTES, MAX_DESTINATION_BODY_DEPTH)
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("unknown variant") {
+                validation_error_to_problem(ValidationError::InvalidKind)
+            } else {
+                ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail(msg)
+            }
+        })
 }
 
 fn not_found_problem() -> ProblemDetail {
