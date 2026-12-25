@@ -101,5 +101,90 @@ class LedgerControls(unittest.TestCase):
         self.assertEqual(dirty["source_sha"], self.head)
 
 
+class RowOverride(unittest.TestCase):
+    """The schema permits a per-row evidence_tree and the validator honours it; so must the ledger."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = pathlib.Path(self._tmp.name)
+        sh(self.repo, "init", "-q")
+        (self.repo / "a.rs").write_text("a0\n"); (self.repo / "b.rs").write_text("b0\n")
+        sh(self.repo, "add", "."); sh(self.repo, "commit", "-qm", "c0")
+        self.meta = sh(self.repo, "rev-parse", "HEAD^{tree}")
+        (self.repo / "a.rs").write_text("a1\n"); (self.repo / "b.rs").write_text("b1\n")
+        sh(self.repo, "commit", "-qam", "c1")
+        self.override = sh(self.repo, "rev-parse", "HEAD")           # commit-ish, as the schema allows
+        (self.repo / "a.rs").write_text("a0\n")                      # a reverts to its META content; b stays at c1
+        sh(self.repo, "commit", "-qam", "c2")
+        self.head = sh(self.repo, "rev-parse", "HEAD")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def manifest(self, rows, tree=None):
+        (self.repo / "governance").mkdir(exist_ok=True)
+        (self.repo / "governance" / "capability-manifest.yaml").write_text(
+            yaml.safe_dump({"meta": {"evidence_tree": tree or self.meta, "evidence_date": "2026-08-06"}, "capabilities": rows}))
+        sh(self.repo, "add", "."); sh(self.repo, "commit", "-qm", "manifest")
+        return sh(self.repo, "rev-parse", "HEAD")
+
+    def run_ledger(self, rev):
+        out = self.repo / "out.json"
+        if out.exists():
+            out.unlink()
+        code = ledger.main(["--repo", str(self.repo), "--rev", rev, "--json", str(out)])
+        return code, (json.loads(out.read_text()) if out.exists() else None)
+
+    def rows(self, data):
+        return {r["id"]: r for r in data["ledger"]}
+
+    def test_override_classification_is_against_the_rows_own_tree(self):
+        rev = self.manifest([
+            row("OA", [{"kind": "test", "path": "a.rs"}]) | {"evidence_tree": self.override, "evidence_date": "2026-10-18"},
+            row("OB", [{"kind": "test", "path": "b.rs"}]) | {"evidence_tree": self.override},
+        ])
+        code, data = self.run_ledger(rev)
+        self.assertEqual(code, 0)
+        r = self.rows(data)
+        # vs the override: a differs (it reverted to meta content), b is identical. Against META it is exactly backwards.
+        self.assertEqual(r["OA"]["status"], "CHANGED_SINCE_TREE")
+        self.assertEqual(r["OB"]["status"], "STATIC_OK_NOT_RERUN")
+        self.assertEqual(r["OA"]["effective_tree_source"], "row")
+        self.assertEqual(r["OA"]["effective_tree"], sh(self.repo, "rev-parse", f"{self.override}^{{tree}}"))
+        self.assertEqual(r["OA"]["effective_date"], "2026-10-18")
+        self.assertEqual(r["OB"]["effective_date"], "2026-08-06")  # no row date: the meta date, stated
+
+    def test_ordinary_fallback_uses_meta_tree(self):
+        rev = self.manifest([row("FA", [{"kind": "test", "path": "a.rs"}]), row("FB", [{"kind": "test", "path": "b.rs"}])])
+        code, data = self.run_ledger(rev)
+        r = self.rows(data)
+        self.assertEqual((code, r["FA"]["status"], r["FB"]["status"]), (0, "STATIC_OK_NOT_RERUN", "CHANGED_SINCE_TREE"))
+        self.assertEqual({x["effective_tree_source"] for x in r.values()}, {"meta"})
+        self.assertEqual(r["FA"]["effective_tree"], self.meta)
+
+    def test_absent_override_object_fails_closed(self):
+        rev = self.manifest([row("X", [{"kind": "test", "path": "a.rs"}]) | {"evidence_tree": "0" * 40}])
+        code, data = self.run_ledger(rev)
+        self.assertEqual(code, 2)
+        self.assertIsNone(data)
+
+    def test_non_string_override_fails_closed(self):
+        rev = self.manifest([row("X", [{"kind": "test", "path": "a.rs"}]) | {"evidence_tree": None}])
+        code, data = self.run_ledger(rev)
+        self.assertEqual(code, 2)
+        self.assertIsNone(data)
+
+    def test_changed_paths_deduplicated_but_every_citation_and_gap_kept(self):
+        rev = self.manifest([row("D", [
+            {"kind": "test", "path": "b.rs", "test": None}, {"kind": "test", "path": "b.rs:1-3"}, {"kind": "test", "path": "b.rs:5"},
+            {"kind": "gap", "reason": "kept"},
+        ])])
+        code, data = self.run_ledger(rev)
+        d = self.rows(data)["D"]
+        self.assertEqual(d["changed_paths"], ["b.rs"])
+        self.assertEqual(len(d["refs"]), 3)
+        self.assertEqual(d["gaps"][0]["text"], "kept")
+
+
 if __name__ == "__main__":
     unittest.main()
