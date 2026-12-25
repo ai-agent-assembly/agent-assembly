@@ -10,8 +10,6 @@
 //! Over-limit input is a client error (400), never a panic or an unbounded
 //! allocation.
 
-use serde::de::DeserializeOwned;
-
 /// Why bounded parsing refused or failed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum BoundedJsonError {
@@ -19,8 +17,6 @@ pub enum BoundedJsonError {
     TooLarge { max_bytes: usize },
     /// Arrays/objects nest deeper than the allowed depth.
     TooDeep { max_depth: usize },
-    /// Input is not valid JSON for the target type (serde's message).
-    Invalid(String),
 }
 
 impl std::fmt::Display for BoundedJsonError {
@@ -28,7 +24,6 @@ impl std::fmt::Display for BoundedJsonError {
         match self {
             Self::TooLarge { max_bytes } => write!(f, "JSON input exceeds {max_bytes} bytes"),
             Self::TooDeep { max_depth } => write!(f, "JSON nesting exceeds depth {max_depth}"),
-            Self::Invalid(msg) => f.write_str(msg),
         }
     }
 }
@@ -64,77 +59,52 @@ fn exceeds_depth(bytes: &[u8], limit: usize) -> bool {
     false
 }
 
-/// Deserialize `bytes` as `T` after enforcing `max_bytes` and `max_depth`.
-pub fn from_slice_bounded<T: DeserializeOwned>(
-    bytes: &[u8],
-    max_bytes: usize,
-    max_depth: usize,
-) -> Result<T, BoundedJsonError> {
-    if bytes.len() > max_bytes {
-        return Err(BoundedJsonError::TooLarge { max_bytes });
-    }
+/// Refuse `bytes` that nest arrays/objects deeper than `max_depth`.
+///
+/// The byte-length bound is deliberately NOT here: callers compare
+/// `len()` against their own named constant immediately before the serde call,
+/// so the size guard sits in the same function as the deserialization it
+/// protects (the form CodeQL's `rust/unsafe-deserialization` guidance recognises).
+pub fn ensure_max_depth(bytes: &[u8], max_depth: usize) -> Result<(), BoundedJsonError> {
     if exceeds_depth(bytes, max_depth) {
-        return Err(BoundedJsonError::TooDeep { max_depth });
+        Err(BoundedJsonError::TooDeep { max_depth })
+    } else {
+        Ok(())
     }
-    serde_json::from_slice(bytes).map_err(|e| BoundedJsonError::Invalid(e.to_string()))
-}
-
-/// [`from_slice_bounded`] for a JSON document carried in a string.
-pub fn from_str_bounded<T: DeserializeOwned>(
-    s: &str,
-    max_bytes: usize,
-    max_depth: usize,
-) -> Result<T, BoundedJsonError> {
-    from_slice_bounded(s.as_bytes(), max_bytes, max_depth)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
 
     #[test]
-    fn accepts_input_within_both_limits() {
-        let v: Value = from_str_bounded(r#"{"a":[1,2,{"b":"x"}]}"#, 64, 4).unwrap();
-        assert_eq!(v["a"][2]["b"], "x");
+    fn accepts_nesting_within_the_limit() {
+        assert!(ensure_max_depth(br#"{"a":[1,2,{"b":"x"}]}"#, 4).is_ok());
     }
 
     #[test]
-    fn refuses_input_over_the_byte_limit() {
-        let err = from_str_bounded::<Value>(r#"{"a":"0123456789"}"#, 10, 8).unwrap_err();
-        assert_eq!(err, BoundedJsonError::TooLarge { max_bytes: 10 });
-    }
-
-    #[test]
-    fn refuses_input_over_the_depth_limit_before_parsing() {
+    fn refuses_nesting_over_the_limit() {
         let deep = "[".repeat(40) + &"]".repeat(40);
-        let err = from_str_bounded::<Value>(&deep, 1024, 16).unwrap_err();
-        assert_eq!(err, BoundedJsonError::TooDeep { max_depth: 16 });
+        assert_eq!(
+            ensure_max_depth(deep.as_bytes(), 16),
+            Err(BoundedJsonError::TooDeep { max_depth: 16 })
+        );
     }
 
     #[test]
     fn depth_exactly_at_the_limit_is_accepted() {
         let at = "[".repeat(16) + &"]".repeat(16);
-        assert!(from_str_bounded::<Value>(&at, 1024, 16).is_ok());
+        assert!(ensure_max_depth(at.as_bytes(), 16).is_ok());
     }
 
     #[test]
     fn brackets_inside_strings_and_escapes_do_not_count_as_nesting() {
         let s = r#"{"k":"[[[[[[[[[[[[[[[[[[[[ \" [[[[ ]]]]"}"#;
-        assert!(from_str_bounded::<Value>(s, 1024, 2).is_ok());
+        assert!(ensure_max_depth(s.as_bytes(), 2).is_ok());
     }
 
     #[test]
-    fn malformed_json_reports_invalid_not_a_bound_error() {
-        assert!(matches!(
-            from_str_bounded::<Value>("{not json", 64, 4),
-            Err(BoundedJsonError::Invalid(_))
-        ));
-    }
-
-    #[test]
-    fn typed_targets_are_still_type_checked() {
-        let err = from_slice_bounded::<Vec<u8>>(br#"{"a":1}"#, 64, 4).unwrap_err();
-        assert!(matches!(err, BoundedJsonError::Invalid(_)));
+    fn unbalanced_closers_do_not_underflow() {
+        assert!(ensure_max_depth(b"]]]]{", 2).is_ok());
     }
 }
