@@ -255,6 +255,55 @@ class BranchAndJobState(TestCase):
         self.assertEqual((d.verdict, d.exit_code), ("pending", 2), d.reasons)
 
 
+class DuplicateCheckRuns(TestCase):
+    """Same check-run id on more than one page (AAASM-6538 AA12-T01)."""
+
+    def _two_pages(self, first, second, total):
+        return [{"total_count": total, "check_runs": [first]}, {"total_count": total, "check_runs": [second]}]
+
+    def _w(self):
+        w = World()
+        w.job(CI, CI_PATH)
+        return w
+
+    def test_identical_duplicate_across_pages_collapses_and_accepts(self):
+        w = self._w()
+        row = w.cr[0]
+        d = w.decide(required=[REQ[0]], pages=self._two_pages(row, dict(row), total=1))
+        self.assertEqual(d.verdict, "accept", d.reasons)
+
+    def test_identical_duplicate_counted_twice_in_total_stays_fail_closed(self):
+        w = self._w()
+        row = w.cr[0]
+        d = w.decide(required=[REQ[0]], pages=self._two_pages(row, dict(row), total=2))
+        self.assertEqual(d.verdict, "reject", d.reasons)
+        self.assertTrue(any("truncated" in r for r in d.reasons), d.reasons)
+
+    def test_conflicting_duplicates_reject_in_both_orders(self):
+        w = self._w()
+        good = w.cr[0]
+        variants = {
+            "result": {**good, "conclusion": "failure"},
+            "status": {**good, "status": "in_progress", "conclusion": None},
+            "identity-name": {**good, "name": "Other job"},
+            "identity-sha": {**good, "head_sha": OTHER},
+            "identity-app": {**good, "app": {"slug": "someone-else"}},
+        }
+        for label, bad in variants.items():
+            for order, (first, second) in {"good-first": (good, bad), "bad-first": (bad, good)}.items():
+                with self.subTest(f"{label}/{order}"):
+                    d = w.decide(required=[REQ[0]], pages=self._two_pages(first, second, total=1))
+                    self.assertEqual((d.verdict, d.exit_code), ("reject", 1), d.reasons)
+                    self.assertTrue(any("conflicting duplicate check run" in r for r in d.reasons), d.reasons)
+
+    def test_conflicting_duplicate_on_the_same_page_rejects(self):
+        w = self._w()
+        good = w.cr[0]
+        pages = [{"total_count": 1, "check_runs": [good, {**good, "conclusion": "failure"}]}]
+        d = w.decide(required=[REQ[0]], pages=pages)
+        self.assertTrue(any("conflicting duplicate check run" in r for r in d.reasons), d.reasons)
+
+
 class Ordering(TestCase):
     def test_newer_queued_job_with_null_started_at_is_not_masked_by_older_green(self):
         w = World()
