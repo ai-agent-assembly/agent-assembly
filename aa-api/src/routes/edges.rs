@@ -31,6 +31,28 @@ fn bad_metadata(e: BoundedJsonError) -> ProblemDetail {
         .with_detail(format!("metadata_json is not acceptable JSON: {e}"))
 }
 
+/// Parse a caller-supplied `metadata_json` document (AAASM-6525).
+///
+/// The byte-length bound is compared inline against its named constant, in the
+/// same function and on the same variable as the serde call it guards (the
+/// shape hosted CodeQL accepted for the destination parsers). Edge metadata is
+/// annotation data and every producer sends a JSON object, so it is parsed into
+/// an object map rather than any JSON value.
+fn parse_edge_metadata(bytes: &[u8]) -> Result<serde_json::Value, ProblemDetail> {
+    if bytes.len() > MAX_EDGE_METADATA_BYTES {
+        return Err(bad_metadata(BoundedJsonError::TooLarge {
+            max_bytes: MAX_EDGE_METADATA_BYTES,
+        }));
+    }
+    ensure_max_depth(bytes, MAX_EDGE_METADATA_DEPTH).map_err(bad_metadata)?;
+    serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(bytes)
+        .map(serde_json::Value::Object)
+        .map_err(|e| {
+            ProblemDetail::from_status(StatusCode::BAD_REQUEST)
+                .with_detail(format!("metadata_json must be a JSON object: {e}"))
+        })
+}
+
 use crate::auth::scope::{RequireRead, RequireWrite, Scope};
 use crate::auth::AuthenticatedCaller;
 use crate::error::ProblemDetail;
@@ -267,21 +289,7 @@ pub async fn report_edge(
         if json_str.is_empty() {
             None
         } else {
-            // AAASM-6525: caller-supplied JSON is bounded explicitly before it
-            // is parsed and stored, not left to the transport-wide body cap.
-            if json_str.len() > MAX_EDGE_METADATA_BYTES {
-                return Err(bad_metadata(BoundedJsonError::TooLarge {
-                    max_bytes: MAX_EDGE_METADATA_BYTES,
-                }));
-            }
-            ensure_max_depth(json_str.as_bytes(), MAX_EDGE_METADATA_DEPTH).map_err(bad_metadata)?;
-            // Edge metadata is annotation data: every producer sends a JSON
-            // object, so parse into an object map rather than any JSON value.
-            let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&json_str).map_err(|e| {
-                ProblemDetail::from_status(StatusCode::BAD_REQUEST)
-                    .with_detail(format!("metadata_json must be a JSON object: {e}"))
-            })?;
-            Some(serde_json::Value::Object(map))
+            Some(parse_edge_metadata(json_str.as_bytes())?)
         }
     } else {
         None
