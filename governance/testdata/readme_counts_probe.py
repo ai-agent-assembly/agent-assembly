@@ -55,7 +55,7 @@ def main() -> int:
     proc = subprocess.run(
         # SPE-557: README counts are independent of freshness; pin the clock to the manifest's own
         # evidence date so ageing cannot make the counts "untrustworthy". R11 is the real gate's job.
-        [sys.executable, str(VALIDATOR), "--today", fixture_clock.real_manifest_today().isoformat()],
+        [sys.executable, str(HERE / "validate_at.py"), fixture_clock.real_manifest_today().isoformat()],
         cwd=REPO,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

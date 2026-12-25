@@ -57,7 +57,7 @@ def run_gate() -> tuple[int, str]:
         # SPE-557: these probes mutate OTHER rules in copies of the real manifest; they are judged at a
         # clock pinned to that manifest's own evidence date so its ageing cannot redden them. Whether the
         # real manifest is fresh is the real gate's question, asked with the real date (no --today).
-        [sys.executable, str(VALIDATOR), "--today", PINNED_TODAY.isoformat()],
+        [sys.executable, str(HERE / "validate_at.py"), PINNED_TODAY.isoformat()],
         cwd=REPO,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

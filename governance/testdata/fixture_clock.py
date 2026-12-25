@@ -8,7 +8,8 @@ fixtures themselves: `evidence_date + FIXTURE_AGE_DAYS`, derived rather than wri
 future refresh of the fixtures moves the clock with them.
 
 This clock is for the FIXTURE and mutated-copy harness only. The release gate and CI validate the
-real manifest against the real date and never pass `--today`; `r11_clock_probes.py` asserts it.
+real manifest against the real date; the production validator has no clock flag, and the clock is
+injected only through the test driver validate_at.py, which `r11_clock_probes.py` asserts no workflow uses.
 
 Run: python3 governance/testdata/fixture_clock.py   # prints the fixture clock, YYYY-MM-DD
 """

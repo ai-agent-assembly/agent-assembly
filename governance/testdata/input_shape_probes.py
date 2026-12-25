@@ -178,7 +178,7 @@ def set_at(doc: dict[str, object], parts: tuple[str, ...], value: object) -> Non
 def run(path: pathlib.Path) -> tuple[int, str]:
     # SPE-557: the dated fixtures are judged at the harness's pinned clock, never the real date.
     proc = subprocess.run(
-        [sys.executable, str(VALIDATOR), "--manifest", str(path), "--today", fixture_clock.fixture_today().isoformat()],
+        [sys.executable, str(HERE / "validate_at.py"), fixture_clock.fixture_today().isoformat(), "--manifest", str(path)],
         cwd=REPO,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

@@ -63,7 +63,7 @@ credit() {  # $1 = label, $2 = script output
 echo "positive controls"
 for fixture in "${here}"/valid-*.yaml; do
   name="$(basename "${fixture}")"
-  if out="$(python3 "${validator}" --manifest "${fixture}" --today "${fixture_today}" 2>&1)"; then
+  if out="$(python3 "${here}/validate_at.py" "${fixture_today}" --manifest "${fixture}" 2>&1)"; then
     ok "${name} exits 0"
   else
     bad "${name}" "expected exit 0: ${out}"
@@ -76,7 +76,7 @@ for fixture in "${here}"/invalid-*.yaml; do
   # invalid-r8b-... -> R8b ; invalid-r7-ladder-... -> R7. The trailing variant
   # letter stays lower case, so only the leading r is upper-cased.
   rule="R$(printf '%s' "${name}" | sed -E 's/^invalid-r([0-9]+b?)-.*/\1/')"
-  out="$(python3 "${validator}" --manifest "${fixture}" --today "${fixture_today}" 2>&1)"
+  out="$(python3 "${here}/validate_at.py" "${fixture_today}" --manifest "${fixture}" 2>&1)"
   code=$?
   if [ "${code}" -eq 0 ]; then
     bad "${name}" "expected a non-zero exit, got 0"
@@ -204,12 +204,12 @@ printf '\n%d passed, %d failed\n' "${pass}" "${fail}"
 #                                 WITH THE SCHEMA by design — adding such a field makes the
 #                                 probe emit one more check and turns this total red until
 #                                 it is bumped on purpose.)
-#   8  r11_clock_probes.py        (thresholds equal the validator's + 90/91/180/181 days + real clock default
+#   9  r11_clock_probes.py        (thresholds equal the validator's + 90/91/180/181 days + real clock default
 #                                 + a stale example that changes content + no workflow passes --today)
 #   8  readme_counts_probe.py    (one per quoted count: line + the EXPECTED_TOTAL cross-check)
 #   8  schema negative controls through ajv
 #   4  valid-*.yaml through ajv
-EXPECTED_TOTAL=122
+EXPECTED_TOTAL=123
 if [ "$((pass + fail))" -ne "${EXPECTED_TOTAL}" ]; then
   printf 'FAIL  the harness ran %d checks, expected %d. A check that stops running is
 ' \

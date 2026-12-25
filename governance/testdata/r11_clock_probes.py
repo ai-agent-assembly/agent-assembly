@@ -7,9 +7,10 @@ after 2027-02-03 when the dated fixtures would otherwise have aged out under the
 
 What this proves:
   * the thresholds: 90 days passes silently, 91 warns, 180 warns without failing, 181 fails with [R11];
-  * the real clock is still the default: invalid-r11-stale-evidence.yaml still fails with no --today;
+  * the production CLI has no clock flag (`--today` is rejected) and still judges by the real date:
+    invalid-r11-stale-evidence.yaml fails with R11 when run without the test driver;
   * the stale-date helper changes content and refuses a no-op;
-  * neither CI nor the release workflow passes --today to the manifest validator.
+  * no workflow references the test driver validate_at.py or passes --today.
 
 Run directly or via run-validator-tests.sh; prints a HARNESS_COUNTS trailer.
 """
@@ -32,9 +33,10 @@ WORKFLOWS = REPO / ".github" / "workflows"
 
 
 def run(manifest: pathlib.Path, today: dt.date | None) -> tuple[int, str]:
-    cmd = [sys.executable, str(VALIDATOR), "--manifest", str(manifest)]
-    if today is not None:
-        cmd += ["--today", today.isoformat()]
+    if today is None:
+        cmd = [sys.executable, str(VALIDATOR), "--manifest", str(manifest)]  # the production invocation
+    else:
+        cmd = [sys.executable, str(HERE / "validate_at.py"), today.isoformat(), "--manifest", str(manifest)]
     proc = subprocess.run(cmd, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
     return proc.returncode, proc.stdout
 
@@ -75,9 +77,18 @@ def main() -> int:
         good = code == want_code and r11_error == (want_code == 1) and r11_warning == want_warn
         (ok if good else bad)(f"{label} (exit {code}, error={r11_error}, warning={r11_warning})")
 
+    proc = subprocess.run(
+        [sys.executable, str(VALIDATOR), "--manifest", str(MINIMAL), "--today", "2026-08-20"],
+        cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+    )
+    if proc.returncode == 2 and "--today" in proc.stdout and "--today" not in src.replace("`--today`", ""):
+        ok("the production CLI rejects --today (argparse exit 2) and its source defines no such flag")
+    else:
+        bad(f"production CLI accepted or mishandled --today: exit {proc.returncode}")
+
     code, out = run(STALE_FIXTURE, None)
     if code == 1 and any(line.startswith("error:") and "[R11]" in line for line in out.splitlines()):
-        ok("without --today the real clock is used: invalid-r11-stale-evidence.yaml still fails with [R11]")
+        ok("production invocation uses the real clock: invalid-r11-stale-evidence.yaml fails with [R11]")
     else:
         bad(f"stale fixture under the real clock: exit {code}, expected 1 with an R11 error")
 
@@ -97,12 +108,12 @@ def main() -> int:
     if WORKFLOWS.is_dir():
         for wf in sorted(WORKFLOWS.glob("*.yml")):
             for n, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), 1):
-                if "--today" in line and "validate_capability_manifest" in line:
+                if "--today" in line or "validate_at" in line:
                     offenders.append(f"{wf.name}:{n}")
     if offenders:
-        bad(f"a workflow passes --today to the manifest validator (R11 would be judged by an injected clock): {offenders}")
+        bad(f"a workflow references --today or the test driver validate_at.py (R11 would be judged by an injected clock): {offenders}")
     else:
-        ok("no workflow passes --today to the manifest validator (CI and the release gate use the real date)")
+        ok("no workflow references --today or validate_at.py (CI and the release gate use the real date)")
 
     print(f"\n{passed} passed, {failed} failed")
     print(f"HARNESS_COUNTS passed={passed} failed={failed}")
