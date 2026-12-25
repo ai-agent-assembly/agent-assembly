@@ -65,8 +65,16 @@ class World:
         t = len(self.cr) if total is None else total
         return [{"total_count": t, "check_runs": c} for c in ch]
 
-    def prov(self, authenticated=True):
-        return {"authenticated": authenticated, "runs": self.runs, "jobs": self.jobs}
+    def prov(self, authenticated=True, inventory_complete=True):
+        return {"authenticated": authenticated, "run_inventory_complete": inventory_complete,
+                "runs": self.runs, "jobs": self.jobs}
+
+    def bare_run(self, **kw):
+        """A workflow-run record with no check row/job for any required job (queued before rows exist)."""
+        r = {"id": 200, "run_attempt": 1, "path": CI_PATH, "workflow_id": None, "repository": {"full_name": REPO},
+             "head_sha": SHA, "event": "push", "head_branch": BRANCH, "status": "queued"}
+        r.update(kw)
+        self.runs.append(r)
 
     def decide(self, required=REQ, sha=SHA, pages=None, prov=None, **kw):
         return M.decide(sha, required, self.pages() if pages is None else pages,
@@ -371,6 +379,72 @@ class MalformedReceipts(TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertNotIn("Traceback", r.stderr)
         self.assertEqual(json.loads(r.stdout)["verdict"], "reject")
+
+
+class NewerRunWithoutRow(TestCase):
+    """Newest evidence can be a run/attempt that has no check row yet (AAASM-6538, #2991 recheck)."""
+
+    def _w(self):
+        w = green()
+        return w
+
+    def test_newer_run_without_a_row_is_pending_not_accept(self):
+        w = self._w()
+        w.bare_run(id=200)
+        d = w.decide()
+        self.assertEqual((d.verdict, d.exit_code), ("pending", 2), d.reasons)
+        self.assertTrue(any("newer run 200" in r for r in d.reasons), d.reasons)
+
+    def test_newer_attempt_without_a_row_is_pending_not_accept(self):
+        w = self._w()
+        w.bare_run(id=100, run_attempt=2)
+        d = w.decide()
+        self.assertEqual((d.verdict, d.exit_code), ("pending", 2), d.reasons)
+        self.assertTrue(any("attempt 2" in r for r in d.reasons), d.reasons)
+
+    def test_newer_run_that_completed_without_the_job_rejects(self):
+        w = self._w()
+        w.bare_run(id=200, status="completed")
+        d = w.decide()
+        self.assertEqual((d.verdict, d.exit_code), ("reject", 1), d.reasons)
+        self.assertTrue(any("completed with no row" in r for r in d.reasons), d.reasons)
+
+    def test_pinned_workflow_id_applies_to_the_newer_run(self):
+        w = World()
+        w.job(CI, CI_PATH, workflow_id=555)
+        w.bare_run(id=200, workflow_id=555)
+        self.assertEqual(w.decide(required=[M.RequiredJob(CI, CI_PATH, 555)]).verdict, "pending")
+        w2 = World()
+        w2.job(CI, CI_PATH, workflow_id=555)
+        w2.bare_run(id=200, workflow_id=999)  # a different workflow id: unrelated
+        self.assertEqual(w2.decide(required=[M.RequiredJob(CI, CI_PATH, 555)]).verdict, "accept")
+
+    def test_unrelated_newer_runs_do_not_affect_an_older_green(self):
+        for label, kw in {
+            "other-branch": {"head_branch": "feature/x"},
+            "other-workflow": {"path": OTHER_PATH},
+            "other-sha": {"head_sha": OTHER},
+            "other-event": {"event": "workflow_dispatch"},
+            "other-repo": {"repository": {"full_name": "someone/fork"}},
+        }.items():
+            with self.subTest(label):
+                w = self._w()
+                w.bare_run(id=200, **kw)
+                self.assertEqual(w.decide().verdict, "accept")
+
+    def test_older_runs_without_a_row_are_ignored(self):
+        w = self._w()
+        w.bare_run(id=50)
+        self.assertEqual(w.decide().verdict, "accept")
+
+    def test_run_inventory_coverage_must_be_declared(self):
+        w = self._w()
+        for label, prov in {"false": w.prov(inventory_complete=False),
+                            "absent": {k: v for k, v in w.prov().items() if k != "run_inventory_complete"}}.items():
+            with self.subTest(label):
+                d = w.decide(prov=prov)
+                self.assertEqual(d.verdict, "reject", d.reasons)
+                self.assertTrue(any("run inventory" in r for r in d.reasons), d.reasons)
 
 
 class Ordering(TestCase):
