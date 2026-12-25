@@ -93,9 +93,12 @@ def _collect(pages: Any, max_pages: int) -> tuple[list[dict], list[str]]:
     for i, page in enumerate(pages, 1):
         if not isinstance(page, dict) or not isinstance(page.get("check_runs"), list):
             return [], [f"page {i} is not a check-runs object"]
-        if not isinstance(page.get("total_count"), int):
-            return [], [f"page {i} has no integer total_count; completeness cannot be proven"]
-        total = page["total_count"] if total is None else max(total, page["total_count"])
+        count = page.get("total_count")
+        if not _is_id(count) or count < 0:
+            return [], [f"page {i} has no non-negative plain integer total_count; completeness cannot be proven"]
+        if total is not None and count != total:
+            return [], [f"page {i} total_count {count} differs from {total} on an earlier page; mixed snapshots"]
+        total = count
         for run in page["check_runs"]:
             if not isinstance(run, dict) or not _is_id(run.get("id")):
                 return [], [f"page {i} holds a check run without an integer id"]
@@ -104,8 +107,9 @@ def _collect(pages: Any, max_pages: int) -> tuple[list[dict], list[str]]:
                 # repeat is harmless, a differing one makes the result depend on page order.
                 return [], [f"conflicting duplicate check run {run['id']} across pages; evidence is order-dependent"]
             runs[run["id"]] = run
-    if len(runs) < total:
-        return [], [f"truncated listing: {len(runs)} unique check run(s) received, total_count is {total}"]
+    if len(runs) != total:
+        kind = "truncated listing" if len(runs) < total else "listing larger than its total_count"
+        return [], [f"{kind}: {len(runs)} unique check run(s) received, total_count is {total}"]
     return list(runs.values()), []
 
 
@@ -162,6 +166,22 @@ def decide(
     )
     if p1 or p2:
         return Decision("reject", p1 + p2)
+
+    malformed = [
+        f"check run {r['id']} has a malformed app field" for r in runs
+        if r.get("app") is not None and not isinstance(r.get("app"), dict)
+    ]
+    malformed += [
+        f"run {w.get('id')} attempt {w.get('run_attempt')} has a malformed repository field" for w in wruns.values()
+        if w.get("repository") is not None
+        and not (isinstance(w["repository"], dict) and isinstance(w["repository"].get("full_name", ""), str))
+    ]
+    malformed += [
+        f"job {j['id']} has invalid run/attempt association ids" for j in jobs.values()
+        if not (_is_id(j.get("run_id")) and _is_id(j.get("run_attempt")))
+    ]
+    if malformed:
+        return Decision("reject", [f"malformed provenance: {m}" for m in malformed])
 
     pending: list[str] = []
     selected: dict[str, dict] = {}
