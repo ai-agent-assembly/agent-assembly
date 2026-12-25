@@ -21,6 +21,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 import fixture_clock
 import real_manifest_probes
@@ -131,6 +132,54 @@ def main() -> int:
         bad(f"a workflow references --today or the test driver validate_at.py (R11 would be judged by an injected clock): {offenders}")
     else:
         ok("no workflow references --today or validate_at.py (CI and the release gate use the real date)")
+
+    # The real-date check must stay a direct production invocation in BOTH workflows that gate on it:
+    # the harness pins its own clocks, so nothing else asks whether the real manifest is fresh.
+    direct = re.compile(r"^\s*run:\s*python3?\s+scripts/validate_capability_manifest\.py\s*$", re.M)
+    missing = [name for name in ("release.yml", "capability-manifest.yml")
+               if not direct.search((WORKFLOWS / name).read_text(encoding="utf-8"))]
+    if missing:
+        bad(f"no direct production `validate_capability_manifest.py` run step (real date, no flags) in: {missing}")
+    else:
+        ok("release.yml and capability-manifest.yml both run the production validator directly at the real date")
+
+    # The production validator, no injected clock, on copies of the REAL manifest whose evidence_date is set
+    # relative to the REAL today. Copies (not the live manifest) so this harness never inherits the live
+    # manifest's own ageing; the release step asks that question separately. Fixtures are retained, not deleted.
+    scratch = pathlib.Path(tempfile.mkdtemp(prefix="r11-real-validator-"))
+    real_text = fixture_clock.REAL_MANIFEST.read_text(encoding="utf-8")
+    today = dt.date.today()
+    fresh = scratch / "fresh.yaml"
+    fresh.write_text(fixture_clock.with_evidence_date(real_text, today - dt.timedelta(days=14)), encoding="utf-8")
+    stale = scratch / "stale.yaml"
+    stale.write_text(fixture_clock.with_evidence_date(real_text, today - dt.timedelta(days=fixture_clock.STALE_ERROR_DAYS + 1)), encoding="utf-8")
+
+    code, out = run(fresh, None)
+    if code == 0:
+        ok("real validator, real date: a real-manifest copy 14 days old passes (positive control)")
+    else:
+        bad(f"real validator rejected a fresh real-manifest copy: exit {code}: {out[:200]}")
+
+    code, out = run(stale, None)
+    why = real_manifest_probes.r11_only_verdict(code, out)
+    if why is None:
+        ok("real validator, real date: a real-manifest copy 181 days old fails with an R11-only error (negative control)")
+    else:
+        bad(f"stale real-manifest copy was not an R11-only exit 1: {why}")
+
+    # The release step's own command must turn that failure into a failed step: run exactly the `run:` line
+    # of the release.yml step under the shell GitHub uses (bash -e), pointed at the stale copy.
+    step = re.search(r"- name: Capability manifest validates at the real date \(R11\)\s*\n\s*run: (python3? scripts/validate_capability_manifest\.py)\s*$",
+                     (WORKFLOWS / "release.yml").read_text(encoding="utf-8"), re.M)
+    if step is None:
+        bad("release.yml has no real-date R11 step to exercise")
+    else:
+        proc = subprocess.run(["bash", "-e", "-c", f"{step.group(1)} --manifest {stale}"], cwd=REPO,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+        if proc.returncode == 1 and "[R11]" in proc.stdout:
+            ok("the release step's command fails (exit 1, [R11]) on a stale manifest: a failing validator fails the step")
+        else:
+            bad(f"release step command did not propagate the R11 failure: exit {proc.returncode}")
 
     print(f"\n{passed} passed, {failed} failed")
     print(f"HARNESS_COUNTS passed={passed} failed={failed}")
