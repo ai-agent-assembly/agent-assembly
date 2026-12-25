@@ -39,15 +39,25 @@ import pathlib
 import subprocess
 import sys
 
+import fixture_clock
+
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 MANIFEST = REPO / "governance" / "capability-manifest.yaml"
 VALIDATOR = REPO / "scripts" / "validate_capability_manifest.py"
 
 
+# Read ONCE from the pristine manifest. Re-reading it per run would move the clock with a mutated
+# evidence_date, so the stale-date control would be judged fresh against itself.
+PINNED_TODAY = fixture_clock.real_manifest_today()
+
+
 def run_gate() -> tuple[int, str]:
     proc = subprocess.run(
-        [sys.executable, str(VALIDATOR)],
+        # SPE-557: these probes mutate OTHER rules in copies of the real manifest; they are judged at a
+        # clock pinned to that manifest's own evidence date so its ageing cannot redden them. Whether the
+        # real manifest is fresh is the real gate's question, asked with the real date (no --today).
+        [sys.executable, str(HERE / "validate_at.py"), PINNED_TODAY.isoformat()],
         cwd=REPO,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -71,6 +81,24 @@ def findings(out: str, rule: str) -> int:
     failure this ticket is about, so attribution reads `error:` lines only.
     """
     return sum(1 for line in out.splitlines() if line.startswith("error:") and rule in line)
+
+
+def r11_only_verdict(code: int, out: str) -> str | None:
+    """None when the stale-evidence control is satisfied; else why not.
+
+    SPE-557 review: `code != 0` plus "no [R16] error" accepted exit 2 (invalid input) and an exit 1 that
+    carried only an [R3] error, so the control passed without R11 ever firing. It needs EXACTLY exit 1,
+    at least one [R11] error, and no error line that is not R11 (which also excludes R16).
+    """
+    if code != 1:
+        return f"expected exactly exit 1, got {code}"
+    errors = [line for line in out.splitlines() if line.startswith("error:")]
+    if not any("[R11]" in line for line in errors):
+        return "no [R11] error line: the gate went red for another reason"
+    other = [line for line in errors if "[R11]" not in line]
+    if other:
+        return f"{len(other)} error line(s) not attributed to R11: {other[0][:120]}"
+    return None
 
 
 # ── Mutations. Each takes the manifest text and returns the mutated text. ─────
@@ -127,8 +155,13 @@ def drop_declared_divergences(text: str) -> str:
 EXPECTED_PROBES = 5
 
 def stale_evidence_date(text: str) -> str:
-    """An R11-only defect: the gate goes red for a reason that is not R16."""
-    return text.replace("  evidence_date: '2026-08-06'\n", "  evidence_date: '2024-01-01'\n", 1)
+    """An R11-only defect: the gate goes red for a reason that is not R16.
+
+    The stale date is derived from the pinned clock (one day past the 180-day limit) and written by
+    pattern, so refreshing the manifest's real date cannot turn this into a no-op; with_evidence_date
+    raises if nothing changed.
+    """
+    return fixture_clock.with_evidence_date(text, fixture_clock.stale_date(PINNED_TODAY))
 
 
 # R3-F2 / R4-F2. Mutations that make the gate go red for a rule OTHER than the
@@ -146,7 +179,7 @@ def stale_evidence_date(text: str) -> str:
 # yields {R2: 1, R16: 4}, so it isolates nothing. `evidence_date` avoids the
 # ambiguity entirely at {R11: 1}.
 ATTRIBUTION_CONTROLS = [
-    ("evidence_date -> 2024 is R11, must NOT be attributed to R16",
+    ("stale evidence_date is R11 only (exit 1, [R11], no other error, not R16)",
      stale_evidence_date, "[R16]"),
 ]
 EXPECTED_ATTRIBUTION_CONTROLS = 1
@@ -223,9 +256,10 @@ def main() -> int:
         for name, mutate, not_rule in ATTRIBUTION_CONTROLS:
             MANIFEST.write_text(mutate(original.decode("utf-8")), encoding="utf-8")
             code, out = run_gate()
+            why = r11_only_verdict(code, out)
             hits = findings(out, not_rule)
-            if code == 0:
-                print(f"  FAIL  {name} — expected a non-zero exit, got 0")
+            if why is not None:
+                print(f"  FAIL  {name} — {why}")
                 failures += 1
             elif hits:
                 print(
@@ -234,7 +268,7 @@ def main() -> int:
                 )
                 failures += 1
             else:
-                print(f"  ok    {name} -> exit {code}, 0 {not_rule} error lines")
+                print(f"  ok    {name} -> exit {code}, [R11] only, 0 {not_rule} error lines")
     finally:
         # No `return` in here: it would swallow an in-flight exception and report
         # a tidy exit code for a run that actually blew up.
