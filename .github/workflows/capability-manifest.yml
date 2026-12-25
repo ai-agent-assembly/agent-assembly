@@ -100,6 +100,9 @@ jobs:
               - 'schemas/capability-manifest/**'
               - 'scripts/validate_capability_manifest.py'
               - 'scripts/capability_manifest_age_summary.py'
+              - 'scripts/qa/manifest_evidence_ledger.py'
+              - 'scripts/tests/test_manifest_evidence_ledger.py'
+              - 'scripts/tests/test_capability_manifest_age_summary.py'
               # AAASM-6144. The whole directory, not just this workflow file,
               # because rule R17 reads it twice and asserts both readings:
               #   1. `len(workflows)` — the file count, which any add, rename or
@@ -181,6 +184,16 @@ jobs:
       # AAASM-6550. Read-only: surfaces the R11 deadline in the job summary and as an annotation
       # (the validator's own warning is log-only). It does not judge or relax R11, and runs even
       # when the validator step fails so the expiry stays visible.
+      # AAASM-6550. The evidence ledger and the age summary have offline unit tests (temp git repos,
+      # no network). Explicit paths and a nonzero count: a deleted or renamed file, or an empty
+      # discovery, must turn this red rather than run zero tests.
+      - name: Ledger and age-summary unit tests
+        run: |
+          python -m unittest -v scripts/tests/test_manifest_evidence_ledger.py scripts/tests/test_capability_manifest_age_summary.py 2>&1 | tee ledger-unit.log
+          n="$(sed -n 's/^Ran \([0-9][0-9]*\) tests\? in .*/\1/p' ledger-unit.log | tail -1)"
+          test -n "$n" && test "$n" -gt 0 || { echo "no unit tests ran"; exit 1; }
+          grep -q '^OK' ledger-unit.log
+
       - name: Evidence age and R11 deadline (summary)
         if: always()
         run: python scripts/capability_manifest_age_summary.py | tee -a "$GITHUB_STEP_SUMMARY"
