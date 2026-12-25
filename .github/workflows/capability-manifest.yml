@@ -189,10 +189,14 @@ jobs:
       # discovery, must turn this red rather than run zero tests.
       - name: Ledger and age-summary unit tests
         run: |
-          python -m unittest -v scripts/tests/test_manifest_evidence_ledger.py scripts/tests/test_capability_manifest_age_summary.py 2>&1 | tee ledger-unit.log
-          n="$(sed -n 's/^Ran \([0-9][0-9]*\) tests\? in .*/\1/p' ledger-unit.log | tail -1)"
+          set -o pipefail
+          # The log lives in RUNNER_TEMP (not the checkout); unittest's own exit status is kept through tee.
+          log="$RUNNER_TEMP/ledger-unit.log"
+          python -m unittest -v scripts/tests/test_manifest_evidence_ledger.py scripts/tests/test_capability_manifest_age_summary.py 2>&1 | tee "$log"
+          rc="${PIPESTATUS[0]}"
+          n="$(sed -n 's/^Ran \([0-9][0-9]*\) tests\? in .*/\1/p' "$log" | tail -1)"
           test -n "$n" && test "$n" -gt 0 || { echo "no unit tests ran"; exit 1; }
-          grep -q '^OK' ledger-unit.log
+          exit "$rc"
 
       - name: Evidence age and R11 deadline (summary)
         if: always()
