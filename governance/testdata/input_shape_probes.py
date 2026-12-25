@@ -86,9 +86,11 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import itertools
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 import yaml
 
@@ -99,7 +101,12 @@ REPO = HERE.parent.parent
 VALIDATOR = REPO / "scripts" / "validate_capability_manifest.py"
 MINIMAL = HERE / "valid-minimal.yaml"
 SEED = REPO / "verification-reports" / "AAASM-5527-capability-coverage-matrix.yaml"
-SCRATCH = HERE / ".input-shape-probe.yaml"
+# Review of 4cfbaf4b8: this probe used to write ONE fixed path inside the tracked testdata directory and
+# delete it afterwards. It now writes a fresh private file per fixture under a per-process retained root
+# and removes nothing; a failing run keeps its inputs. (The validator takes the manifest path from the
+# CLI, so the location does not change what is judged.)
+SCRATCH_ROOT = pathlib.Path(tempfile.mkdtemp(prefix="input-shape-probe-"))
+_SCRATCH_SEQ = itertools.count()
 
 # The gate's own derived field lists, imported rather than recomputed. Importing
 # executes the validator's module body, so a schema it cannot read or that
@@ -189,11 +196,9 @@ def run(path: pathlib.Path) -> tuple[int, str]:
 
 
 def run_doc(doc: dict[str, object]) -> tuple[int, str]:
-    SCRATCH.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
-    try:
-        return run(SCRATCH)
-    finally:
-        SCRATCH.unlink(missing_ok=True)
+    scratch = SCRATCH_ROOT / f"fixture-{next(_SCRATCH_SEQ):04d}.yaml"
+    scratch.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    return run(scratch)
 
 
 def finding(out: str, label: str) -> bool:
