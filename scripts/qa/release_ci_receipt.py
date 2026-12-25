@@ -158,6 +158,10 @@ def decide(
 
     if not isinstance(provenance, dict) or provenance.get("authenticated") is not True:
         return Decision("reject", ["no authenticated workflow-run/job provenance supplied"])
+    if provenance.get("run_inventory_complete") is not True:
+        return Decision("reject", [
+            "provenance does not declare an exact, complete workflow-run inventory "
+            "(run_inventory_complete); a newer run missing from it could not be seen"])
     jobs, p1 = _index(provenance.get("jobs"), lambda j: j.get("id") if _is_id(j.get("id")) else None, "jobs")
     wruns, p2 = _index(
         provenance.get("runs"),
@@ -242,8 +246,30 @@ def decide(
                     + (f" (same-named rows came from: {sorted(set(elsewhere))})" if elsewhere else "")
                 )
             continue
-        _, run = max(trusted, key=lambda t: t[0])
+        sel_key, run = max(trusted, key=lambda t: t[0])
         selected[label] = run
+        # A newer authenticated run (or attempt) of the expected workflow on this exact
+        # repo/branch/event/SHA that has no row for this job yet (queued before its check
+        # rows exist, or finished without the job) is newer evidence we do not have:
+        # an older success must not be accepted over it.
+        for w in wruns.values():
+            if (
+                (w["id"], w["run_attempt"]) > sel_key[:2]
+                and w.get("path") == req.workflow_path
+                and (req.workflow_id is None or w.get("workflow_id") == req.workflow_id)
+                and w.get("head_sha") == sha
+                and ((w.get("repository") or {}).get("full_name") or "").lower() == repo.lower()
+                and w.get("head_branch") == branch
+                and w.get("event") in allowed_events
+            ):
+                if w.get("status") == "completed":
+                    rejects.append(
+                        f"required job {label!r}: newer run {w['id']} attempt {w['run_attempt']} of "
+                        "the expected workflow completed with no row for this job")
+                else:
+                    pending.append(
+                        f"required job {label!r}: newer run {w['id']} attempt {w['run_attempt']} of "
+                        f"the expected workflow has no row for this job yet (status {w.get('status')!r})")
         status, conclusion = run.get("status"), run.get("conclusion")
         if status != "completed":
             pending.append(f"required job {label!r} latest result is {status!r}")
