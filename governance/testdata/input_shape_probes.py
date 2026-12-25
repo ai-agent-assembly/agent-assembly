@@ -86,18 +86,27 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import itertools
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 import yaml
+
+import fixture_clock  # noqa: E402  (sibling module; the harness runs from this directory)
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 VALIDATOR = REPO / "scripts" / "validate_capability_manifest.py"
 MINIMAL = HERE / "valid-minimal.yaml"
 SEED = REPO / "verification-reports" / "AAASM-5527-capability-coverage-matrix.yaml"
-SCRATCH = HERE / ".input-shape-probe.yaml"
+# Review of 4cfbaf4b8: this probe used to write ONE fixed path inside the tracked testdata directory and
+# delete it afterwards. It now writes a fresh private file per fixture under a per-process retained root
+# and removes nothing; a failing run keeps its inputs. (The validator takes the manifest path from the
+# CLI, so the location does not change what is judged.)
+SCRATCH_ROOT = pathlib.Path(tempfile.mkdtemp(prefix="input-shape-probe-"))
+_SCRATCH_SEQ = itertools.count()
 
 # The gate's own derived field lists, imported rather than recomputed. Importing
 # executes the validator's module body, so a schema it cannot read or that
@@ -174,8 +183,9 @@ def set_at(doc: dict[str, object], parts: tuple[str, ...], value: object) -> Non
 
 
 def run(path: pathlib.Path) -> tuple[int, str]:
+    # SPE-557: the dated fixtures are judged at the harness's pinned clock, never the real date.
     proc = subprocess.run(
-        [sys.executable, str(VALIDATOR), "--manifest", str(path)],
+        [sys.executable, str(HERE / "validate_at.py"), fixture_clock.fixture_today().isoformat(), "--manifest", str(path)],
         cwd=REPO,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -186,11 +196,9 @@ def run(path: pathlib.Path) -> tuple[int, str]:
 
 
 def run_doc(doc: dict[str, object]) -> tuple[int, str]:
-    SCRATCH.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
-    try:
-        return run(SCRATCH)
-    finally:
-        SCRATCH.unlink(missing_ok=True)
+    scratch = SCRATCH_ROOT / f"fixture-{next(_SCRATCH_SEQ):04d}.yaml"
+    scratch.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    return run(scratch)
 
 
 def finding(out: str, label: str) -> bool:
