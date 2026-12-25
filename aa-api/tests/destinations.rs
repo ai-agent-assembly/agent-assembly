@@ -811,6 +811,50 @@ async fn create_destination_with_malformed_json_returns_400() {
 }
 
 #[tokio::test]
+async fn create_destination_with_oversized_body_returns_400() {
+    // AAASM-6525: the create body is bounded before serde runs.
+    let app = common::test_app();
+    let body = format!(
+        r#"{{"name":"{}","kind":"webhook","config":{{}},"enabled":true}}"#,
+        "n".repeat(70 * 1024)
+    );
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/alerts/destinations")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn create_destination_with_deeply_nested_body_returns_400() {
+    let app = common::test_app();
+    let body = format!(
+        r#"{{"name":"x","kind":"webhook","config":{}{},"enabled":true}}"#,
+        "[".repeat(64),
+        "]".repeat(64)
+    );
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/alerts/destinations")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn update_destination_with_malformed_json_returns_400() {
     let app = common::test_app();
     // Create a webhook to target.

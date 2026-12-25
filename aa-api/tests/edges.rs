@@ -463,6 +463,49 @@ async fn report_edge_invalid_metadata_json_returns_400() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+#[tokio::test]
+async fn report_edge_oversized_metadata_json_returns_400() {
+    // AAASM-6525: metadata_json is bounded before it is parsed or stored.
+    let app = common::test_app();
+    let big = format!(r#"{{"k":"{}"}}"#, "a".repeat(20 * 1024));
+    let (status, body) = post_edge(
+        app,
+        json!({
+            "source_agent_id": hex(0x14),
+            "target_agent_id": hex(0x15),
+            "edge_type": "messages",
+            "metadata_json": big
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["detail"].as_str().unwrap_or_default().contains("exceeds"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn report_edge_deeply_nested_metadata_json_returns_400() {
+    let app = common::test_app();
+    let deep = format!("{}{}", "[".repeat(64), "]".repeat(64));
+    let (status, body) = post_edge(
+        app,
+        json!({
+            "source_agent_id": hex(0x16),
+            "target_agent_id": hex(0x17),
+            "edge_type": "messages",
+            "metadata_json": deep
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["detail"].as_str().unwrap_or_default().contains("nesting"),
+        "{body}"
+    );
+}
+
 // ── parse_agent_id: wrong-length hex string ──────────────────────────────────
 
 #[tokio::test]
