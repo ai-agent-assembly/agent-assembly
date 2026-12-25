@@ -447,6 +447,74 @@ class NewerRunWithoutRow(TestCase):
                 self.assertTrue(any("run inventory" in r for r in d.reasons), d.reasons)
 
 
+class TypedJsonShapes(TestCase):
+    """Consumed JSON fields must be typed before set lookups (AAASM-6538, #2991 recheck 8079551169)."""
+
+    BAD = {"list": ["push"], "dict": {"a": 1}, "int": 5, "bool": True}
+
+    def _reject(self, d, needle):
+        self.assertEqual((d.verdict, d.exit_code), ("reject", 1), d.reasons)
+        self.assertTrue(any(needle in r for r in d.reasons), d.reasons)
+
+    def test_joined_run_event_must_be_a_nonempty_string(self):
+        for label, bad in {**self.BAD, "empty": "", "none": None}.items():
+            with self.subTest(label):
+                w = green()
+                w.runs[0]["event"] = bad
+                self._reject(w.decide(), "malformed event")
+
+    def test_inventory_only_run_event_must_be_a_nonempty_string(self):
+        for label, bad in {**self.BAD, "empty": "", "none": None}.items():
+            with self.subTest(label):
+                w = green()
+                w.bare_run(id=200, event=bad)
+                self._reject(w.decide(), "malformed event")
+
+    def test_unrelated_inventory_run_with_a_bad_event_is_still_structured(self):
+        w = green()
+        w.bare_run(id=200, head_branch="feature/x", event=["push"])
+        self._reject(w.decide(), "malformed event")
+
+    def test_inventory_run_status_must_be_a_string(self):
+        w = green()
+        w.bare_run(id=200, status=["queued"])
+        self._reject(w.decide(), "malformed event or status")
+
+    def test_check_run_conclusion_and_status_shapes(self):
+        for label, bad in self.BAD.items():
+            for field in ("conclusion", "status"):
+                with self.subTest(f"check-{field}-{label}"):
+                    w = green()
+                    w.cr[0][field] = bad
+                    self._reject(w.decide(), "malformed status/conclusion")
+
+    def test_job_conclusion_and_status_shapes(self):
+        for label, bad in self.BAD.items():
+            for field in ("conclusion", "status"):
+                with self.subTest(f"job-{field}-{label}"):
+                    w = green()
+                    w.jobs[0][field] = bad
+                    self._reject(w.decide(), "malformed status/conclusion")
+
+    def test_valid_and_wrong_event_controls_stay_discriminating(self):
+        self.assertEqual(green().decide().verdict, "accept")
+        w = green()
+        w.runs[0]["event"] = "workflow_dispatch"
+        self._reject(w.decide(), "outside approved events")
+        w = green()
+        w.bare_run(id=200, event="workflow_dispatch")  # unrelated event: still ignored
+        self.assertEqual(w.decide().verdict, "accept")
+
+    def test_cli_typed_event_is_json_not_traceback(self):
+        w = green()
+        w.runs[0]["event"] = ["push"]
+        r = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/qa/release_ci_receipt.py"), "--sha", SHA, "--repo", REPO,
+                            "--branch", BRANCH, "--event", "push", "--require", f"{CI}::{CI_PATH}"],
+                           input=json.dumps({"pages": w.pages(), "provenance": w.prov()}), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+
+
 class Ordering(TestCase):
     def test_newer_queued_job_with_null_started_at_is_not_masked_by_older_green(self):
         w = World()
