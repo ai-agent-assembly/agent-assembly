@@ -99,6 +99,10 @@ def _collect(pages: Any, max_pages: int) -> tuple[list[dict], list[str]]:
         for run in page["check_runs"]:
             if not isinstance(run, dict) or not _is_id(run.get("id")):
                 return [], [f"page {i} holds a check run without an integer id"]
+            if run["id"] in runs and runs[run["id"]] != run:
+                # GitHub can repeat a row across pages while the list shifts; an identical
+                # repeat is harmless, a differing one makes the result depend on page order.
+                return [], [f"conflicting duplicate check run {run['id']} across pages; evidence is order-dependent"]
             runs[run["id"]] = run
     if len(runs) < total:
         return [], [f"truncated listing: {len(runs)} unique check run(s) received, total_count is {total}"]
