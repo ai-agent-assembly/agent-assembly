@@ -184,6 +184,24 @@ def decide(
         f"job {j['id']} has invalid run/attempt association ids" for j in jobs.values()
         if not (_is_id(j.get("run_id")) and _is_id(j.get("run_attempt")))
     ]
+    def _str_or_none(v: Any) -> bool:
+        return v is None or isinstance(v, str)
+
+    # Strings only: these values reach set/frozenset membership tests, where a list or
+    # dict raises TypeError instead of failing closed.
+    malformed += [
+        f"check run {r['id']} has malformed status/conclusion" for r in runs
+        if not (isinstance(r.get("status"), str) and _str_or_none(r.get("conclusion")))
+    ]
+    malformed += [
+        f"job {j['id']} has malformed status/conclusion" for j in jobs.values()
+        if not (("status" not in j or isinstance(j["status"], str)) and _str_or_none(j.get("conclusion")))
+    ]
+    malformed += [
+        f"run {w.get('id')} attempt {w.get('run_attempt')} has a malformed event or status"
+        for w in wruns.values()
+        if not (isinstance(w.get("event"), str) and w.get("event") and _str_or_none(w.get("status")))
+    ]
     if malformed:
         return Decision("reject", [f"malformed provenance: {m}" for m in malformed])
 
