@@ -598,8 +598,17 @@ def _executor_env(home: str, **extra: str) -> dict[str, str]:
 def _cleanup_homes() -> None:
     import shutil
 
+    # AASM_DOCVERIFY_KEEP_HOMES=1 retains the throwaway HOME roots: for an
+    # environment that forbids deleting even a run's own scratch space, and so a
+    # failed run can be inspected. Default behaviour (removal) is unchanged. The
+    # roots are still unregistered so the process never reuses them.
+    keep = os.environ.get("AASM_DOCVERIFY_KEEP_HOMES") == "1"
     while _THROWAWAY_HOMES:
-        shutil.rmtree(_THROWAWAY_HOMES.pop(), ignore_errors=True)
+        home = _THROWAWAY_HOMES.pop()
+        if keep:
+            print(f"RETAINED throwaway HOME: {home}")
+        else:
+            shutil.rmtree(home, ignore_errors=True)
     _DOC_HOME.clear()
     _START_HOME.clear()
 
