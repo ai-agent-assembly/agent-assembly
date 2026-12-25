@@ -464,6 +464,25 @@ async fn report_edge_invalid_metadata_json_returns_400() {
 }
 
 #[tokio::test]
+async fn report_edge_non_object_metadata_json_returns_400() {
+    // AAASM-6525: metadata is an annotation object, not an arbitrary JSON value.
+    for bad in ["[1,2,3]", "42", r#""text""#, "null"] {
+        let app = common::test_app();
+        let (status, body) = post_edge(
+            app,
+            json!({
+                "source_agent_id": hex(0x18),
+                "target_agent_id": hex(0x19),
+                "edge_type": "messages",
+                "metadata_json": bad
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+}
+
+#[tokio::test]
 async fn report_edge_oversized_metadata_json_returns_400() {
     // AAASM-6525: metadata_json is bounded before it is parsed or stored.
     let app = common::test_app();
