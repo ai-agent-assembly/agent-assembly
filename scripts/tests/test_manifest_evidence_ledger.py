@@ -5,7 +5,9 @@ evidence_tree or revision fails CLOSED (exit 2, no output) instead of reading as
 dirty/untracked worktree state cannot change a result labelled with a SHA.
 """
 import importlib.util
+import itertools
 import json
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -19,6 +21,22 @@ ledger = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ledger)
 
 
+# Fixtures are NEVER deleted by this file (review of 79db6c8dd): one unique retained root per process,
+# a unique directory per test, and tearDown moves the fixture aside instead of removing it. Outputs get
+# unique names rather than being removed and rewritten. The OS reclaims the temp area; a failing run
+# keeps its evidence.
+ROOT = pathlib.Path(tempfile.mkdtemp(prefix="manifest-ledger-tests-"))
+_OUT = itertools.count()
+
+
+def new_fixture_root() -> pathlib.Path:
+    return pathlib.Path(tempfile.mkdtemp(dir=ROOT, prefix="t-"))
+
+
+def retain(repo: pathlib.Path) -> None:
+    os.rename(repo, repo.with_name(repo.name + "-retained"))
+
+
 def sh(repo, *a):
     return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
 
@@ -29,8 +47,7 @@ def row(rid, evidence):
 
 class LedgerControls(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.repo = pathlib.Path(self._tmp.name)
+        self.repo = new_fixture_root()
         sh(self.repo, "init", "-q")
         (self.repo / "a.rs").write_text("fn t_one() {}\n")
         (self.repo / "b.rs").write_text("fn t_two() {}\n")
@@ -42,7 +59,7 @@ class LedgerControls(unittest.TestCase):
         self.head = sh(self.repo, "rev-parse", "HEAD")
 
     def tearDown(self):
-        self._tmp.cleanup()
+        retain(self.repo)
 
     def write_manifest(self, tree, rows=None):
         rows = rows or [
@@ -58,7 +75,7 @@ class LedgerControls(unittest.TestCase):
             yaml.safe_dump({"meta": {"evidence_tree": tree, "evidence_date": "2026-08-06"}, "capabilities": rows}))
 
     def run_ledger(self, *extra):
-        out = self.repo / "out.json"
+        out = self.repo / f"out-{next(_OUT)}.json"
         code = ledger.main(["--repo", str(self.repo), "--json", str(out), *extra])
         return code, (json.loads(out.read_text()) if out.exists() else None)
 
@@ -93,7 +110,7 @@ class LedgerControls(unittest.TestCase):
 
     def test_dirty_worktree_cannot_change_a_sha_labelled_result(self):
         clean = self.run_ledger("--rev", self.head)[1]
-        (self.repo / "b.rs").unlink()                                   # tracked file deleted in worktree
+        os.rename(self.repo / "b.rs", self.repo / "b.rs.moved")        # tracked file moved out of the worktree (not deleted)
         (self.repo / "a.rs").write_text("garbage\n")                     # tracked file modified, uncommitted
         (self.repo / "untracked.rs").write_text("fn x() {}\n")           # untracked file now exists on disk
         dirty = self.run_ledger("--rev", self.head)[1]
@@ -105,8 +122,7 @@ class RowOverride(unittest.TestCase):
     """The schema permits a per-row evidence_tree and the validator honours it; so must the ledger."""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.repo = pathlib.Path(self._tmp.name)
+        self.repo = new_fixture_root()
         sh(self.repo, "init", "-q")
         (self.repo / "a.rs").write_text("a0\n"); (self.repo / "b.rs").write_text("b0\n")
         sh(self.repo, "add", "."); sh(self.repo, "commit", "-qm", "c0")
@@ -119,7 +135,7 @@ class RowOverride(unittest.TestCase):
         self.head = sh(self.repo, "rev-parse", "HEAD")
 
     def tearDown(self):
-        self._tmp.cleanup()
+        retain(self.repo)
 
     def manifest(self, rows, tree=None):
         (self.repo / "governance").mkdir(exist_ok=True)
@@ -129,9 +145,7 @@ class RowOverride(unittest.TestCase):
         return sh(self.repo, "rev-parse", "HEAD")
 
     def run_ledger(self, rev):
-        out = self.repo / "out.json"
-        if out.exists():
-            out.unlink()
+        out = self.repo / f"out-{next(_OUT)}.json"
         code = ledger.main(["--repo", str(self.repo), "--rev", rev, "--json", str(out)])
         return code, (json.loads(out.read_text()) if out.exists() else None)
 
