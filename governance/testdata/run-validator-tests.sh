@@ -25,6 +25,15 @@ schema="${repo}/schemas/capability-manifest/v1/capability-manifest.schema.json"
 pass=0
 fail=0
 
+# SPE-557: the dated fixtures are judged at a clock pinned to the fixtures themselves (valid-minimal's
+# evidence_date + 14 days, derived by fixture_clock.py), never the system date, so they cannot age out
+# under rule R11. The real manifest is still validated by CI and the release gate with the real date.
+fixture_today="$(python3 "${here}/fixture_clock.py")" || { echo "FAIL  fixture_clock.py could not derive the fixture clock"; exit 1; }
+case "${fixture_today}" in
+  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+  *) echo "FAIL  fixture clock is not an ISO date: '${fixture_today}'"; exit 1 ;;
+esac
+
 ok()   { printf '  ok    %s\n' "$1"; pass=$((pass + 1)); }
 bad()  { printf '  FAIL  %s — %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
@@ -54,7 +63,7 @@ credit() {  # $1 = label, $2 = script output
 echo "positive controls"
 for fixture in "${here}"/valid-*.yaml; do
   name="$(basename "${fixture}")"
-  if out="$(python3 "${validator}" --manifest "${fixture}" 2>&1)"; then
+  if out="$(python3 "${here}/validate_at.py" "${fixture_today}" --manifest "${fixture}" 2>&1)"; then
     ok "${name} exits 0"
   else
     bad "${name}" "expected exit 0: ${out}"
@@ -67,12 +76,14 @@ for fixture in "${here}"/invalid-*.yaml; do
   # invalid-r8b-... -> R8b ; invalid-r7-ladder-... -> R7. The trailing variant
   # letter stays lower case, so only the leading r is upper-cased.
   rule="R$(printf '%s' "${name}" | sed -E 's/^invalid-r([0-9]+b?)-.*/\1/')"
-  out="$(python3 "${validator}" --manifest "${fixture}" 2>&1)"
+  out="$(python3 "${here}/validate_at.py" "${fixture_today}" --manifest "${fixture}" 2>&1)"
   code=$?
   if [ "${code}" -eq 0 ]; then
     bad "${name}" "expected a non-zero exit, got 0"
   elif ! printf '%s' "${out}" | grep -q "\[${rule}\]"; then
     bad "${name}" "exited ${code} but no [${rule}] finding; got: $(printf '%s' "${out}" | head -1)"
+  elif [ "${rule}" != "R11" ] && printf '%s' "${out}" | grep -q '^error: .*\[R11\]'; then
+    bad "${name}" "carries an R11 error too: the fixture is red for ageing as well as for ${rule}"
   else
     ok "${name} -> ${rule}"
   fi
@@ -120,6 +131,16 @@ if out="$(python3 "${here}/input_shape_probes.py" 2>&1)"; then
   credit "input_shape_probes.py" "${out}"
 else
   bad "input_shape_probes.py" "$(printf '%s' "${out}" | grep -E '^  FAIL' | head -3)"
+fi
+
+# Rule R11 at its boundaries (90/91/180/181 days) under an injected clock, the real clock staying the
+# default, and the guard that no workflow passes the test-only --today (SPE-557).
+echo "negative controls (R11 freshness boundaries and the test clock)"
+if out="$(python3 "${here}/r11_clock_probes.py" 2>&1)"; then
+  printf '%s\n' "${out}" | sed -n 's/^  ok    /  ok    /p'
+  credit "r11_clock_probes.py" "${out}"
+else
+  bad "r11_clock_probes.py" "$(printf '%s' "${out}" | grep -E '^  FAIL' | head -3)"
 fi
 
 # The README pastes the gate's own count: lines. Round 1 shipped them stale, in a
@@ -183,10 +204,12 @@ printf '\n%d passed, %d failed\n' "${pass}" "${fail}"
 #                                 WITH THE SCHEMA by design — adding such a field makes the
 #                                 probe emit one more check and turns this total red until
 #                                 it is bumped on purpose.)
+#  11  r11_clock_probes.py        (thresholds equal the validator's + 90/91/180/181 days + real clock default
+#                                 + a stale example that changes content + no workflow passes --today)
 #   8  readme_counts_probe.py    (one per quoted count: line + the EXPECTED_TOTAL cross-check)
 #   8  schema negative controls through ajv
 #   4  valid-*.yaml through ajv
-EXPECTED_TOTAL=114
+EXPECTED_TOTAL=125
 if [ "$((pass + fail))" -ne "${EXPECTED_TOTAL}" ]; then
   printf 'FAIL  the harness ran %d checks, expected %d. A check that stops running is
 ' \
