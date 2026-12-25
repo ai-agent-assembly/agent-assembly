@@ -16,6 +16,7 @@ Run directly or via run-validator-tests.sh; prints a HARNESS_COUNTS trailer.
 """
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import pathlib
 import re
@@ -23,8 +24,11 @@ import subprocess
 import sys
 import tempfile
 
+import yaml
+
 import fixture_clock
 import real_manifest_probes
+import workflow_gate_check
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -133,15 +137,63 @@ def main() -> int:
     else:
         ok("no workflow references --today or validate_at.py (CI and the release gate use the real date)")
 
-    # The real-date check must stay a direct production invocation in BOTH workflows that gate on it:
-    # the harness pins its own clocks, so nothing else asks whether the real manifest is fresh.
-    direct = re.compile(r"^\s*run:\s*python3?\s+scripts/validate_capability_manifest\.py\s*$", re.M)
-    missing = [name for name in ("release.yml", "capability-manifest.yml")
-               if not direct.search((WORKFLOWS / name).read_text(encoding="utf-8"))]
-    if missing:
-        bad(f"no direct production `validate_capability_manifest.py` run step (real date, no flags) in: {missing}")
+    # The real-date check must be a genuinely required, effective step in BOTH workflows: parsed job/step
+    # structure (workflow_gate_check), not a text search. The harness pins its own clocks, so nothing else
+    # asks whether the real manifest is fresh.
+    targets = {"release.yml": ("governance-gate", "publish"),
+               "capability-manifest.yml": ("capability-manifest", "capability-manifest-success")}
+    for name, (job_id, required_by) in targets.items():
+        found = workflow_gate_check.problems(WORKFLOWS / name, job_id, required_by)
+        if found:
+            bad(f"{name} job `{job_id}`: the real-date R11 step is not required/effective: {found}")
+        else:
+            ok(f"{name}: job `{job_id}` (required by `{required_by}`) runs the production validator directly, unconditionally, before the harness")
+
+    # Retained negative controls: workflow copies where the step is misplaced or inert must be rejected.
+    controls = pathlib.Path(tempfile.mkdtemp(prefix="r11-workflow-controls-"))
+    base = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+
+    def variant(name, mutate):
+        doc = copy.deepcopy(base)
+        mutate(doc)
+        path = controls / f"{name}.yml"
+        path.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+        return path
+
+    def real_step(doc):
+        return next(st for st in doc["jobs"]["governance-gate"]["steps"]
+                    if isinstance(st.get("run"), str) and st["run"].strip() == "python3 scripts/validate_capability_manifest.py")
+
+    def misplace(doc):
+        steps = doc["jobs"]["governance-gate"]["steps"]
+        step = real_step(doc)
+        steps.remove(step)
+        doc["jobs"]["smoke-test"]["steps"].append(step)
+
+    def after_harness(doc):
+        steps = doc["jobs"]["governance-gate"]["steps"]
+        step = real_step(doc)
+        steps.remove(step)
+        steps.append(step)
+
+    mutations = {
+        "misplaced-in-another-job": misplace,
+        "after-the-harness": after_harness,
+        "inert-if-false": lambda d: real_step(d).__setitem__("if", "false"),
+        "continue-on-error": lambda d: real_step(d).__setitem__("continue-on-error", True),
+        "swallowed-by-or-true": lambda d: real_step(d).__setitem__("run", "python3 scripts/validate_capability_manifest.py || true"),
+        "echoed-not-run": lambda d: real_step(d).__setitem__("run", "echo python3 scripts/validate_capability_manifest.py"),
+        "custom-shell": lambda d: real_step(d).__setitem__("shell", "bash {0}"),
+        "job-continue-on-error": lambda d: d["jobs"]["governance-gate"].__setitem__("continue-on-error", True),
+        "job-not-required-by-publish": lambda d: d["jobs"]["publish"]["needs"].remove("governance-gate"),
+    }
+    accepted = [n for n, m in mutations.items()
+                if not workflow_gate_check.problems(variant(n, m), "governance-gate", "publish")]
+    unchanged = workflow_gate_check.problems(variant("unmutated", lambda d: None), "governance-gate", "publish")
+    if accepted or unchanged:
+        bad(f"workflow guard accepted inert/misplaced variants {accepted} or rejected the unmutated copy {unchanged}")
     else:
-        ok("release.yml and capability-manifest.yml both run the production validator directly at the real date")
+        ok(f"workflow guard rejects all {len(mutations)} misplaced/inert variants and accepts the unmutated copy (retained in {controls.name})")
 
     # The production validator, no injected clock, on copies of the REAL manifest whose evidence_date is set
     # relative to the REAL today. Copies (not the live manifest) so this harness never inherits the live
@@ -167,17 +219,23 @@ def main() -> int:
     else:
         bad(f"stale real-manifest copy was not an R11-only exit 1: {why}")
 
-    # The release step's own command must turn that failure into a failed step: run exactly the `run:` line
-    # of the release.yml step under the shell GitHub uses (bash -e), pointed at the stale copy.
-    step = re.search(r"- name: Capability manifest validates at the real date \(R11\)\s*\n\s*run: (python3? scripts/validate_capability_manifest\.py)\s*$",
-                     (WORKFLOWS / "release.yml").read_text(encoding="utf-8"), re.M)
-    if step is None:
-        bad("release.yml has no real-date R11 step to exercise")
+    # The release step's own command, taken from the PARSED step, must turn that failure into a failed step
+    # under the shell GitHub uses (bash -e). The retained path is a positional argument, never interpolated
+    # into the program, so a temp directory with spaces cannot change what is tested.
+    steps = (yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))["jobs"]["governance-gate"]["steps"])
+    cmds = [st["run"].strip() for st in steps if isinstance(st.get("run"), str)
+            and st["run"].strip() in workflow_gate_check.PRODUCTION_COMMANDS]
+    spaced = scratch / "dir with spaces"
+    spaced.mkdir()
+    stale_spaced = spaced / "stale copy.yaml"
+    stale_spaced.write_text(stale.read_text(encoding="utf-8"), encoding="utf-8")
+    if len(cmds) != 1:
+        bad("release.yml has no single real-date R11 step to exercise")
     else:
-        proc = subprocess.run(["bash", "-e", "-c", f"{step.group(1)} --manifest {stale}"], cwd=REPO,
+        proc = subprocess.run(["bash", "-e", "-c", f'{cmds[0]} --manifest "$1"', "bash", str(stale_spaced)], cwd=REPO,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         if proc.returncode == 1 and "[R11]" in proc.stdout:
-            ok("the release step's command fails (exit 1, [R11]) on a stale manifest: a failing validator fails the step")
+            ok("the release step's command fails (exit 1, [R11]) on a stale manifest at a path with spaces: a failing validator fails the step")
         else:
             bad(f"release step command did not propagate the R11 failure: exit {proc.returncode}")
 

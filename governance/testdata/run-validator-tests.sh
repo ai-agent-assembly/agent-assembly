@@ -204,12 +204,12 @@ printf '\n%d passed, %d failed\n' "${pass}" "${fail}"
 #                                 WITH THE SCHEMA by design — adding such a field makes the
 #                                 probe emit one more check and turns this total red until
 #                                 it is bumped on purpose.)
-#  15  r11_clock_probes.py        (thresholds equal the validator's + 90/91/180/181 days + real clock default
+#  17  r11_clock_probes.py        (thresholds equal the validator's + 90/91/180/181 days + real clock default
 #                                 + a stale example that changes content + no workflow passes --today)
 #   8  readme_counts_probe.py    (one per quoted count: line + the EXPECTED_TOTAL cross-check)
 #   8  schema negative controls through ajv
 #   4  valid-*.yaml through ajv
-EXPECTED_TOTAL=129
+EXPECTED_TOTAL=131
 if [ "$((pass + fail))" -ne "${EXPECTED_TOTAL}" ]; then
   printf 'FAIL  the harness ran %d checks, expected %d. A check that stops running is
 ' \
