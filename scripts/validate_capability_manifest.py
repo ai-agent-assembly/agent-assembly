@@ -2025,7 +2025,13 @@ def validate(
     check_channel_vocabulary(doc, rep)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None, today: _dt.date | None = None) -> int:
+    """CLI entry. `today` is for IMPORTERS only (governance/testdata/validate_at.py, SPE-557).
+
+    There is deliberately no command-line flag for it: a clock override reachable from the
+    production invocation could be passed by a workflow or release step and silently excuse R11.
+    The CLI always judges freshness by the real date.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument(
         "--manifest", type=pathlib.Path, default=MANIFEST, help="path to the manifest YAML"
@@ -2039,24 +2045,7 @@ def main() -> int:
             "those are the checks that distinguish a cited path from a real one."
         ),
     )
-    parser.add_argument(
-        "--today",
-        metavar="YYYY-MM-DD",
-        help=(
-            "TEST-ONLY clock for rule R11. The fixture harness pins one so its dated fixtures do "
-            "not age out; neither CI nor the release gate passes it, so they judge freshness by "
-            "the real date. Using it prints a warning."
-        ),
-    )
-    args = parser.parse_args()
-
-    today = None
-    if args.today is not None:
-        try:
-            today = _dt.date.fromisoformat(args.today)
-        except ValueError:
-            sys.stderr.write(f"validate_capability_manifest: --today {args.today!r} is not an ISO 8601 date\n")
-            return 2
+    args = parser.parse_args(argv)
 
     try:
         doc = yaml.safe_load(args.manifest.read_text(encoding="utf-8"))
@@ -2106,7 +2095,7 @@ def main() -> int:
         is_canonical = False
     validate(doc, rep, use_git, is_canonical, today)
     if today is not None:
-        rep.warn("--today", "CLOCK", f"R11 evidence age was judged against the injected test clock {today.isoformat()}, not the real date")
+        rep.warn("clock", "CLOCK", f"R11 evidence age was judged against the injected test clock {today.isoformat()}, not the real date")
 
     for line in rep.counts:
         print(f"count: {line}")
