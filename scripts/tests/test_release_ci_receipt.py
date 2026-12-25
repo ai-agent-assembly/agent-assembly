@@ -23,6 +23,7 @@ sys.modules["rcr"] = M
 _spec.loader.exec_module(M)
 
 SHA, OTHER = "a" * 40, "b" * 40
+BRANCH, EVENTS = "main", frozenset({"push"})
 REPO = "ai-agent-assembly/agent-assembly"
 CI, IT = "CI Success", "Integration tests (macos-latest)"
 CI_PATH, IT_PATH, OTHER_PATH = ".github/workflows/ci.yml", ".github/workflows/integration-tests.yml", ".github/workflows/other.yml"
@@ -41,16 +42,20 @@ class World:
 
     def job(self, name, path, *, status="completed", conclusion="success", started="2026-12-26T10:00:00Z",
             run_id=100, attempt=1, event="push", repo=REPO, sha=SHA, job_sha=None, run_sha=None,
-            app="github-actions", workflow_id=None, with_job=True, with_run=True, job_name=None):
+            app="github-actions", workflow_id=None, with_job=True, with_run=True, job_name=None,
+            branch=BRANCH, job_status=None, job_conclusion=None, job_keys=True):
         jid = nid()
         self.cr.append({"id": jid, "name": name, "head_sha": sha, "status": status,
                         "conclusion": conclusion if status == "completed" else None,
                         "started_at": started, "app": {"slug": app}})
         if with_job:
             self.jobs.append({"id": jid, "run_id": run_id, "run_attempt": attempt,
-                              "name": job_name or name, "head_sha": job_sha or sha})
+                              "name": job_name or name, "head_sha": job_sha or sha}
+                             | ({"status": job_status or status,
+                                 "conclusion": job_conclusion if job_conclusion is not None else (conclusion if status == "completed" else None)}
+                                if job_keys else {}))
         run = {"id": run_id, "run_attempt": attempt, "path": path, "workflow_id": workflow_id,
-               "repository": {"full_name": repo}, "head_sha": run_sha or sha, "event": event}
+               "repository": {"full_name": repo}, "head_sha": run_sha or sha, "event": event, "head_branch": branch}
         if with_run and run not in self.runs:
             self.runs.append(run)
         return jid
@@ -65,7 +70,8 @@ class World:
 
     def decide(self, required=REQ, sha=SHA, pages=None, prov=None, **kw):
         return M.decide(sha, required, self.pages() if pages is None else pages,
-                        self.prov() if prov is None else prov, kw.pop("repo", REPO), **kw)
+                        self.prov() if prov is None else prov, kw.pop("repo", REPO),
+                        kw.pop("branch", BRANCH), kw.pop("allowed_events", EVENTS), **kw)
 
 
 def green():
@@ -187,6 +193,68 @@ class Provenance(TestCase):
         self.assertRejected(w.decide(required=[REQ[0]]), "job name")
 
 
+class BranchAndJobState(TestCase):
+    def assertRejected(self, d, needle):
+        self.assertEqual(d.verdict, "reject", d.reasons)
+        self.assertTrue(any(needle in r for r in d.reasons), d.reasons)
+
+    def test_same_sha_push_on_a_non_main_ref_is_insufficient(self):
+        w = World()
+        w.job(CI, CI_PATH, branch="feature/x")  # otherwise identical green push on the candidate SHA
+        self.assertRejected(w.decide(required=[REQ[0]]), "is not 'main'")
+
+    def test_feature_branch_run_does_not_rescue_a_failed_main_run(self):
+        w = World()
+        w.job(CI, CI_PATH, run_id=100, conclusion="failure")
+        w.job(CI, CI_PATH, run_id=200, branch="feature/x")
+        self.assertRejected(w.decide(required=[REQ[0]]), "failure")
+
+    def test_main_run_is_accepted_beside_a_feature_branch_run(self):
+        w = World()
+        w.job(CI, CI_PATH, run_id=100)
+        w.job(CI, CI_PATH, run_id=200, branch="feature/x", conclusion="failure")
+        self.assertEqual(w.decide(required=[REQ[0]]).verdict, "accept")
+
+    def test_run_without_head_branch_is_unproven(self):
+        w = World()
+        w.job(CI, CI_PATH)
+        del w.runs[0]["head_branch"]
+        self.assertRejected(w.decide(required=[REQ[0]]), "provenance missing")
+
+    def test_explicit_allowed_event_is_required(self):
+        w = green()
+        self.assertRejected(w.decide(allowed_events=frozenset()), "explicit allowed event")
+        self.assertRejected(w.decide(branch=""), "expected branch")
+
+    def test_green_check_run_with_failed_job_is_unverified(self):
+        w = World()
+        w.job(CI, CI_PATH, conclusion="success", job_conclusion="failure")
+        self.assertRejected(w.decide(required=[REQ[0]]), "job conclusion")
+
+    def test_failed_check_run_with_green_job_is_unverified(self):
+        w = World()
+        w.job(CI, CI_PATH, conclusion="failure", job_conclusion="success")
+        self.assertRejected(w.decide(required=[REQ[0]]), "job conclusion")
+
+    def test_completed_check_run_with_in_progress_job_is_unverified(self):
+        w = World()
+        w.job(CI, CI_PATH, job_status="in_progress", job_conclusion=None)
+        d = w.decide(required=[REQ[0]])
+        self.assertRejected(d, "job status")
+
+    def test_job_without_status_or_conclusion_is_unproven(self):
+        w = World()
+        w.job(CI, CI_PATH, job_keys=False)
+        self.assertRejected(w.decide(required=[REQ[0]]), "provenance missing")
+
+    def test_both_records_queued_stays_pending(self):
+        w = World()
+        w.job(CI, CI_PATH, attempt=1, started="2026-12-26T09:00:00Z")
+        w.job(CI, CI_PATH, attempt=2, status="queued", started=None)  # job record also queued/null
+        d = w.decide(required=[REQ[0]])
+        self.assertEqual((d.verdict, d.exit_code), ("pending", 2), d.reasons)
+
+
 class Ordering(TestCase):
     def test_newer_queued_job_with_null_started_at_is_not_masked_by_older_green(self):
         w = World()
@@ -263,12 +331,13 @@ class Basics(TestCase):
     def test_malformed_and_vacuous(self):
         w = green()
         self.assertRejected(w.decide(pages=[{"check_runs": []}]), "total_count")
-        self.assertRejected(M.decide(SHA, [], w.pages(), w.prov(), REPO), "vacuous")
-        self.assertRejected(M.decide("", REQ, w.pages(), w.prov(), REPO), "no commit SHA")
+        self.assertRejected(M.decide(SHA, [], w.pages(), w.prov(), REPO, BRANCH, EVENTS), "vacuous")
+        self.assertRejected(M.decide("", REQ, w.pages(), w.prov(), REPO, BRANCH, EVENTS), "no commit SHA")
 
 
 class Cli(TestCase):
-    ARGS = ["--sha", SHA, "--repo", REPO, "--require", f"{CI}::{CI_PATH}", "--require", f"{IT}::{IT_PATH}"]
+    ARGS = ["--sha", SHA, "--repo", REPO, "--branch", BRANCH, "--event", "push",
+            "--require", f"{CI}::{CI_PATH}", "--require", f"{IT}::{IT_PATH}"]
 
     def _go(self, w, *extra):
         return subprocess.run([sys.executable, "-I", str(ROOT / "scripts/qa/release_ci_receipt.py"), *self.ARGS, *extra],
