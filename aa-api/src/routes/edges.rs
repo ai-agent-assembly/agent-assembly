@@ -20,37 +20,67 @@ use aa_core::topology::{Edge, EdgeType, NewEdge};
 
 use crate::bounded_json::{ensure_max_depth, BoundedJsonError};
 
-/// Largest accepted `metadata_json` (bytes). Edge metadata is small annotation data;
-/// the cap keeps one report from storing an arbitrarily large blob (AAASM-6525).
+/// Contract for `metadata_json` (AAASM-6525, founder decision 2026-12-25): a flat
+/// JSON object of string keys to string values. Edge metadata is annotation data
+/// (graph names, reasons, tool names); bounding it keeps one report from storing
+/// an arbitrary blob and keeps the shape a typed value rather than free-form JSON.
 const MAX_EDGE_METADATA_BYTES: usize = 16 * 1024;
-/// Deepest accepted `metadata_json` nesting.
-const MAX_EDGE_METADATA_DEPTH: usize = 16;
+/// Most key/value pairs accepted in one `metadata_json`.
+const MAX_EDGE_METADATA_ENTRIES: usize = 32;
+/// Longest accepted key, in bytes.
+const MAX_EDGE_METADATA_KEY_BYTES: usize = 64;
+/// Longest accepted value, in bytes.
+const MAX_EDGE_METADATA_VALUE_BYTES: usize = 1024;
+/// A flat object nests exactly one level; anything deeper is refused before parsing.
+const MAX_EDGE_METADATA_DEPTH: usize = 1;
 
-fn bad_metadata(e: BoundedJsonError) -> ProblemDetail {
-    ProblemDetail::from_status(StatusCode::BAD_REQUEST)
-        .with_detail(format!("metadata_json is not acceptable JSON: {e}"))
+fn bad_metadata(detail: impl std::fmt::Display) -> ProblemDetail {
+    ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail(format!("metadata_json rejected: {detail}"))
 }
 
-/// Parse a caller-supplied `metadata_json` document (AAASM-6525).
+/// Parse a caller-supplied `metadata_json` document into a flat string map.
 ///
 /// The byte-length bound is compared inline against its named constant, in the
 /// same function and on the same variable as the serde call it guards (the
-/// shape hosted CodeQL accepted for the destination parsers). Edge metadata is
-/// annotation data and every producer sends a JSON object, so it is parsed into
-/// an object map rather than any JSON value.
+/// shape hosted CodeQL accepted for the destination parsers), and the target is
+/// a concrete `BTreeMap<String, String>`, not an untyped JSON value. Nested
+/// objects/arrays and non-string values are refused explicitly.
 fn parse_edge_metadata(bytes: &[u8]) -> Result<serde_json::Value, ProblemDetail> {
     if bytes.len() > MAX_EDGE_METADATA_BYTES {
         return Err(bad_metadata(BoundedJsonError::TooLarge {
             max_bytes: MAX_EDGE_METADATA_BYTES,
         }));
     }
-    ensure_max_depth(bytes, MAX_EDGE_METADATA_DEPTH).map_err(bad_metadata)?;
-    serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(bytes)
-        .map(serde_json::Value::Object)
-        .map_err(|e| {
-            ProblemDetail::from_status(StatusCode::BAD_REQUEST)
-                .with_detail(format!("metadata_json must be a JSON object: {e}"))
-        })
+    if ensure_max_depth(bytes, MAX_EDGE_METADATA_DEPTH).is_err() {
+        return Err(bad_metadata(
+            "nested objects or arrays are not allowed; send a flat object of string values",
+        ));
+    }
+    let map = serde_json::from_slice::<std::collections::BTreeMap<String, String>>(bytes).map_err(|e| {
+        bad_metadata(format!(
+            "must be a flat JSON object of string keys to string values ({e})"
+        ))
+    })?;
+    if map.len() > MAX_EDGE_METADATA_ENTRIES {
+        return Err(bad_metadata(format!("more than {MAX_EDGE_METADATA_ENTRIES} entries")));
+    }
+    for (key, value) in &map {
+        if key.is_empty() || key.len() > MAX_EDGE_METADATA_KEY_BYTES {
+            return Err(bad_metadata(format!(
+                "keys must be 1 to {MAX_EDGE_METADATA_KEY_BYTES} bytes"
+            )));
+        }
+        if value.len() > MAX_EDGE_METADATA_VALUE_BYTES {
+            return Err(bad_metadata(format!(
+                "value for key '{key}' is longer than {MAX_EDGE_METADATA_VALUE_BYTES} bytes"
+            )));
+        }
+    }
+    Ok(serde_json::Value::Object(
+        map.into_iter()
+            .map(|(k, v)| (k, serde_json::Value::String(v)))
+            .collect(),
+    ))
 }
 
 use crate::auth::scope::{RequireRead, RequireWrite, Scope};
@@ -243,7 +273,7 @@ pub struct ReportEdgeRequest {
     pub target_agent_id: String,
     /// Edge semantic type (e.g. `"messages"`, `"delegates_to"`).
     pub edge_type: String,
-    /// Optional metadata JSON string.
+    /// Optional metadata as a JSON-encoded flat object of string keys to string values (at most 32 entries, keys up to 64 bytes, values up to 1024 bytes, 16 KiB in total). Nested objects, arrays, numbers, booleans and null are rejected with 400.
     pub metadata_json: Option<String>,
 }
 

@@ -887,6 +887,40 @@ async fn update_destination_with_malformed_json_returns_400() {
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
+#[tokio::test]
+async fn update_destination_with_oversized_or_deeply_nested_body_returns_400() {
+    // AAASM-6525: the update body is bounded before serde runs, like create.
+    let app = common::test_app();
+    let resp = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/v1/alerts/destinations",
+            webhook_payload("upd-bounds", "https://example.com/hook"),
+        ))
+        .await
+        .unwrap();
+    let id = body_json(resp).await["id"].as_str().unwrap().to_string();
+
+    let oversized = format!(r#"{{"name":"{}"}}"#, "n".repeat(70 * 1024));
+    let nested = format!(r#"{{"name":"x","config":{}{}}}"#, "[".repeat(64), "]".repeat(64));
+    for (label, body) in [("oversized", oversized), ("nested", nested)] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/api/v1/alerts/destinations/{id}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{label}");
+    }
+}
+
 // ── AAASM-3911 — destination mutations are tenant-scoped Write ────────────────
 //
 // AAASM-3894 gated destination mutations on admin scope as a stopgap because
