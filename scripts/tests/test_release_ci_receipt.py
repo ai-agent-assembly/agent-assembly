@@ -181,7 +181,7 @@ class Provenance(TestCase):
 
     def test_conflicting_duplicate_job_records_are_ambiguous(self):
         w = World()
-        jid = w.job(CI, CI_PATH)
+        w.job(CI, CI_PATH)
         w.jobs.append({**w.jobs[0], "run_id": 999})
         self.assertRejected(w.decide(required=[REQ[0]]), "ambiguous provenance")
 
