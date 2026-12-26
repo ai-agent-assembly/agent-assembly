@@ -541,6 +541,13 @@ jobs:
         with:
           node-version: '22'
 
+      # SPE-557 review finding. The harness below judges fixtures and mutated copies at PINNED test
+      # clocks so they cannot age out, which means it no longer asks whether the REAL manifest is fresh.
+      # This is that question, asked of the production validator with no injected clock: rule R11 reads
+      # the real date, so a manifest whose evidence passed 180 days fails the release here.
+      - name: Capability manifest validates at the real date (R11)
+        run: python3 scripts/validate_capability_manifest.py
+
       - name: Validator rules still fail closed at this tag
         run: bash governance/testdata/run-validator-tests.sh
 
