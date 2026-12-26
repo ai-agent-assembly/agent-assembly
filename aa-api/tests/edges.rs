@@ -463,6 +463,193 @@ async fn report_edge_invalid_metadata_json_returns_400() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+// ── metadata_json contract (AAASM-6525): flat string-to-string map ───────────
+
+/// POST an edge with the given `metadata_json` text and return status and body.
+async fn post_with_metadata(source: u8, target: u8, metadata_json: &str) -> (StatusCode, Value) {
+    post_edge(
+        common::test_app(),
+        json!({
+            "source_agent_id": hex(source),
+            "target_agent_id": hex(target),
+            "edge_type": "messages",
+            "metadata_json": metadata_json
+        }),
+    )
+    .await
+}
+
+fn detail(body: &Value) -> String {
+    body["detail"].as_str().unwrap_or_default().to_string()
+}
+
+#[tokio::test]
+async fn report_edge_flat_string_metadata_is_accepted_and_read_back() {
+    let state = common::test_state();
+    let (status, body) = post_edge(
+        build_app(state.clone()),
+        json!({
+            "source_agent_id": hex(0x30),
+            "target_agent_id": hex(0x31),
+            "edge_type": "delegates_to",
+            "metadata_json": r#"{"graph":"order_pipeline","node":"fulfillment"}"#
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, listed) = get_json(build_app(state), "/api/v1/topology/edges").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        listed["edges"][0]["metadata"],
+        json!({"graph": "order_pipeline", "node": "fulfillment"})
+    );
+}
+
+#[tokio::test]
+async fn report_edge_empty_object_metadata_is_accepted() {
+    let (status, body) = post_with_metadata(0x32, 0x33, "{}").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+#[tokio::test]
+async fn report_edge_non_string_values_are_rejected_explicitly() {
+    for (name, doc) in [
+        ("number", r#"{"weight":2}"#),
+        ("bool", r#"{"ok":true}"#),
+        ("null", r#"{"k":null}"#),
+        ("float", r#"{"w":1.5}"#),
+    ] {
+        let (status, body) = post_with_metadata(0x34, 0x35, doc).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {body}");
+        assert!(detail(&body).contains("string keys to string values"), "{name}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn report_edge_nested_values_are_rejected_explicitly() {
+    for (name, doc) in [
+        ("object", r#"{"k":{"inner":"v"}}"#),
+        ("array", r#"{"k":["a","b"]}"#),
+        ("empty_object", r#"{"k":{}}"#),
+    ] {
+        let (status, body) = post_with_metadata(0x36, 0x37, doc).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {body}");
+        assert!(detail(&body).contains("nested objects or arrays"), "{name}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn report_edge_non_object_documents_are_rejected() {
+    for doc in ["[1,2,3]", "42", r#""text""#, "null", "true"] {
+        let (status, body) = post_with_metadata(0x38, 0x39, doc).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{doc}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn report_edge_entry_key_and_value_limits_are_enforced() {
+    let many: String = (0..33).map(|i| format!(r#""k{i}":"v""#)).collect::<Vec<_>>().join(",");
+    let at_limit: String = (0..32).map(|i| format!(r#""k{i}":"v""#)).collect::<Vec<_>>().join(",");
+    let cases = [
+        (
+            "33 entries",
+            format!("{{{many}}}"),
+            StatusCode::BAD_REQUEST,
+            "more than 32 entries",
+        ),
+        ("32 entries", format!("{{{at_limit}}}"), StatusCode::CREATED, ""),
+        (
+            "empty key",
+            r#"{"":"v"}"#.to_string(),
+            StatusCode::BAD_REQUEST,
+            "keys must be",
+        ),
+        (
+            "65-byte key",
+            format!(r#"{{"{}":"v"}}"#, "k".repeat(65)),
+            StatusCode::BAD_REQUEST,
+            "keys must be",
+        ),
+        (
+            "64-byte key",
+            format!(r#"{{"{}":"v"}}"#, "k".repeat(64)),
+            StatusCode::CREATED,
+            "",
+        ),
+        (
+            "1025-byte value",
+            format!(r#"{{"k":"{}"}}"#, "v".repeat(1025)),
+            StatusCode::BAD_REQUEST,
+            "longer than 1024 bytes",
+        ),
+        (
+            "1024-byte value",
+            format!(r#"{{"k":"{}"}}"#, "v".repeat(1024)),
+            StatusCode::CREATED,
+            "",
+        ),
+    ];
+    for (name, doc, want, needle) in cases {
+        let (status, body) = post_with_metadata(0x3A, 0x3B, &doc).await;
+        assert_eq!(status, want, "{name}: {body}");
+        if !needle.is_empty() {
+            assert!(detail(&body).contains(needle), "{name}: {body}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn report_edge_malformed_metadata_json_returns_400() {
+    let (status, body) = post_with_metadata(0x3C, 0x3D, "{not json").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test]
+async fn legacy_edges_with_free_form_metadata_remain_readable() {
+    // Edges recorded before the flat-string contract (or through the gRPC intake,
+    // which still accepts any JSON) must keep listing unchanged: the contract
+    // is enforced on the REST write path only, so no migration is needed.
+    let state = common::test_state();
+    state
+        .edge_repo
+        .insert(NewEdge {
+            source: agent_id(0x3E),
+            target: agent_id(0x3F),
+            edge_type: aa_core::topology::EdgeType::Messages,
+            metadata: Some(json!({"weight": 2, "nested": {"a": [1, 2]}})),
+        })
+        .await
+        .unwrap();
+    let (status, listed) = get_json(build_app(state), "/api/v1/topology/edges").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        listed["edges"][0]["metadata"],
+        json!({"weight": 2, "nested": {"a": [1, 2]}})
+    );
+}
+
+#[tokio::test]
+async fn report_edge_oversized_metadata_json_returns_400() {
+    // AAASM-6525: metadata_json is bounded before it is parsed or stored.
+    let app = common::test_app();
+    let big = format!(r#"{{"k":"{}"}}"#, "a".repeat(20 * 1024));
+    let (status, body) = post_edge(
+        app,
+        json!({
+            "source_agent_id": hex(0x14),
+            "target_agent_id": hex(0x15),
+            "edge_type": "messages",
+            "metadata_json": big
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["detail"].as_str().unwrap_or_default().contains("exceeds"),
+        "{body}"
+    );
+}
+
 // ── parse_agent_id: wrong-length hex string ──────────────────────────────────
 
 #[tokio::test]

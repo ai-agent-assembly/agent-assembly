@@ -18,6 +18,73 @@ use utoipa::{IntoParams, ToSchema};
 use aa_core::identity::AgentId;
 use aa_core::topology::{Edge, EdgeType, NewEdge};
 
+use crate::bounded_json::{ensure_max_depth, BoundedJsonError};
+
+/// Contract for `metadata_json` (AAASM-6525, founder decision 2026-12-25): a flat
+/// JSON object of string keys to string values. Edge metadata is annotation data
+/// (graph names, reasons, tool names); bounding it keeps one report from storing
+/// an arbitrary blob and keeps the shape a typed value rather than free-form JSON.
+const MAX_EDGE_METADATA_BYTES: usize = 16 * 1024;
+/// Most key/value pairs accepted in one `metadata_json`.
+const MAX_EDGE_METADATA_ENTRIES: usize = 32;
+/// Longest accepted key, in bytes.
+const MAX_EDGE_METADATA_KEY_BYTES: usize = 64;
+/// Longest accepted value, in bytes.
+const MAX_EDGE_METADATA_VALUE_BYTES: usize = 1024;
+/// A flat object nests exactly one level; anything deeper is refused before parsing.
+const MAX_EDGE_METADATA_DEPTH: usize = 1;
+
+fn bad_metadata(detail: impl std::fmt::Display) -> ProblemDetail {
+    ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail(format!("metadata_json rejected: {detail}"))
+}
+
+/// Parse a caller-supplied `metadata_json` document into a flat string map.
+///
+/// The byte-length bound is compared inline against its named constant, in the
+/// same function and on the same variable as the serde call it guards, and the
+/// target is a concrete `BTreeMap<String, String>`, not an untyped JSON value.
+/// Nested objects/arrays and non-string values are refused explicitly. None of
+/// this is a CodeQL barrier: `rust/unsafe-deserialization` still reports the
+/// serde call here (the destination parsers are reported on `main` too; a PR
+/// analysis only shows alerts on changed lines).
+fn parse_edge_metadata(bytes: &[u8]) -> Result<serde_json::Value, ProblemDetail> {
+    if bytes.len() > MAX_EDGE_METADATA_BYTES {
+        return Err(bad_metadata(BoundedJsonError::TooLarge {
+            max_bytes: MAX_EDGE_METADATA_BYTES,
+        }));
+    }
+    if ensure_max_depth(bytes, MAX_EDGE_METADATA_DEPTH).is_err() {
+        return Err(bad_metadata(
+            "nested objects or arrays are not allowed; send a flat object of string values",
+        ));
+    }
+    let map = serde_json::from_slice::<std::collections::BTreeMap<String, String>>(bytes).map_err(|e| {
+        bad_metadata(format!(
+            "must be a flat JSON object of string keys to string values ({e})"
+        ))
+    })?;
+    if map.len() > MAX_EDGE_METADATA_ENTRIES {
+        return Err(bad_metadata(format!("more than {MAX_EDGE_METADATA_ENTRIES} entries")));
+    }
+    for (key, value) in &map {
+        if key.is_empty() || key.len() > MAX_EDGE_METADATA_KEY_BYTES {
+            return Err(bad_metadata(format!(
+                "keys must be 1 to {MAX_EDGE_METADATA_KEY_BYTES} bytes"
+            )));
+        }
+        if value.len() > MAX_EDGE_METADATA_VALUE_BYTES {
+            return Err(bad_metadata(format!(
+                "value for key '{key}' is longer than {MAX_EDGE_METADATA_VALUE_BYTES} bytes"
+            )));
+        }
+    }
+    Ok(serde_json::Value::Object(
+        map.into_iter()
+            .map(|(k, v)| (k, serde_json::Value::String(v)))
+            .collect(),
+    ))
+}
+
 use crate::auth::scope::{RequireRead, RequireWrite, Scope};
 use crate::auth::AuthenticatedCaller;
 use crate::error::ProblemDetail;
@@ -208,7 +275,7 @@ pub struct ReportEdgeRequest {
     pub target_agent_id: String,
     /// Edge semantic type (e.g. `"messages"`, `"delegates_to"`).
     pub edge_type: String,
-    /// Optional metadata JSON string.
+    /// Optional metadata as a JSON-encoded flat object of string keys to string values (at most 32 entries, keys up to 64 bytes, values up to 1024 bytes, 16 KiB in total). Nested objects, arrays, numbers, booleans and null are rejected with 400.
     pub metadata_json: Option<String>,
 }
 
@@ -254,11 +321,7 @@ pub async fn report_edge(
         if json_str.is_empty() {
             None
         } else {
-            let v: serde_json::Value = serde_json::from_str(&json_str).map_err(|e| {
-                ProblemDetail::from_status(StatusCode::BAD_REQUEST)
-                    .with_detail(format!("metadata_json is not valid JSON: {e}"))
-            })?;
-            Some(v)
+            Some(parse_edge_metadata(json_str.as_bytes())?)
         }
     } else {
         None
