@@ -41,10 +41,12 @@ fn bad_metadata(detail: impl std::fmt::Display) -> ProblemDetail {
 /// Parse a caller-supplied `metadata_json` document into a flat string map.
 ///
 /// The byte-length bound is compared inline against its named constant, in the
-/// same function and on the same variable as the serde call it guards (the
-/// shape hosted CodeQL accepted for the destination parsers), and the target is
-/// a concrete `BTreeMap<String, String>`, not an untyped JSON value. Nested
-/// objects/arrays and non-string values are refused explicitly.
+/// same function and on the same variable as the serde call it guards, and the
+/// target is a concrete `BTreeMap<String, String>`, not an untyped JSON value.
+/// Nested objects/arrays and non-string values are refused explicitly. None of
+/// this is a CodeQL barrier: `rust/unsafe-deserialization` still reports the
+/// serde call here (the destination parsers are reported on `main` too; a PR
+/// analysis only shows alerts on changed lines).
 fn parse_edge_metadata(bytes: &[u8]) -> Result<serde_json::Value, ProblemDetail> {
     if bytes.len() > MAX_EDGE_METADATA_BYTES {
         return Err(bad_metadata(BoundedJsonError::TooLarge {

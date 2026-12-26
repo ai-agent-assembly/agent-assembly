@@ -64,7 +64,9 @@ fn exceeds_depth(bytes: &[u8], limit: usize) -> bool {
 /// The byte-length bound is deliberately NOT here: callers compare
 /// `len()` against their own named constant immediately before the serde call,
 /// so the size guard sits in the same function as the deserialization it
-/// protects (the form CodeQL's `rust/unsafe-deserialization` guidance recognises).
+/// protects and is readable next to it. This is for readers, not for CodeQL:
+/// the `rust/unsafe-deserialization` query has no length or depth barrier, so
+/// these guards do not clear (or hide) its alert.
 pub fn ensure_max_depth(bytes: &[u8], max_depth: usize) -> Result<(), BoundedJsonError> {
     if exceeds_depth(bytes, max_depth) {
         Err(BoundedJsonError::TooDeep { max_depth })
