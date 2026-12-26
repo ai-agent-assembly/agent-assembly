@@ -81,7 +81,6 @@ curl -fsSL https://agent-assembly.com/install.sh | sh
 This downloads and installs the `aasm` binary to `~/.local/bin`. Requires a
 [published release](https://github.com/ai-agent-assembly/agent-assembly/releases).
 The installer script lives at [`scripts/install-cli.sh`](scripts/install-cli.sh).
-The alternate host `https://tool.agent-assembly.dev` serves the same script.
 
 The installer verifies the release's [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 signature (bound to the exact release tag) and **requires `cosign` to be installed**; it
@@ -325,7 +324,7 @@ packages, and container image:
 
 | Channel | Status |
 |---|---|
-| GitHub Releases | ✅ Pre-releases published (`v0.0.1-alpha.1` … `alpha.9`, `v0.0.1-beta.1`, `beta.2`, `beta.4`, `v0.0.1-rc.1` … `rc.6`) |
+| GitHub Releases | ✅ Pre-releases published (`v0.0.1-alpha.1` … `alpha.9`, `v0.0.1-beta.1` … `beta.4`, `v0.0.1-rc.1` … `rc.7`) |
 | crates.io | ✅ Workspace crates published at the pre-release version |
 | Homebrew tap | ✅ `aasm` formula published for tagged releases |
 | PyPI / npm | ✅ SDK pre-releases published from the release tag |
