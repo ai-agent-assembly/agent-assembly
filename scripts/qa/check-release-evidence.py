@@ -1347,6 +1347,16 @@ def rule_r7_signoff_consistency(
             "R7: CANDIDATE_VERIFIED is a QA-only verdict; the security sign-off has no "
             "pending state and must be PASS"
         )
+    # AAASM-6538 (AA12-T06): a security sign-off that is not PASS blocks the release
+    # on its own. Comparing the recorded verdict with the file's Verdict line only
+    # proves they agree, so BLOCK recorded as BLOCK, a missing Verdict line recorded
+    # as nothing, or an unreadable file all matched and passed.
+    if real_security_verdict != "PASS" or recorded_security_verdict != "PASS":
+        blocks.append(
+            "R7: the security sign-off verdict must be PASS "
+            f"(Verdict line in {security_signoff_path}: {real_security_verdict!r}; "
+            f"recorded in the evidence: {recorded_security_verdict!r})"
+        )
     if real_security_verdict != recorded_security_verdict:
         blocks.append(
             "R7: evidence's recorded security sign-off verdict "
