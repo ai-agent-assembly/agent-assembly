@@ -515,6 +515,32 @@ class TypedJsonShapes(TestCase):
         self.assertNotIn("Traceback", r.stderr)
 
 
+class AttemptAmbiguityAndHostileInput(TestCase):
+    def test_two_rows_for_one_job_in_the_same_attempt_reject(self):
+        for first, second in (("success", "failure"), ("failure", "success")):
+            with self.subTest(f"{first}-then-{second}"):
+                w = World()
+                w.job(CI, CI_PATH, run_id=100, attempt=1, conclusion=first)
+                w.job(CI, CI_PATH, run_id=100, attempt=1, conclusion=second)
+                d = w.decide(required=[REQ[0]])
+                self.assertEqual((d.verdict, d.exit_code), ("reject", 1), d.reasons)
+                self.assertTrue(any("ambiguous" in r for r in d.reasons), d.reasons)
+
+    def test_one_row_per_attempt_still_orders_normally(self):
+        w = World()
+        w.job(CI, CI_PATH, run_id=100, attempt=1, conclusion="failure")
+        w.job(CI, CI_PATH, run_id=100, attempt=2)
+        self.assertEqual(w.decide(required=[REQ[0]]).verdict, "accept")
+
+    def test_deeply_nested_stdin_is_a_structured_reject_not_a_traceback(self):
+        r = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/qa/release_ci_receipt.py"), "--sha", SHA, "--repo", REPO,
+                            "--branch", BRANCH, "--event", "push", "--require", f"{CI}::{CI_PATH}"],
+                           input="[" * 200000, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(json.loads(r.stdout)["verdict"], "reject")
+
+
 class Ordering(TestCase):
     def test_newer_queued_job_with_null_started_at_is_not_masked_by_older_green(self):
         w = World()
