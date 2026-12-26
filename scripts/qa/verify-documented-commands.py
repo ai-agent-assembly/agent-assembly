@@ -297,10 +297,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "in this file invokes directly.",
     ("docs/src/quick-start/installation.md", "Pin a version or change the install directory",
      "# Install a specific release tag (default: latest)\n"
-     "AASM_VERSION=v0.0.1-rc.8 curl -sSf https://agent-assembly.com/install.sh | sh\n"
+     "curl -sSf https://agent-assembly.com/install.sh | AASM_VERSION=v0.0.1-rc.8 sh\n"
      "\n"
      "# Install to a custom directory\n"
-     "AASM_INSTALL_DIR=/usr/local/bin curl -sSf https://agent-assembly.com/install.sh | sh"):
+     "curl -sSf https://agent-assembly.com/install.sh | AASM_INSTALL_DIR=/usr/local/bin sh"):
         "same curl | sh network-install pattern, pinned to a specific "
         "published release tag.",
     ("docs/src/quick-start/installation.md", "Supply-chain verification (checksum + cosign)",
@@ -363,9 +363,9 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "repo's own security rules; needs a published release.",
     ("README.md", "Install the CLI",
      "# Pin a specific version\n"
-     "AASM_VERSION=v0.0.1-rc.8 curl -sSf https://agent-assembly.com/install.sh | sh\n\n"
+     "curl -sSf https://agent-assembly.com/install.sh | AASM_VERSION=v0.0.1-rc.8 sh\n\n"
      "# Custom install directory\n"
-     "AASM_INSTALL_DIR=/usr/local/bin curl -sSf https://agent-assembly.com/install.sh | sh"):
+     "curl -sSf https://agent-assembly.com/install.sh | AASM_INSTALL_DIR=/usr/local/bin sh"):
         "same curl | sh network-install pattern, pinned to a release tag.",
     ("README.md", "Install additional components",
      "# CLI + local runtime\n"

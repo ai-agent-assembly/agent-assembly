@@ -223,7 +223,14 @@ mod isolation_launch {
             // write; never a real credential path, and never read by
             // anything other than the stub this test wrote.
             .env("AA_TEST_FORBIDDEN_WRITE", forbidden_write)
-            .args(["run", "claude", "--policy", &policy.to_string_lossy(), "--agent-id", agent_id])
+            .args([
+                "run",
+                "claude",
+                "--policy",
+                &policy.to_string_lossy(),
+                "--agent-id",
+                agent_id,
+            ])
             .args(extra_args)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());

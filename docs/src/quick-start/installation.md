@@ -50,14 +50,16 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ### Pin a version or change the install directory
 
-The installer honors these environment variables:
+The installer honors these environment variables. Put them on the `sh` side of the pipe, as below: a
+variable written before `curl` is passed to `curl` only, so the installer would not see it and would
+silently install the latest release.
 
 ```sh
 # Install a specific release tag (default: latest)
-AASM_VERSION=v0.0.1-rc.8 curl -sSf https://agent-assembly.com/install.sh | sh
+curl -sSf https://agent-assembly.com/install.sh | AASM_VERSION=v0.0.1-rc.8 sh
 
 # Install to a custom directory
-AASM_INSTALL_DIR=/usr/local/bin curl -sSf https://agent-assembly.com/install.sh | sh
+curl -sSf https://agent-assembly.com/install.sh | AASM_INSTALL_DIR=/usr/local/bin sh
 ```
 
 | Variable | Default | Purpose |

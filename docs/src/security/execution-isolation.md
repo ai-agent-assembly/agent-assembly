@@ -253,7 +253,7 @@ can plan the policy's requirements (see
 | Platform | Process-level execution isolation | Notes |
 |---|---|---|
 | **Linux (x86_64)** | ✅ Available, subject to the runtime probe below | Both Linux backends: [Sandlock](https://github.com/multikernel/sandlock) (Apache-2.0, external executable) and AASM-native (this repository, Apache-2.0, filesystem + syscall confinement). AASM does not bundle Sandlock — see [Licensing and distribution](#licensing-and-distribution) below. |
-| **Linux (aarch64)** | ⚠️ **Not measured.** No CI lane or recorded run exercises either backend on aarch64 (the Linux isolation lanes run on `ubuntu-latest` x86_64 and install only Sandlock's x86_64 release asset). The design is that AASM-native offers filesystem confinement only here — syscall filtering is **not available** on this architecture (see [AASM-native runtime prerequisites](#aasm-native-runtime-prerequisites)). | The seccomp filter AASM-native builds is a hand-assembled, architecture-specific cBPF program; only the x86_64 syscall-number table exists today. Landlock (filesystem) has no such restriction. |
+| **Linux (aarch64)** | ⚠️ **Not measured.** No recorded run has exercised either backend on a real arm64 host, so no aarch64 confinement is claimed. AASM-native carries an aarch64 syscall-number table (AAASM-6517) and its `Syscall` domain is reported able to prevent **only if** the backend's own probe observes a denial on that host; otherwise it reports `Unsupported`/not-prevented. Filesystem confinement (Landlock) is architecture-independent. | The seccomp filter is a hand-assembled, architecture-specific cBPF program. The x86_64 baseline was measured live; the aarch64 one is derived from the kernel's `asm-generic` table and is **unvalidated on real arm64** until the hosted `ubuntu-24.04-arm` job proves it. A missing loader call kills the launch (fail closed) rather than widening the filter. |
 | **macOS (Apple Silicon)** | ⚠️ Experimental via `aasm-macos-vm` (proof-of-concept substrate, not shipped in any release; guest kernel/rootfs are operator-built; no CI lane), subject to the runtime probe below — filesystem read/write confinement only, with named platform limitations. | Guest-boundary confinement via Virtualization.framework, not a host-process mechanism — see [macOS VM runtime prerequisites](#macos-vm-runtime-prerequisites). |
 | **macOS (Intel)** | ❌ **Not supported.** `aasm-macos-vm` requires Apple Silicon. | Not attempted; the guest kernel and helper are built arm64-only through this Epic. |
 | **Windows** | ❌ **Not supported.** `--isolation process` or `--isolation auto` is **refused** (`Boundary::Refused`) on this host, never silently downgraded to unconfined. | No backend targets Windows. |
@@ -315,14 +315,17 @@ a third-party substrate. It has its own, narrower runtime floor:
 | Landlock ABI below v3 | `this kernel's Landlock ABI is v<n> and this backend's filesystem claim requires at least v3 (Linux 6.2 or newer)`. Below ABI v3 the kernel does not honour the truncate right, so a path-scoped write restriction would not stop `truncate(2)` on a file outside the permitted set — the backend refuses rather than making a claim that would be false. | Upgrade to Linux 6.2 or newer. |
 | Launcher binary not found | `no aa-isolation-launch binary was found`. | Build it (`cargo build -p aa-isolation-native --bin aa-isolation-launch`), install it beside `aasm`, or set `AA_ISOLATION_LAUNCHER`. |
 | `AA_ISOLATION_LAUNCHER` points at nothing | Names the missing path. | Correct the path or unset the variable. |
-| Syscall filtering requested on a non-x86_64 host | Reported as `Unsupported` for the `Syscall` capability domain, host architecture named in the diagnostic — filesystem domains are unaffected. | Use an x86_64 host if syscall confinement is required, or accept filesystem-only confinement on this architecture. |
+| Syscall filtering requested on a host that is neither x86_64 nor aarch64, or on an aarch64 host where the probe does not observe a denial | Reported as `Unsupported`/not-prevented for the `Syscall` capability domain, host architecture named in the diagnostic — filesystem domains are unaffected. | Use an x86_64 host if syscall confinement is required (aarch64 is unmeasured, see the platform table), or accept filesystem-only confinement on this architecture. |
 
 **Kernel/ABI floor, stated plainly:** Landlock ABI **v3**, Linux **6.2** or
 newer (`aa-isolation-native/src/rules.rs`'s `REQUIRED_ABI`/`REQUIRED_KERNEL_RELEASE`).
-Syscall filtering additionally requires an **x86_64** host — the filter this
-backend installs is a hand-built cBPF program against the x86_64 syscall
-table; on aarch64 the `Syscall` capability domain reports `Unsupported` while
-filesystem domains continue to work normally. As with Sandlock, a capability
+Syscall filtering is built for **x86_64** (measured) and **aarch64** (table
+present, **not yet measured on a real arm64 host**, AAASM-6517) — the filter
+this backend installs is a hand-built cBPF program against that
+architecture's syscall table; on any other architecture the `Syscall`
+capability domain reports `Unsupported`, and on aarch64 it reports prevention
+only if the probe observes a denial, while filesystem domains continue to work
+normally. As with Sandlock, a capability
 is reported able to prevent only when a denial was actually observed on this
 host, never inferred from a kernel-version or `/sys` check alone.
 
@@ -365,8 +368,7 @@ backends above.
   (`scripts/fetch-guest-toolchain.sh`); a busybox-only image has none of them.
   This is still a materially narrower usable surface than either Linux backend.
 - **Syscall domain is `Unsupported`, not degraded.** The guest is aarch64;
-  `aa-isolation-native`'s syscall filter is x86_64-only and this backend never
-  attempts a translation — every launch sends `syscall_filter: None`.
+  this backend never attempts a syscall-filter translation into the guest — every launch sends `syscall_filter: None`.
 - **No network device in the guest.** Network egress, cloud-metadata, and
   address-representation capability domains are structurally absent rather
   than measured-and-denied — there is nothing to deny.

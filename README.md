@@ -91,10 +91,10 @@ SHA-256 check only, run `curl -fsSL https://agent-assembly.com/install.sh | AASM
 
 ```sh
 # Pin a specific version
-AASM_VERSION=v0.0.1-rc.8 curl -sSf https://agent-assembly.com/install.sh | sh
+curl -sSf https://agent-assembly.com/install.sh | AASM_VERSION=v0.0.1-rc.8 sh
 
 # Custom install directory
-AASM_INSTALL_DIR=/usr/local/bin curl -sSf https://agent-assembly.com/install.sh | sh
+curl -sSf https://agent-assembly.com/install.sh | AASM_INSTALL_DIR=/usr/local/bin sh
 ```
 
 > The raw `raw.githubusercontent.com/.../install-cli.sh` URL also works if you

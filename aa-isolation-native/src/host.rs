@@ -171,7 +171,7 @@ pub enum SyscallFilterSupport {
         /// What was found instead.
         detail: String,
     },
-    /// This host is not Linux on x86_64, so the filter this crate builds
+    /// This host is not Linux on x86_64 or aarch64, so the filter this crate builds
     /// (Finding 3) cannot be installed regardless of what the kernel supports.
     WrongArchitecture {
         /// The measured `(os, arch)` pair, as an operator-legible string.
@@ -374,7 +374,7 @@ impl HostFacts {
 /// rather than a version-string proxy for it.
 #[cfg(target_os = "linux")]
 fn measure_syscall_filter() -> SyscallFilterSupport {
-    if !cfg!(target_arch = "x86_64") {
+    if !cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) {
         return SyscallFilterSupport::WrongArchitecture {
             arch: format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH),
         };

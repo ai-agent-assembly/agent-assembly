@@ -416,6 +416,7 @@ fn list_enumerates_without_verifying_and_respects_limit() {
     let (code, output) = list_report(&ListArgs {
         json: false,
         limit: None,
+        ..Default::default()
     });
     assert_eq!(code, std::process::ExitCode::SUCCESS);
     assert!(output.contains("run-a"));
@@ -424,6 +425,7 @@ fn list_enumerates_without_verifying_and_respects_limit() {
     let (_, limited) = list_report(&ListArgs {
         json: false,
         limit: Some(1),
+        ..Default::default()
     });
     assert!(limited.contains("run-b"));
     assert!(!limited.contains("run-a"));
@@ -510,5 +512,336 @@ fn cli_receipt_inspect_re_evaluate_json_includes_a_re_evaluate_object() {
     assert!(
         value.get("re_evaluate").is_some(),
         "--re-evaluate --json must include a re_evaluate object: {stdout}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// AAASM-6522 / J92 AC1: `list` identity filters, and populated list -> inspect.
+// ---------------------------------------------------------------------------
+
+/// Two synthetic, sealed receipts for two different asserted agents, written
+/// through the real store into `dir`. No real run, policy or user data.
+fn write_two_agent_receipts(store: &ReceiptStore) {
+    let mut alpha = build_body(&[]);
+    alpha.run_id = "run-alpha".to_string();
+    alpha.recorded_at_unix_secs = 1_700_000_000;
+    alpha.asserted_identity.agent_id = ReceiptText::screened("agent-alpha");
+    let mut beta = build_body(&[]);
+    beta.run_id = "run-beta".to_string();
+    beta.recorded_at_unix_secs = 1_700_000_050;
+    beta.asserted_identity.agent_id = ReceiptText::screened("agent-beta");
+    store.write(&sealed(alpha)).unwrap();
+    store.write(&sealed(beta)).unwrap();
+}
+
+fn list_json(args: &ListArgs) -> serde_json::Value {
+    let (code, output) = list_report(args);
+    assert_eq!(code, std::process::ExitCode::SUCCESS);
+    serde_json::from_str(&output).expect("--json list output is valid JSON")
+}
+
+#[test]
+fn list_agent_id_returns_exactly_the_matching_receipt_and_run_id_filters_by_filename() {
+    let _guard = ENV_GUARD.lock().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // SAFETY: see `ENV_GUARD`'s doc comment.
+    unsafe { std::env::set_var("AASM_STATE_DIR", dir.path()) };
+    let store = ReceiptStore::default_location().unwrap();
+    write_two_agent_receipts(&store);
+
+    // Control: with no filter both receipts are listed, so the filters below
+    // are what narrows the set, not an absent receipt.
+    let all = list_json(&ListArgs {
+        json: true,
+        ..Default::default()
+    });
+    assert_eq!(all["receipts"].as_array().unwrap().len(), 2);
+    assert!(
+        all.get("skipped_unreadable").is_none(),
+        "unfiltered output is unchanged"
+    );
+
+    let alpha = list_json(&ListArgs {
+        json: true,
+        agent_id: Some("agent-alpha".to_string()),
+        ..Default::default()
+    });
+    let alpha_receipts = alpha["receipts"].as_array().unwrap();
+    assert_eq!(alpha_receipts.len(), 1);
+    assert_eq!(alpha_receipts[0]["run_id"], "run-alpha");
+    assert_eq!(alpha_receipts[0]["agent_id"], "agent-alpha");
+    assert_eq!(alpha["skipped_unreadable"], 0);
+
+    let by_run = list_json(&ListArgs {
+        json: true,
+        run_id: Some("run-beta".to_string()),
+        ..Default::default()
+    });
+    let by_run_receipts = by_run["receipts"].as_array().unwrap();
+    assert_eq!(by_run_receipts.len(), 1);
+    assert_eq!(by_run_receipts[0]["run_id"], "run-beta");
+
+    // Both filters AND together: beta's run with alpha's agent matches nothing.
+    let none = list_json(&ListArgs {
+        json: true,
+        run_id: Some("run-beta".to_string()),
+        agent_id: Some("agent-alpha".to_string()),
+        ..Default::default()
+    });
+    assert!(none["receipts"].as_array().unwrap().is_empty());
+
+    // `--limit` is applied after the filter: limit 1 on the matching agent
+    // still returns that agent's receipt, not "the newest overall, if it matches".
+    let limited = list_json(&ListArgs {
+        json: true,
+        agent_id: Some("agent-alpha".to_string()),
+        limit: Some(1),
+        ..Default::default()
+    });
+    assert_eq!(limited["receipts"][0]["run_id"], "run-alpha");
+
+    let (_, text) = list_report(&ListArgs {
+        agent_id: Some("agent-nobody".to_string()),
+        ..Default::default()
+    });
+    assert_eq!(text, "(no stored receipts match)");
+
+    unsafe { std::env::remove_var("AASM_STATE_DIR") };
+}
+
+#[test]
+fn list_agent_id_counts_an_unreadable_receipt_file_instead_of_dropping_it_silently() {
+    let _guard = ENV_GUARD.lock().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // SAFETY: see `ENV_GUARD`'s doc comment.
+    unsafe { std::env::set_var("AASM_STATE_DIR", dir.path()) };
+    let store = ReceiptStore::default_location().unwrap();
+    write_two_agent_receipts(&store);
+    std::fs::write(
+        dir.path()
+            .join("execution-receipts")
+            .join("1700000099-run-corrupt.execution-receipt.json"),
+        "{ not a receipt",
+    )
+    .unwrap();
+
+    let report = list_json(&ListArgs {
+        json: true,
+        agent_id: Some("agent-beta".to_string()),
+        ..Default::default()
+    });
+    assert_eq!(report["receipts"].as_array().unwrap().len(), 1);
+    assert_eq!(report["receipts"][0]["run_id"], "run-beta");
+    assert_eq!(report["skipped_unreadable"], 1);
+
+    unsafe { std::env::remove_var("AASM_STATE_DIR") };
+}
+
+/// Populated list -> inspect by run id through the real `aasm` binary, two
+/// synthetic receipts, read-only and stable. This is the path 33503 recorded as
+/// unproven: the earlier binary tests used `--path` or an empty store.
+#[test]
+fn binary_list_by_agent_then_inspect_by_run_id_resolves_the_same_receipt_read_only() {
+    let _guard = ENV_GUARD.lock().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // SAFETY: see `ENV_GUARD`'s doc comment.
+    unsafe { std::env::set_var("AASM_STATE_DIR", dir.path()) };
+    let store = ReceiptStore::default_location().unwrap();
+    write_two_agent_receipts(&store);
+    unsafe { std::env::remove_var("AASM_STATE_DIR") };
+
+    let snapshot = |dir: &std::path::Path| -> Vec<(std::path::PathBuf, Vec<u8>)> {
+        let mut files: Vec<_> = std::fs::read_dir(dir.join("execution-receipts"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .map(|p| {
+                let bytes = std::fs::read(&p).unwrap();
+                (p, bytes)
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let before = snapshot(dir.path());
+    assert_eq!(before.len(), 2);
+
+    let run = |args: &[&str]| -> assert_cmd::assert::Assert {
+        let mut cmd = assert_cmd::Command::cargo_bin("aasm").expect("aasm binary");
+        cmd.env("AASM_STATE_DIR", dir.path());
+        cmd.args(args);
+        cmd.assert().success()
+    };
+
+    let listed = run(&["receipt", "list", "--agent-id", "agent-beta", "--json"]);
+    let listed_out = String::from_utf8_lossy(&listed.get_output().stdout).into_owned();
+    let listed_json: serde_json::Value = serde_json::from_str(&listed_out).unwrap();
+    let entries = listed_json["receipts"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "exactly the matching receipt: {listed_out}");
+    let run_id = entries[0]["run_id"].as_str().unwrap().to_string();
+    assert_eq!(run_id, "run-beta");
+
+    // Inspect that run id: the rendered receipt is beta's, not alpha's.
+    let inspected = run(&["receipt", "inspect", &run_id]);
+    let inspected_out = String::from_utf8_lossy(&inspected.get_output().stdout).into_owned();
+    assert!(inspected_out.contains("agent_id=agent-beta"), "{inspected_out}");
+    assert!(!inspected_out.contains("agent-alpha"), "{inspected_out}");
+
+    // The other receipt is resolvable by its own run id and shows its own agent.
+    let other = run(&["receipt", "inspect", "run-alpha"]);
+    let other_out = String::from_utf8_lossy(&other.get_output().stdout).into_owned();
+    assert!(other_out.contains("agent_id=agent-alpha"), "{other_out}");
+
+    // Stable: the same list is byte-identical on a second run, and nothing on
+    // disk changed across list and both inspects.
+    let again = run(&["receipt", "list", "--agent-id", "agent-beta", "--json"]);
+    assert_eq!(listed_out, String::from_utf8_lossy(&again.get_output().stdout));
+    assert_eq!(before, snapshot(dir.path()));
+}
+
+// ---------------------------------------------------------------------------
+// AAASM-6522 follow-up: the two list-filter cases the first patch left uncovered.
+// Both are CHARACTERIZATIONS of what the code does today on synthetic fixtures.
+// ---------------------------------------------------------------------------
+
+/// Points `AASM_STATE_DIR` at one directory, then puts the process back exactly
+/// as found: the prior `OsString` if the variable was set, absence if it was
+/// not. Restoration is in `Drop`, so it also runs when a failed assertion
+/// unwinds. Declare it AFTER the `ENV_GUARD` guard: locals drop in reverse
+/// order, so the variable is restored while the lock is still held.
+struct StateDirOverride {
+    prior: Option<std::ffi::OsString>,
+}
+
+impl StateDirOverride {
+    fn set(dir: &std::path::Path) -> Self {
+        let prior = std::env::var_os("AASM_STATE_DIR");
+        // SAFETY: callers hold `ENV_GUARD`; see its doc comment.
+        unsafe { std::env::set_var("AASM_STATE_DIR", dir) };
+        Self { prior }
+    }
+}
+
+impl Drop for StateDirOverride {
+    fn drop(&mut self) {
+        // SAFETY: callers hold `ENV_GUARD` until after this drop; see its doc comment.
+        match self.prior.take() {
+            Some(prior) => unsafe { std::env::set_var("AASM_STATE_DIR", prior) },
+            None => unsafe { std::env::remove_var("AASM_STATE_DIR") },
+        }
+    }
+}
+
+/// CHARACTERIZATION, not a stated contract. `list --run-id` matches the
+/// filename's sanitized run-id suffix and opens no file (the doc comment on
+/// `ListArgs::run_id` says so), so a receipt whose embedded `run_id` disagrees
+/// with its filename is listed under the FILENAME's id, and `inspect <RUN_ID>`
+/// resolves the same way yet renders the EMBEDDED body. Nothing in the docs or
+/// the code states whether such a mismatch should be refused, flagged or
+/// accepted; this pins current behavior so a later change is deliberate. The
+/// seal does not cover the filename, so the seal still holds here.
+///
+/// The fixture directory is kept (`TempDir::keep`), so neither a pass nor a
+/// failing unwind deletes it.
+#[test]
+fn list_run_id_selects_on_the_filename_not_the_embedded_run_id_characterization() {
+    let _guard = ENV_GUARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap().keep();
+    let _state = StateDirOverride::set(&dir);
+    let store = ReceiptStore::default_location().unwrap();
+
+    let mut body = build_body(&[]);
+    body.run_id = "run-embedded".to_string();
+    body.recorded_at_unix_secs = 1_700_000_200;
+    let written = store.write(&sealed(body)).unwrap();
+    // Move the file to a name carrying a different run id (a rename inside the
+    // fixture directory; nothing is deleted).
+    let renamed = written.with_file_name("1700000200-run-filename.execution-receipt.json");
+    std::fs::rename(&written, &renamed).unwrap();
+
+    let by_filename = list_json(&ListArgs {
+        json: true,
+        run_id: Some("run-filename".to_string()),
+        ..Default::default()
+    });
+    let listed = by_filename["receipts"].as_array().unwrap();
+    assert_eq!(listed.len(), 1, "selected by the filename's run id");
+    assert_eq!(listed[0]["run_id"], "run-filename", "the listed id is the filename's");
+
+    let by_embedded = list_json(&ListArgs {
+        json: true,
+        run_id: Some("run-embedded".to_string()),
+        ..Default::default()
+    });
+    assert!(
+        by_embedded["receipts"].as_array().unwrap().is_empty(),
+        "the embedded run id is never consulted by the filter"
+    );
+
+    let (code, rendered) = inspect_report(&InspectArgs {
+        run_id: Some("run-filename".to_string()),
+        path: None,
+        json: false,
+        re_evaluate: false,
+    });
+    // Exit status is SUCCESS exactly when the seal holds and `verify` reports no
+    // defects (`render_report`); `verify` sees the envelope only, never the filename.
+    assert_eq!(code, std::process::ExitCode::SUCCESS, "{rendered}");
+    assert!(
+        rendered.contains("run_id=run-embedded"),
+        "inspect resolves by filename but renders the embedded body: {rendered}"
+    );
+}
+
+/// Selection is not authenticity. `list --agent-id` filters on the claim a
+/// receipt file carries and verifies no seal (documented on
+/// `ListArgs::agent_id`), so a receipt whose claimed agent was changed after
+/// sealing, leaving a seal that no longer matches, is still SELECTED, while
+/// `inspect` refuses it and renders none of its body. Listing it says only
+/// that the file asserts that agent; it does not say the receipt is intact or
+/// that the agent is who it claims to be. Whether `list` should also flag a
+/// non-matching seal is not specified anywhere; this pins the documented
+/// "does not verify" behavior only.
+///
+/// The fixture directory is kept (`TempDir::keep`), so neither a pass nor a
+/// failing unwind deletes it.
+#[test]
+fn list_agent_id_selects_on_the_asserted_claim_without_verifying_the_seal_characterization() {
+    let _guard = ENV_GUARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = tempfile::tempdir().unwrap().keep();
+    let _state = StateDirOverride::set(&dir);
+    let store = ReceiptStore::default_location().unwrap();
+    write_two_agent_receipts(&store);
+
+    let mut forged = build_body(&[]);
+    forged.run_id = "run-spoof".to_string();
+    forged.recorded_at_unix_secs = 1_700_000_100;
+    forged.asserted_identity.agent_id = ReceiptText::screened("agent-alpha");
+    let mut envelope = sealed(forged);
+    // Change the claim AFTER sealing and do not reseal: the seal no longer
+    // matches the body.
+    envelope.body.asserted_identity.agent_id = ReceiptText::screened("agent-spoof");
+    let path = write_envelope(
+        &dir.join("execution-receipts"),
+        "1700000100-run-spoof.execution-receipt.json",
+        &envelope,
+    );
+
+    let listed = list_json(&ListArgs {
+        json: true,
+        agent_id: Some("agent-spoof".to_string()),
+        ..Default::default()
+    });
+    let receipts = listed["receipts"].as_array().unwrap();
+    assert_eq!(receipts.len(), 1, "selected on the claim alone");
+    assert_eq!(receipts[0]["run_id"], "run-spoof");
+    assert_eq!(receipts[0]["agent_id"], "agent-spoof");
+    assert_eq!(listed["skipped_unreadable"], 0, "it parses, so it is not 'unreadable'");
+
+    let (code, output) = inspect_report(&inspect_args_for_path(path, false));
+    assert_eq!(code, std::process::ExitCode::FAILURE);
+    assert!(output.contains("seal does not match"), "{output}");
+    assert!(
+        !output.contains("agent-spoof"),
+        "the refusing gate must not render the claimed agent: {output}"
     );
 }
