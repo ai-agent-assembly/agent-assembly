@@ -264,6 +264,15 @@ def decide(
                     + (f" (same-named rows came from: {sorted(set(elsewhere))})" if elsewhere else "")
                 )
             continue
+        # Two trusted rows for one job name inside the same run attempt cannot be ordered
+        # (the job id would pick a winner and could hide an earlier failure): fail closed.
+        attempt_keys = [t[0][:2] for t in trusted]
+        shared = sorted({k for k in attempt_keys if attempt_keys.count(k) > 1})
+        if shared:
+            rejects.append(
+                f"required job {label!r}: more than one row for run {shared[0][0]} attempt {shared[0][1]}; "
+                "the latest result in that attempt is ambiguous")
+            continue
         sel_key, run = max(trusted, key=lambda t: t[0])
         selected[label] = run
         # A newer authenticated run (or attempt) of the expected workflow on this exact
@@ -322,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
             req.append(RequiredJob(parts[0], parts[1], int(parts[2]) if len(parts) == 3 else None))
         doc = json.load(sys.stdin)
         pages, prov = doc["pages"], doc["provenance"]
-    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as e:
+    except (ValueError, KeyError, TypeError, RecursionError, json.JSONDecodeError) as e:
         print(json.dumps({"verdict": "reject", "reasons": [f"unusable input: {e!r}"]}))
         return 1
     d = decide(a.sha, req, pages, prov, a.repo, a.branch, frozenset(a.event), a.app_slug, a.max_pages)
