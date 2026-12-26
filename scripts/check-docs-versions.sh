@@ -18,7 +18,7 @@
 # What it checks (scoped to the LIVE install examples + compat matrix only)
 # ------------------------------------------------------------------------
 # A. docs/src/quick-start/installation.md
-#      - AASM_VERSION=v<ver>     (pin-a-version example)
+#      - | AASM_VERSION=v<ver> sh (pin-a-version example; env on the sh side of the pipe)
 #      - VERSION=v<ver>          (manual-download example)
 #      - `aasm <ver>`            (--version sample output)
 #      - cli | <ver> table cell  (aasm version table sample)
@@ -26,7 +26,7 @@
 #      - the live Compatibility Matrix must contain a row for the target
 #        runtime version (i.e. a new row was added for this release)
 # C. README.md (repo root)
-#      - AASM_VERSION=v<ver>     (quick-install snippet)
+#      - | AASM_VERSION=v<ver> sh (quick-install snippet; env on the sh side of the pipe)
 #      - the "latest [`v<ver>`]" Project Status line
 #
 # Precision: this script does NOT scan release-notes / CHANGELOG / the
@@ -78,11 +78,11 @@ echo "  (files: installation.md, compatibility.md, README.md)"
 echo
 
 # --- A. installation.md -----------------------------------------------------
-if has "$INSTALL" "AASM_VERSION=${VVER} "; then
+if has "$INSTALL" "| AASM_VERSION=${VVER} sh"; then
   pass "installation.md: AASM_VERSION pin example -> ${VVER}"
 else
   fail "installation.md: AASM_VERSION pin example" \
-       "expected 'AASM_VERSION=${VVER} ' — update the pin-a-version snippet"
+       "expected '| AASM_VERSION=${VVER} sh' (the pin must sit on the sh side of the curl pipe) — update the pin-a-version snippet"
 fi
 
 if has "$INSTALL" "VERSION=${VVER}"; then
@@ -116,11 +116,11 @@ else
 fi
 
 # --- C. README.md -----------------------------------------------------------
-if has "$README" "AASM_VERSION=${VVER} "; then
+if has "$README" "| AASM_VERSION=${VVER} sh"; then
   pass "README.md: AASM_VERSION quick-install snippet -> ${VVER}"
 else
   fail "README.md: AASM_VERSION quick-install snippet" \
-       "expected 'AASM_VERSION=${VVER} ' — update the README quick-install example"
+       "expected '| AASM_VERSION=${VVER} sh' (the pin must sit on the sh side of the curl pipe) — update the README quick-install example"
 fi
 
 # The Project Status line reads:  latest [`v<ver>`](.../tag/v<ver>)
