@@ -650,6 +650,95 @@ async fn report_edge_oversized_metadata_json_returns_400() {
     );
 }
 
+// ── metadata_json limits at their exact edges (AAASM-6525) ───────────────────
+//
+// A guard that is off by one, or that counts characters instead of bytes, passes
+// every test that stays far from its limit. Each limit is pinned at the value
+// itself (accepted) and one past it (refused).
+
+/// A flat metadata document of `count` entries whose keys are `key_len` bytes and
+/// whose values are `value_len` bytes.
+fn flat_metadata(count: usize, key_len: usize, value_len: usize) -> String {
+    let map: serde_json::Map<String, Value> = (0..count)
+        .map(|i| (format!("{i:0>key_len$}"), Value::String("v".repeat(value_len))))
+        .collect();
+    serde_json::to_string(&map).unwrap()
+}
+
+/// A flat document of exactly `total` bytes: 16 entries with 1000-byte values plus
+/// a `last` entry whose value is padded to reach `total`.
+fn flat_metadata_of_len(total: usize) -> String {
+    let mut map: serde_json::Map<String, Value> = (0..16)
+        .map(|i| (format!("k{i:02}"), Value::String("v".repeat(1000))))
+        .collect();
+    map.insert("last".into(), Value::String(String::new()));
+    let base = serde_json::to_string(&map).unwrap().len();
+    let pad = total - base;
+    assert!(pad <= 1024, "padding {pad} would break the per-value limit");
+    map.insert("last".into(), Value::String("p".repeat(pad)));
+    let doc = serde_json::to_string(&map).unwrap();
+    assert_eq!(doc.len(), total);
+    doc
+}
+
+#[tokio::test]
+async fn report_edge_metadata_total_size_is_accepted_at_the_limit_and_refused_one_byte_over() {
+    let (status, body) = post_with_metadata(0xa0, 0xa1, &flat_metadata_of_len(16 * 1024)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = post_with_metadata(0xa2, 0xa3, &flat_metadata_of_len(16 * 1024 + 1)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(detail(&body).contains("exceeds"), "{body}");
+}
+
+#[tokio::test]
+async fn report_edge_metadata_entry_count_is_accepted_at_32_and_refused_at_33() {
+    let (status, body) = post_with_metadata(0xa4, 0xa5, &flat_metadata(32, 2, 1)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = post_with_metadata(0xa6, 0xa7, &flat_metadata(33, 2, 1)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(detail(&body).contains("more than 32 entries"), "{body}");
+}
+
+#[tokio::test]
+async fn report_edge_metadata_key_length_is_accepted_at_64_bytes_and_refused_at_65_or_empty() {
+    let (status, body) = post_with_metadata(0xa8, 0xa9, &flat_metadata(1, 64, 1)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    for (name, doc) in [
+        ("65 bytes", flat_metadata(1, 65, 1)),
+        ("empty", r#"{"":"v"}"#.to_string()),
+    ] {
+        let (status, body) = post_with_metadata(0xaa, 0xab, &doc).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {body}");
+        assert!(detail(&body).contains("keys must be 1 to 64 bytes"), "{name}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn report_edge_metadata_value_length_is_accepted_at_1024_bytes_and_refused_at_1025() {
+    let (status, body) = post_with_metadata(0xac, 0xad, &flat_metadata(1, 3, 1024)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = post_with_metadata(0xae, 0xaf, &flat_metadata(1, 3, 1025)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(detail(&body).contains("longer than 1024 bytes"), "{body}");
+}
+
+#[tokio::test]
+async fn report_edge_metadata_limits_count_bytes_not_characters() {
+    // 'é' is 2 bytes: 512 of them are exactly 1024 bytes, 513 are 1026 bytes but
+    // only 513 characters, so a character-counting guard would wrongly accept it.
+    let value_ok = serde_json::to_string(&json!({ "k": "é".repeat(512) })).unwrap();
+    let (status, body) = post_with_metadata(0xb0, 0xb1, &value_ok).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let value_over = serde_json::to_string(&json!({ "k": "é".repeat(513) })).unwrap();
+    let (status, body) = post_with_metadata(0xb2, 0xb3, &value_over).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // The same for keys: 33 'é' are 66 bytes (over 64) though only 33 characters.
+    let key_over = serde_json::to_string(&json!({ "é".repeat(33): "v" })).unwrap();
+    let (status, body) = post_with_metadata(0xb4, 0xb5, &key_over).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(detail(&body).contains("keys must be 1 to 64 bytes"), "{body}");
+}
+
 // ── parse_agent_id: wrong-length hex string ──────────────────────────────────
 
 #[tokio::test]
