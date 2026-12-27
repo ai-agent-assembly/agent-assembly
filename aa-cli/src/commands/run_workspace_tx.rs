@@ -349,6 +349,9 @@ pub(crate) fn settle(guard: &mut WorkspaceTxGuard, exit_code: Option<i32>, plan:
     let state_dir_root = state_root().ok().map(|root| root.join(&id));
 
     if exit_code == Some(0) {
+        // commit() consumes the transaction, so measure the change set first: a
+        // protected-path refusal then names the refused change by content.
+        let change_digest = tx.change_set_digest().ok();
         match tx.commit(&plan.protected, plan.approved) {
             Ok(outcome) => {
                 if let Some(root) = &state_dir_root {
@@ -364,6 +367,14 @@ pub(crate) fn settle(guard: &mut WorkspaceTxGuard, exit_code: Option<i32>, plan:
                 )
             }
             Err(refusal) => {
+                if matches!(refusal, aa_isolation::CommitRefusal::ProtectedPathNotApproved { .. }) {
+                    if let Some(digest) = &change_digest {
+                        eprintln!(
+                            "workspace_tx: protected-path change set refused; change_set_digest={}",
+                            digest.as_str()
+                        );
+                    }
+                }
                 // The one refusal after which the base is NOT guaranteed
                 // untouched: say so where the operator will see it, with the
                 // journal to inspect (the stderr block only carries the token).
