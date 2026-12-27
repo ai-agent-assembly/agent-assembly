@@ -336,7 +336,10 @@ mod deterministic_conformance {
         let mut cmd = std::process::Command::new(proxy.aasm());
         cmd.current_dir(&project)
             .env("HOME", &home)
-            .env("PATH", path_with_both(claude.parent().expect("claude has a parent"), proxy.proxy_bin_dir())?)
+            .env(
+                "PATH",
+                path_with_both(claude.parent().expect("claude has a parent"), proxy.proxy_bin_dir())?,
+            )
             .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
             .env("AASM_STATE_DIR", &state)
             .env("AA_CA_DIR", &ca_dir)

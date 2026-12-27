@@ -463,6 +463,284 @@ async fn report_edge_invalid_metadata_json_returns_400() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+// ── metadata_json contract (AAASM-6525): flat string-to-string map ───────────
+
+/// POST an edge with the given `metadata_json` text and return status and body.
+async fn post_with_metadata(source: u8, target: u8, metadata_json: &str) -> (StatusCode, Value) {
+    post_edge(
+        common::test_app(),
+        json!({
+            "source_agent_id": hex(source),
+            "target_agent_id": hex(target),
+            "edge_type": "messages",
+            "metadata_json": metadata_json
+        }),
+    )
+    .await
+}
+
+fn detail(body: &Value) -> String {
+    body["detail"].as_str().unwrap_or_default().to_string()
+}
+
+#[tokio::test]
+async fn report_edge_flat_string_metadata_is_accepted_and_read_back() {
+    let state = common::test_state();
+    let (status, body) = post_edge(
+        build_app(state.clone()),
+        json!({
+            "source_agent_id": hex(0x30),
+            "target_agent_id": hex(0x31),
+            "edge_type": "delegates_to",
+            "metadata_json": r#"{"graph":"order_pipeline","node":"fulfillment"}"#
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, listed) = get_json(build_app(state), "/api/v1/topology/edges").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        listed["edges"][0]["metadata"],
+        json!({"graph": "order_pipeline", "node": "fulfillment"})
+    );
+}
+
+#[tokio::test]
+async fn report_edge_empty_object_metadata_is_accepted() {
+    let (status, body) = post_with_metadata(0x32, 0x33, "{}").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+#[tokio::test]
+async fn report_edge_non_string_values_are_rejected_explicitly() {
+    for (name, doc) in [
+        ("number", r#"{"weight":2}"#),
+        ("bool", r#"{"ok":true}"#),
+        ("null", r#"{"k":null}"#),
+        ("float", r#"{"w":1.5}"#),
+    ] {
+        let (status, body) = post_with_metadata(0x34, 0x35, doc).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {body}");
+        assert!(detail(&body).contains("string keys to string values"), "{name}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn report_edge_nested_values_are_rejected_explicitly() {
+    for (name, doc) in [
+        ("object", r#"{"k":{"inner":"v"}}"#),
+        ("array", r#"{"k":["a","b"]}"#),
+        ("empty_object", r#"{"k":{}}"#),
+    ] {
+        let (status, body) = post_with_metadata(0x36, 0x37, doc).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {body}");
+        assert!(detail(&body).contains("nested objects or arrays"), "{name}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn report_edge_non_object_documents_are_rejected() {
+    for doc in ["[1,2,3]", "42", r#""text""#, "null", "true"] {
+        let (status, body) = post_with_metadata(0x38, 0x39, doc).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{doc}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn report_edge_entry_key_and_value_limits_are_enforced() {
+    let many: String = (0..33).map(|i| format!(r#""k{i}":"v""#)).collect::<Vec<_>>().join(",");
+    let at_limit: String = (0..32).map(|i| format!(r#""k{i}":"v""#)).collect::<Vec<_>>().join(",");
+    let cases = [
+        (
+            "33 entries",
+            format!("{{{many}}}"),
+            StatusCode::BAD_REQUEST,
+            "more than 32 entries",
+        ),
+        ("32 entries", format!("{{{at_limit}}}"), StatusCode::CREATED, ""),
+        (
+            "empty key",
+            r#"{"":"v"}"#.to_string(),
+            StatusCode::BAD_REQUEST,
+            "keys must be",
+        ),
+        (
+            "65-byte key",
+            format!(r#"{{"{}":"v"}}"#, "k".repeat(65)),
+            StatusCode::BAD_REQUEST,
+            "keys must be",
+        ),
+        (
+            "64-byte key",
+            format!(r#"{{"{}":"v"}}"#, "k".repeat(64)),
+            StatusCode::CREATED,
+            "",
+        ),
+        (
+            "1025-byte value",
+            format!(r#"{{"k":"{}"}}"#, "v".repeat(1025)),
+            StatusCode::BAD_REQUEST,
+            "longer than 1024 bytes",
+        ),
+        (
+            "1024-byte value",
+            format!(r#"{{"k":"{}"}}"#, "v".repeat(1024)),
+            StatusCode::CREATED,
+            "",
+        ),
+    ];
+    for (name, doc, want, needle) in cases {
+        let (status, body) = post_with_metadata(0x3A, 0x3B, &doc).await;
+        assert_eq!(status, want, "{name}: {body}");
+        if !needle.is_empty() {
+            assert!(detail(&body).contains(needle), "{name}: {body}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn report_edge_malformed_metadata_json_returns_400() {
+    let (status, body) = post_with_metadata(0x3C, 0x3D, "{not json").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test]
+async fn legacy_edges_with_free_form_metadata_remain_readable() {
+    // Edges recorded before the flat-string contract (or through the gRPC intake,
+    // which still accepts any JSON) must keep listing unchanged: the contract
+    // is enforced on the REST write path only, so no migration is needed.
+    let state = common::test_state();
+    state
+        .edge_repo
+        .insert(NewEdge {
+            source: agent_id(0x3E),
+            target: agent_id(0x3F),
+            edge_type: aa_core::topology::EdgeType::Messages,
+            metadata: Some(json!({"weight": 2, "nested": {"a": [1, 2]}})),
+        })
+        .await
+        .unwrap();
+    let (status, listed) = get_json(build_app(state), "/api/v1/topology/edges").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        listed["edges"][0]["metadata"],
+        json!({"weight": 2, "nested": {"a": [1, 2]}})
+    );
+}
+
+#[tokio::test]
+async fn report_edge_oversized_metadata_json_returns_400() {
+    // AAASM-6525: metadata_json is bounded before it is parsed or stored.
+    let app = common::test_app();
+    let big = format!(r#"{{"k":"{}"}}"#, "a".repeat(20 * 1024));
+    let (status, body) = post_edge(
+        app,
+        json!({
+            "source_agent_id": hex(0x14),
+            "target_agent_id": hex(0x15),
+            "edge_type": "messages",
+            "metadata_json": big
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["detail"].as_str().unwrap_or_default().contains("exceeds"),
+        "{body}"
+    );
+}
+
+// ── metadata_json limits at their exact edges (AAASM-6525) ───────────────────
+//
+// A guard that is off by one, or that counts characters instead of bytes, passes
+// every test that stays far from its limit. Each limit is pinned at the value
+// itself (accepted) and one past it (refused).
+
+/// A flat metadata document of `count` entries whose keys are `key_len` bytes and
+/// whose values are `value_len` bytes.
+fn flat_metadata(count: usize, key_len: usize, value_len: usize) -> String {
+    let map: serde_json::Map<String, Value> = (0..count)
+        .map(|i| (format!("{i:0>key_len$}"), Value::String("v".repeat(value_len))))
+        .collect();
+    serde_json::to_string(&map).unwrap()
+}
+
+/// A flat document of exactly `total` bytes: 16 entries with 1000-byte values plus
+/// a `last` entry whose value is padded to reach `total`.
+fn flat_metadata_of_len(total: usize) -> String {
+    let mut map: serde_json::Map<String, Value> = (0..16)
+        .map(|i| (format!("k{i:02}"), Value::String("v".repeat(1000))))
+        .collect();
+    map.insert("last".into(), Value::String(String::new()));
+    let base = serde_json::to_string(&map).unwrap().len();
+    let pad = total - base;
+    assert!(pad <= 1024, "padding {pad} would break the per-value limit");
+    map.insert("last".into(), Value::String("p".repeat(pad)));
+    let doc = serde_json::to_string(&map).unwrap();
+    assert_eq!(doc.len(), total);
+    doc
+}
+
+#[tokio::test]
+async fn report_edge_metadata_total_size_is_accepted_at_the_limit_and_refused_one_byte_over() {
+    let (status, body) = post_with_metadata(0xa0, 0xa1, &flat_metadata_of_len(16 * 1024)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = post_with_metadata(0xa2, 0xa3, &flat_metadata_of_len(16 * 1024 + 1)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // "exceeds depth" is the depth guard's text, so name the size guard's own wording.
+    assert!(detail(&body).contains("exceeds 16384 bytes"), "{body}");
+}
+
+#[tokio::test]
+async fn report_edge_metadata_entry_count_is_accepted_at_32_and_refused_at_33() {
+    let (status, body) = post_with_metadata(0xa4, 0xa5, &flat_metadata(32, 2, 1)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = post_with_metadata(0xa6, 0xa7, &flat_metadata(33, 2, 1)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(detail(&body).contains("more than 32 entries"), "{body}");
+}
+
+#[tokio::test]
+async fn report_edge_metadata_key_length_is_accepted_at_64_bytes_and_refused_at_65_or_empty() {
+    let (status, body) = post_with_metadata(0xa8, 0xa9, &flat_metadata(1, 64, 1)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    for (name, doc) in [
+        ("65 bytes", flat_metadata(1, 65, 1)),
+        ("empty", r#"{"":"v"}"#.to_string()),
+    ] {
+        let (status, body) = post_with_metadata(0xaa, 0xab, &doc).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {body}");
+        assert!(detail(&body).contains("keys must be 1 to 64 bytes"), "{name}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn report_edge_metadata_value_length_is_accepted_at_1024_bytes_and_refused_at_1025() {
+    let (status, body) = post_with_metadata(0xac, 0xad, &flat_metadata(1, 3, 1024)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = post_with_metadata(0xae, 0xaf, &flat_metadata(1, 3, 1025)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(detail(&body).contains("longer than 1024 bytes"), "{body}");
+}
+
+#[tokio::test]
+async fn report_edge_metadata_limits_count_bytes_not_characters() {
+    // 'é' is 2 bytes: 512 of them are exactly 1024 bytes, 513 are 1026 bytes but
+    // only 513 characters, so a character-counting guard would wrongly accept it.
+    let value_ok = serde_json::to_string(&json!({ "k": "é".repeat(512) })).unwrap();
+    let (status, body) = post_with_metadata(0xb0, 0xb1, &value_ok).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let value_over = serde_json::to_string(&json!({ "k": "é".repeat(513) })).unwrap();
+    let (status, body) = post_with_metadata(0xb2, 0xb3, &value_over).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(detail(&body).contains("longer than 1024 bytes"), "{body}");
+    // The same for keys: 33 'é' are 66 bytes (over 64) though only 33 characters.
+    let key_over = serde_json::to_string(&json!({ "é".repeat(33): "v" })).unwrap();
+    let (status, body) = post_with_metadata(0xb4, 0xb5, &key_over).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(detail(&body).contains("keys must be 1 to 64 bytes"), "{body}");
+}
+
 // ── parse_agent_id: wrong-length hex string ──────────────────────────────────
 
 #[tokio::test]
