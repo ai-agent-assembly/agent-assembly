@@ -14,6 +14,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::auth::scope::{RequireRead, RequireWrite, Scope};
 use crate::auth::AuthenticatedCaller;
+use crate::bounded_json::{ensure_max_depth, BoundedJsonError};
 use crate::destinations::connectors::slack::SlackConnector;
 use crate::destinations::connectors::webhook::WebhookConnector;
 use crate::destinations::connectors::{ConnectorError, DispatchRequest, NotificationConnector};
@@ -249,6 +250,11 @@ pub struct ConnectorFailedBody {
     pub connector_body: String,
 }
 
+/// Largest accepted create/update body (bytes); destination configs are small (AAASM-6525).
+const MAX_DESTINATION_BODY_BYTES: usize = 64 * 1024;
+/// Deepest accepted nesting in a destination body.
+const MAX_DESTINATION_BODY_DEPTH: usize = 32;
+
 // ── Error helpers ───────────────────────────────────────────────────────────
 
 fn validation_error_to_problem(e: ValidationError) -> ProblemDetail {
@@ -259,7 +265,28 @@ fn validation_error_to_problem(e: ValidationError) -> ProblemDetail {
     ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail(detail)
 }
 
+/// AAASM-6525: depth bound for a destination body; the byte-length bound is
+/// compared inline against its named constant in each parser, in the same
+/// function as the serde call it guards.
+fn destination_body_too_deep(bytes: &[u8]) -> Result<(), ProblemDetail> {
+    ensure_max_depth(bytes, MAX_DESTINATION_BODY_DEPTH)
+        .map_err(|e| ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail(e.to_string()))
+}
+
+fn destination_body_too_large() -> ProblemDetail {
+    ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail(
+        BoundedJsonError::TooLarge {
+            max_bytes: MAX_DESTINATION_BODY_BYTES,
+        }
+        .to_string(),
+    )
+}
+
 fn parse_create_body(bytes: &[u8]) -> Result<CreateDestinationRequest, ProblemDetail> {
+    if bytes.len() > MAX_DESTINATION_BODY_BYTES {
+        return Err(destination_body_too_large());
+    }
+    destination_body_too_deep(bytes)?;
     serde_json::from_slice::<CreateDestinationRequest>(bytes).map_err(|e| {
         let msg = e.to_string();
         // serde reports unknown discriminator values like `unknown variant
@@ -275,6 +302,10 @@ fn parse_create_body(bytes: &[u8]) -> Result<CreateDestinationRequest, ProblemDe
 }
 
 fn parse_update_body(bytes: &[u8]) -> Result<UpdateDestinationRequest, ProblemDetail> {
+    if bytes.len() > MAX_DESTINATION_BODY_BYTES {
+        return Err(destination_body_too_large());
+    }
+    destination_body_too_deep(bytes)?;
     serde_json::from_slice::<UpdateDestinationRequest>(bytes).map_err(|e| {
         let msg = e.to_string();
         if msg.contains("unknown variant") {
