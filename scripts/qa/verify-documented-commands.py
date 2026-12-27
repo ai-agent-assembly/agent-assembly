@@ -297,10 +297,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "in this file invokes directly.",
     ("docs/src/quick-start/installation.md", "Pin a version or change the install directory",
      "# Install a specific release tag (default: latest)\n"
-     "AASM_VERSION=v0.0.1-rc.8 curl -sSf https://agent-assembly.com/install.sh | sh\n"
+     "curl -sSf https://agent-assembly.com/install.sh | AASM_VERSION=v0.0.1-rc.8 sh\n"
      "\n"
      "# Install to a custom directory\n"
-     "AASM_INSTALL_DIR=/usr/local/bin curl -sSf https://agent-assembly.com/install.sh | sh"):
+     "curl -sSf https://agent-assembly.com/install.sh | AASM_INSTALL_DIR=/usr/local/bin sh"):
         "same curl | sh network-install pattern, pinned to a specific "
         "published release tag.",
     ("docs/src/quick-start/installation.md", "Supply-chain verification (checksum + cosign)",
@@ -363,9 +363,9 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "repo's own security rules; needs a published release.",
     ("README.md", "Install the CLI",
      "# Pin a specific version\n"
-     "AASM_VERSION=v0.0.1-rc.8 curl -sSf https://agent-assembly.com/install.sh | sh\n\n"
+     "curl -sSf https://agent-assembly.com/install.sh | AASM_VERSION=v0.0.1-rc.8 sh\n\n"
      "# Custom install directory\n"
-     "AASM_INSTALL_DIR=/usr/local/bin curl -sSf https://agent-assembly.com/install.sh | sh"):
+     "curl -sSf https://agent-assembly.com/install.sh | AASM_INSTALL_DIR=/usr/local/bin sh"):
         "same curl | sh network-install pattern, pinned to a release tag.",
     ("README.md", "Install additional components",
      "# CLI + local runtime\n"
@@ -598,8 +598,17 @@ def _executor_env(home: str, **extra: str) -> dict[str, str]:
 def _cleanup_homes() -> None:
     import shutil
 
+    # AASM_DOCVERIFY_KEEP_HOMES=1 retains the throwaway HOME roots: for an
+    # environment that forbids deleting even a run's own scratch space, and so a
+    # failed run can be inspected. Default behaviour (removal) is unchanged. The
+    # roots are still unregistered so the process never reuses them.
+    keep = os.environ.get("AASM_DOCVERIFY_KEEP_HOMES") == "1"
     while _THROWAWAY_HOMES:
-        shutil.rmtree(_THROWAWAY_HOMES.pop(), ignore_errors=True)
+        home = _THROWAWAY_HOMES.pop()
+        if keep:
+            print(f"RETAINED throwaway HOME: {home}")
+        else:
+            shutil.rmtree(home, ignore_errors=True)
     _DOC_HOME.clear()
     _START_HOME.clear()
 
