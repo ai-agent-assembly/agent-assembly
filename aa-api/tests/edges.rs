@@ -687,7 +687,8 @@ async fn report_edge_metadata_total_size_is_accepted_at_the_limit_and_refused_on
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let (status, body) = post_with_metadata(0xa2, 0xa3, &flat_metadata_of_len(16 * 1024 + 1)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(detail(&body).contains("exceeds"), "{body}");
+    // "exceeds depth" is the depth guard's text, so name the size guard's own wording.
+    assert!(detail(&body).contains("exceeds 16384 bytes"), "{body}");
 }
 
 #[tokio::test]
@@ -732,6 +733,7 @@ async fn report_edge_metadata_limits_count_bytes_not_characters() {
     let value_over = serde_json::to_string(&json!({ "k": "é".repeat(513) })).unwrap();
     let (status, body) = post_with_metadata(0xb2, 0xb3, &value_over).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(detail(&body).contains("longer than 1024 bytes"), "{body}");
     // The same for keys: 33 'é' are 66 bytes (over 64) though only 33 characters.
     let key_over = serde_json::to_string(&json!({ "é".repeat(33): "v" })).unwrap();
     let (status, body) = post_with_metadata(0xb4, 0xb5, &key_over).await;
