@@ -350,8 +350,13 @@ pub(crate) fn settle(guard: &mut WorkspaceTxGuard, exit_code: Option<i32>, plan:
 
     if exit_code == Some(0) {
         // commit() consumes the transaction, so measure the change set first: a
-        // protected-path refusal then names the refused change by content.
-        let change_digest = tx.change_set_digest().ok();
+        // protected-path refusal then names the refused change by content. Only
+        // measured when a refusal is possible: it re-hashes the whole staged tree.
+        let change_digest = if !plan.protected.is_empty() && !plan.approved {
+            tx.change_set_digest().ok()
+        } else {
+            None
+        };
         match tx.commit(&plan.protected, plan.approved) {
             Ok(outcome) => {
                 if let Some(root) = &state_dir_root {
