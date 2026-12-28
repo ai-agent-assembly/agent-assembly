@@ -933,7 +933,7 @@ const BODY_DEPTH_LIMIT: usize = 32;
 
 /// Create body of exactly `total` bytes, padded through the `name` string.
 fn create_body_of_len(total: usize) -> String {
-    let fixed = format!(r#"{{"name":"","kind":"webhook","config":{{}},"enabled":true}}"#);
+    let fixed = r#"{"name":"","kind":"webhook","config":{},"enabled":true}"#;
     let body = format!(
         r#"{{"name":"{}","kind":"webhook","config":{{}},"enabled":true}}"#,
         "n".repeat(total - fixed.len())
