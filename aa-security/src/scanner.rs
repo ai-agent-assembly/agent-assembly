@@ -775,11 +775,18 @@ fn token_end(text: &str, from: usize) -> usize {
 /// header**, matched ASCII case-insensitively like BEGIN is: a decoy
 /// `-----END <other>-----` placed ahead of the body must not end the span early.
 /// With no matching END (a truncated paste, or a header quoted on its own) the
-/// span ends at the first `"` after the header, the end of the JSON string a
-/// governed agent controls, and otherwise at the end of the input; it never
-/// reaches into a later field. A decoy END that carries the same label can still
-/// end the span early, so this narrows evasion rather than closing it (ADR 0015:
-/// DLP is one control among several).
+/// span ends at the first unescaped `"` after the header, the end of the JSON
+/// string a governed agent controls, and otherwise at the end of the input.
+///
+/// Known residuals, accepted rather than closed (ADR 0015: redaction is
+/// fail-safe and DLP is one control among several):
+/// * A matching END anywhere later is honoured even across a field boundary, so
+///   an agent that writes both a BEGIN and a matching END in two strings erases
+///   the fields between them from the redacted text. Bounding that search at a
+///   quote would instead let the agent put a `"` ahead of its body and leave the
+///   body to the entropy pass alone, which is the leak AAASM-6553 closes.
+/// * A same-label decoy END ahead of the body ends the span early, and so does
+///   a `"` placed ahead of the body when the block has no END at all.
 fn pem_block_end(text: &str, header_start: usize, header_end: usize) -> usize {
     const BEGIN: &str = "-----BEGIN ";
     const DASHES: &str = "-----";
@@ -797,15 +804,42 @@ fn pem_block_end(text: &str, header_start: usize, header_end: usize) -> usize {
             return header_end + rel + end_marker.len();
         }
     }
-    text[header_end..]
-        .find('"')
-        .map_or(text.len(), |quote| header_end + quote)
+    unescaped_quote_or_end(text, header_end)
+}
+
+/// Offset of the first `"` at or after `from` that is not backslash-escaped,
+/// else the end of `text`. A `\"` inside a JSON string is part of its value, so
+/// it must not end the span.
+fn unescaped_quote_or_end(text: &str, from: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut i = from;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'"' => return i,
+            _ => i += 1,
+        }
+    }
+    text.len()
 }
 
 /// Offset of the first ASCII-case-insensitive occurrence of `needle` in `hay`.
 /// `needle` is ASCII, so a match always starts on a UTF-8 character boundary.
+///
+/// Jumps between occurrences of the needle's first byte (`-`, which a base64 body
+/// never contains) instead of comparing every window, so a long body is skipped
+/// at scan speed.
 fn find_ascii_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    hay.windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle))
+    let first = *needle.first()?;
+    let mut from = 0;
+    while from + needle.len() <= hay.len() {
+        let at = from + hay[from..].iter().position(|&b| b == first)?;
+        if hay.get(at..at + needle.len())?.eq_ignore_ascii_case(needle) {
+            return Some(at);
+        }
+        from = at + 1;
+    }
+    None
 }
 
 /// Returns `true` if `s` matches the SSN format `DDD-DD-DDDD` exactly.
