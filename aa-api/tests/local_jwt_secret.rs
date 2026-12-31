@@ -61,3 +61,27 @@ async fn the_operators_api_key_still_authenticates() {
 
     assert_eq!(status_with_bearer(&app, &key).await, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn a_token_the_process_issued_itself_still_verifies() {
+    // The per-process secret must reach the signer and verifier as one value, or
+    // every legitimately issued token would be refused after the fix.
+    let key = aa_api::auth::api_key::ApiKey::generate().as_str().to_string();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let paths = LocalDurablePaths {
+        registry_db: tmp.path().join("local.db"),
+        audit_jsonl_dir: tmp.path().join("audit-jsonl"),
+        audit_db: tmp.path().join("audit.db"),
+        policy_history_dir: tmp.path().join("policy-history"),
+    };
+    let state = AppState::local_hardened_at(LocalAuth::ApiKey { key }, paths)
+        .await
+        .expect("local_hardened_at");
+    let issued = state
+        .jwt_signer
+        .sign("operator", &[Scope::Admin])
+        .expect("sign with the process signer");
+    let app = build_app(state);
+
+    assert_eq!(status_with_bearer(&app, &issued).await, StatusCode::OK);
+}
