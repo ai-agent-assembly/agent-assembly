@@ -2675,6 +2675,18 @@ mod tests {
         );
     }
 
+    /// AAASM-6553 review: with no matching END the span ends at the first
+    /// *unescaped* quote. A `\"` inside the string is part of its value, so the
+    /// span must run past it to the real closing quote, or the redacted JSON
+    /// would close the string early and no longer parse.
+    #[test]
+    fn pem_unterminated_header_skips_escaped_quotes() {
+        let scanner = CredentialScanner::new();
+        let text = r#"{"a":"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA2a2rwplB\"QUFB","b":"keep me"}"#;
+        let redacted = scanner.scan(text).redact(text);
+        assert_eq!(redacted, r#"{"a":"[REDACTED:RsaPrivateKey]","b":"keep me"}"#);
+    }
+
     /// AAASM-6553 review: the span ends at the END marker that matches the BEGIN
     /// header's own label. A decoy `-----END <other>-----` placed before the body
     /// must not end the span early and leave the body to the entropy pass alone.
