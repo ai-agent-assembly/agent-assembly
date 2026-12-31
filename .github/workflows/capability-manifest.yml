@@ -99,6 +99,10 @@ jobs:
               - 'governance/**'
               - 'schemas/capability-manifest/**'
               - 'scripts/validate_capability_manifest.py'
+              - 'scripts/capability_manifest_age_summary.py'
+              - 'scripts/qa/manifest_evidence_ledger.py'
+              - 'scripts/tests/test_manifest_evidence_ledger.py'
+              - 'scripts/tests/test_capability_manifest_age_summary.py'
               # AAASM-6144. The whole directory, not just this workflow file,
               # because rule R17 reads it twice and asserts both readings:
               #   1. `len(workflows)` — the file count, which any add, rename or
@@ -156,7 +160,7 @@ jobs:
         with:
           node-version: '22'
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 
@@ -176,6 +180,27 @@ jobs:
 
       - name: Evidence, vocabulary and distribution rules
         run: python scripts/validate_capability_manifest.py
+
+      # AAASM-6550. Read-only: surfaces the R11 deadline in the job summary and as an annotation
+      # (the validator's own warning is log-only). It does not judge or relax R11, and runs even
+      # when the validator step fails so the expiry stays visible.
+      # AAASM-6550. The evidence ledger and the age summary have offline unit tests (temp git repos,
+      # no network). Explicit paths and a nonzero count: a deleted or renamed file, or an empty
+      # discovery, must turn this red rather than run zero tests.
+      - name: Ledger and age-summary unit tests
+        run: |
+          set -o pipefail
+          # The log lives in RUNNER_TEMP (not the checkout); unittest's own exit status is kept through tee.
+          log="$RUNNER_TEMP/ledger-unit.log"
+          python -m unittest -v scripts/tests/test_manifest_evidence_ledger.py scripts/tests/test_capability_manifest_age_summary.py 2>&1 | tee "$log"
+          rc="${PIPESTATUS[0]}"
+          n="$(sed -n 's/^Ran \([0-9][0-9]*\) tests\? in .*/\1/p' "$log" | tail -1)"
+          test -n "$n" && test "$n" -gt 0 || { echo "no unit tests ran"; exit 1; }
+          exit "$rc"
+
+      - name: Evidence age and R11 deadline (summary)
+        if: always()
+        run: python scripts/capability_manifest_age_summary.py | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Proves the gate can still go red. Every rule has a fixture that must
       # fail for that rule specifically, plus a positive control that must pass;
@@ -206,7 +231,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 

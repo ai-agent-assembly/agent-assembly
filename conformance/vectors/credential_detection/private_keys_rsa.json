@@ -5,5 +5,5 @@
     { "kind": "RsaPrivateKey", "offset": 4 },
     { "kind": "GenericHighEntropy", "offset": 36 }
   ],
-  "expected_redacted": "KEY=[REDACTED:RsaPrivateKey]\n[REDACTED:GenericHighEntropy]\n-----END RSA PRIVATE KEY-----"
+  "expected_redacted": "KEY=[REDACTED:RsaPrivateKey]"
 }

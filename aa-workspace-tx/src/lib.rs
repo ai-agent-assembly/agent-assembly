@@ -184,6 +184,12 @@ impl WorkspaceTransaction {
         Ok(())
     }
 
+    /// Content-bound digest of the current staged change set against the base
+    /// manifest recorded at open. See [`commit::change_set_digest`].
+    pub fn change_set_digest(&self) -> io::Result<aa_isolation::WorkspaceDigest> {
+        commit::change_set_digest(&self.base_manifest, self.state.staged_dir())
+    }
+
     /// Attempt to commit the transaction. See [`commit::commit`] for the
     /// full fail-closed decision sequence; this is a thin `self`-consuming
     /// wrapper that updates `self.status` to match the outcome.

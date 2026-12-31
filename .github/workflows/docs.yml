@@ -512,7 +512,7 @@ jobs:
       # value (not just an annotation), which needs Python >= 3.10 — same
       # "don't rely on the runner's default python3" reasoning as
       # version-drift's setup-python step below.
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -531,7 +531,7 @@ jobs:
         uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable branch @ 2026-06-27
 
       - name: Cache cargo build
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Verify README "Getting Started" build command
         run: cargo build --workspace --exclude aa-ebpf
@@ -573,7 +573,7 @@ jobs:
 
       # The propagator uses `tomllib` (Python 3.11+); pin 3.12 rather than rely
       # on the runner's default `python3`, which is not guaranteed to be ≥3.11.
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 

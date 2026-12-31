@@ -5761,7 +5761,7 @@ export interface components {
         ReportEdgeRequest: {
             /** @description Edge semantic type (e.g. `"messages"`, `"delegates_to"`). */
             edge_type: string;
-            /** @description Optional metadata JSON string. */
+            /** @description Optional metadata as a JSON-encoded flat object of string keys to string values (at most 32 entries, keys up to 64 bytes, values up to 1024 bytes, 16 KiB in total). Nested objects, arrays, numbers, booleans and null are rejected with 400. */
             metadata_json?: string | null;
             /** @description Hex-encoded source agent ID. */
             source_agent_id: string;

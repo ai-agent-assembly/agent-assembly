@@ -20,7 +20,9 @@ use aa_gateway::{AgentRecord, AgentRegistry, AgentStatus};
 
 use aa_proto::assembly::approval::v1::approval_service_client::ApprovalServiceClient;
 use aa_proto::assembly::approval::v1::approval_service_server::ApprovalServiceServer;
-use aa_proto::assembly::approval::v1::{ApprovalDecisionType, DecideRequest, ListPendingRequest};
+use aa_proto::assembly::approval::v1::{
+    ApprovalDecisionType, DecideRequest, ListPendingRequest, WatchApprovalsRequest,
+};
 use aa_proto::assembly::gateway::v1::invalidation_service_client::InvalidationServiceClient;
 use aa_proto::assembly::gateway::v1::invalidation_service_server::InvalidationServiceServer;
 use aa_proto::assembly::gateway::v1::{subscribe_request::Kind, SubscribeInitial, SubscribeRequest};
@@ -161,12 +163,14 @@ async fn approval_decide_without_token_is_rejected() {
     assert_eq!(err.code(), tonic::Code::Unauthenticated);
 }
 
+// AAASM-6554 — an agent-registration credential is the governed workload itself, so
+// even a same-tenant agent must not decide an approval (it could approve the request
+// that gates its own action). The request stays pending.
 #[tokio::test]
-async fn approval_decide_same_tenant_succeeds_and_attributes_caller() {
+async fn approval_decide_same_tenant_agent_credential_is_permission_denied() {
     let registry = Arc::new(AgentRegistry::new());
-    let agent_key = [0xABu8; 16];
     registry
-        .register(agent_record(agent_key, "tok-team-a", Some("team-a")))
+        .register(agent_record([0xABu8; 16], "tok-team-a", Some("team-a")))
         .unwrap();
     let queue = ApprovalQueue::new();
     let id = Uuid::new_v4();
@@ -179,11 +183,10 @@ async fn approval_decide_same_tenant_succeeds_and_attributes_caller() {
     .await;
 
     let mut client = ApprovalServiceClient::connect(format!("http://{addr}")).await.unwrap();
-    let resp = client
+    let err = client
         .decide(with_token(
             tonic::Request::new(DecideRequest {
                 request_id: id.to_string(),
-                // Forged operator string in the body must be ignored.
                 decided_by: "spoofed-operator".to_string(),
                 decision: ApprovalDecisionType::Approved.into(),
                 reason: String::new(),
@@ -191,19 +194,9 @@ async fn approval_decide_same_tenant_succeeds_and_attributes_caller() {
             "tok-team-a",
         ))
         .await
-        .unwrap()
-        .into_inner();
-    assert!(resp.success, "same-tenant authenticated decide should succeed");
-
-    // The audited `decided_by` is the verified caller's agent UUID, not the body.
-    let expected = Uuid::from_bytes(agent_key).to_string();
-    match queue.get_by_id(id).expect("decided request is recorded") {
-        ApprovalLookup::Resolved(record) => {
-            assert_eq!(record.decided_by, expected, "decided_by must derive from the caller");
-            assert_ne!(record.decided_by, "spoofed-operator");
-        }
-        ApprovalLookup::Pending(_) => panic!("request should be resolved after decide"),
-    }
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::PermissionDenied);
+    assert!(matches!(queue.get_by_id(id), Some(ApprovalLookup::Pending(_))));
 }
 
 #[tokio::test]
@@ -240,6 +233,47 @@ async fn approval_decide_cross_tenant_is_permission_denied() {
 
     // The cross-tenant request must remain undecided (still pending).
     assert!(matches!(queue.get_by_id(id), Some(ApprovalLookup::Pending(_))));
+}
+
+#[tokio::test]
+async fn approval_watch_only_streams_the_callers_tenant() {
+    // AAASM-6555: a team-a credential must never receive team-b approval events.
+    let registry = Arc::new(AgentRegistry::new());
+    registry
+        .register(agent_record([0x01u8; 16], "tok-team-a", Some("team-a")))
+        .unwrap();
+    let queue = ApprovalQueue::new();
+    let addr = start_secured_server(
+        Arc::clone(&registry),
+        Arc::clone(&queue),
+        Arc::new(InMemorySecretsStore::new()),
+    )
+    .await;
+
+    let mut client = ApprovalServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let mut stream = client
+        .watch_approvals(with_token(tonic::Request::new(WatchApprovalsRequest {}), "tok-team-a"))
+        .await
+        .unwrap()
+        .into_inner();
+
+    // Foreign tenant first, then the caller's own: a leak would surface the
+    // foreign event as the first message.
+    let foreign = Uuid::new_v4();
+    let own = Uuid::new_v4();
+    queue.submit(approval_request(foreign, Some("team-b")));
+    queue.submit(approval_request(own, Some("team-a")));
+
+    let first = tokio::time::timeout(std::time::Duration::from_secs(5), stream.message())
+        .await
+        .expect("an event for the caller's own team should arrive")
+        .unwrap()
+        .expect("stream should not be closed");
+    assert_eq!(
+        first.request_id,
+        own.to_string(),
+        "only the caller's tenant may be streamed"
+    );
 }
 
 #[tokio::test]

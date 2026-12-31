@@ -566,7 +566,7 @@ def check_vocabulary_constants(rep: Report) -> None:
         )
 
 
-def check_meta(doc: dict, rep: Report, use_git: bool) -> str | None:
+def check_meta(doc: dict, rep: Report, use_git: bool, today: _dt.date | None = None) -> str | None:
     meta = doc.get("meta") or {}
     tree = meta.get("evidence_tree")
     where = "meta"
@@ -602,7 +602,9 @@ def check_meta(doc: dict, rep: Report, use_git: bool) -> str | None:
         except ValueError:
             rep.error(where, "R11", f"evidence_date {date_text!r} is not an ISO 8601 date")
         else:
-            age = (_dt.date.today() - derived).days
+            # `today` is injectable ONLY so the fixture harness can pin a clock (AAASM / SPE-557);
+            # the release gate and CI never pass it, so they judge freshness by the real date.
+            age = ((today or _dt.date.today()) - derived).days
             if age > STALE_ERROR_DAYS:
                 rep.error(
                     where,
@@ -1891,7 +1893,9 @@ def check_channel_vocabulary(doc: dict, rep: Report) -> None:
         )
 
 
-def validate(doc: dict, rep: Report, use_git: bool, is_canonical: bool = False) -> None:
+def validate(
+    doc: dict, rep: Report, use_git: bool, is_canonical: bool = False, today: _dt.date | None = None
+) -> None:
     check_vocabulary_constants(rep)
 
     version = str(doc.get("manifest_version", ""))
@@ -1910,7 +1914,7 @@ def validate(doc: dict, rep: Report, use_git: bool, is_canonical: bool = False) 
         return
 
     meta = doc.get("meta") or {}
-    tree = check_meta(doc, rep, use_git)
+    tree = check_meta(doc, rep, use_git, today)
 
     rows = doc.get("capabilities") or []
     if not rows:
@@ -2021,7 +2025,13 @@ def validate(doc: dict, rep: Report, use_git: bool, is_canonical: bool = False) 
     check_channel_vocabulary(doc, rep)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None, today: _dt.date | None = None) -> int:
+    """CLI entry. `today` is for IMPORTERS only (governance/testdata/validate_at.py, SPE-557).
+
+    There is deliberately no command-line flag for it: a clock override reachable from the
+    production invocation could be passed by a workflow or release step and silently excuse R11.
+    The CLI always judges freshness by the real date.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument(
         "--manifest", type=pathlib.Path, default=MANIFEST, help="path to the manifest YAML"
@@ -2035,7 +2045,7 @@ def main() -> int:
             "those are the checks that distinguish a cited path from a real one."
         ),
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     try:
         doc = yaml.safe_load(args.manifest.read_text(encoding="utf-8"))
@@ -2083,7 +2093,9 @@ def main() -> int:
         is_canonical = args.manifest.resolve() == MANIFEST.resolve()
     except OSError:
         is_canonical = False
-    validate(doc, rep, use_git, is_canonical)
+    validate(doc, rep, use_git, is_canonical, today)
+    if today is not None:
+        rep.warn("clock", "CLOCK", f"R11 evidence age was judged against the injected test clock {today.isoformat()}, not the real date")
 
     for line in rep.counts:
         print(f"count: {line}")
