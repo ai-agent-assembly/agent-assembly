@@ -577,7 +577,7 @@ impl CredentialScanner {
             // ADR 0015 §2/§5.1 (AAASM-6553): extend a PEM private-key finding
             // through the whole block so no body line stays in the clear.
             if kind.is_pem_private_key() {
-                end = end.max(pem_block_end(text, mat.end()));
+                end = end.max(pem_block_end(text, mat.start(), mat.end()));
             }
             findings.push(CredentialFinding::new(kind, offset, end));
         }
@@ -761,28 +761,51 @@ fn token_end(text: &str, from: usize) -> usize {
 }
 
 /// Byte index to which a PEM private-key finding must extend so no body line is
-/// left in the clear: just past the closing dashes of the block's
-/// `-----END …-----` marker, or the end of `text` when the block is unterminated.
+/// left in the clear.
 ///
 /// ADR 0015 §2/§5.1 (AAASM-4946, AAASM-6553). The literal detector matches only
 /// the `-----BEGIN … PRIVATE KEY-----` header; the body is otherwise covered
 /// only where the length/entropy-gated base64 pass happens to flag it. Any
 /// body line the gate misses (a short tail, or a 20+ char final line of
 /// ordinary entropy) would survive redact-and-pass and audit records, so the
-/// span always runs through the whole block. The extended span subsumes the
+/// span runs through the whole block. The extended span subsumes the
 /// overlapping `GenericHighEntropy` body span per §2, giving one label.
 ///
-/// An unterminated block (a truncated paste) redacts to the end of the input:
-/// over-redacting trailing text is the fail-safe side of that trade-off.
-fn pem_block_end(text: &str, header_end: usize) -> usize {
-    let Some(end_rel) = text[header_end..].find("-----END") else {
-        return text.len();
-    };
-    let after_end_keyword = header_end + end_rel + "-----END".len();
-    match text[after_end_keyword..].find("-----") {
-        Some(closing) => after_end_keyword + closing + "-----".len(),
-        None => text.len(),
+/// The block ends at the END marker carrying the **same label as the BEGIN
+/// header**, matched ASCII case-insensitively like BEGIN is: a decoy
+/// `-----END <other>-----` placed ahead of the body must not end the span early.
+/// With no matching END (a truncated paste, or a header quoted on its own) the
+/// span ends at the first `"` after the header, the end of the JSON string a
+/// governed agent controls, and otherwise at the end of the input; it never
+/// reaches into a later field. A decoy END that carries the same label can still
+/// end the span early, so this narrows evasion rather than closing it (ADR 0015:
+/// DLP is one control among several).
+fn pem_block_end(text: &str, header_start: usize, header_end: usize) -> usize {
+    const BEGIN: &str = "-----BEGIN ";
+    const DASHES: &str = "-----";
+    let header = &text.as_bytes()[header_start..header_end];
+    let label = (header.len() > BEGIN.len() + DASHES.len()
+        && header[..BEGIN.len()].eq_ignore_ascii_case(BEGIN.as_bytes())
+        && header.ends_with(DASHES.as_bytes()))
+    .then(|| &header[BEGIN.len()..header.len() - DASHES.len()]);
+    if let Some(label) = label {
+        let mut end_marker = Vec::with_capacity(label.len() + 14);
+        end_marker.extend_from_slice(b"-----END ");
+        end_marker.extend_from_slice(label);
+        end_marker.extend_from_slice(DASHES.as_bytes());
+        if let Some(rel) = find_ascii_ci(&text.as_bytes()[header_end..], &end_marker) {
+            return header_end + rel + end_marker.len();
+        }
     }
+    text[header_end..]
+        .find('"')
+        .map_or(text.len(), |quote| header_end + quote)
+}
+
+/// Offset of the first ASCII-case-insensitive occurrence of `needle` in `hay`.
+/// `needle` is ASCII, so a match always starts on a UTF-8 character boundary.
+fn find_ascii_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w.eq_ignore_ascii_case(needle))
 }
 
 /// Returns `true` if `s` matches the SSN format `DDD-DD-DDDD` exactly.
