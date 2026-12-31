@@ -574,19 +574,10 @@ impl CredentialScanner {
             let kind = self.kinds[mat.pattern()].clone();
             let offset = mat.start();
             let mut end = token_end(text, mat.end());
-            // ADR 0015 §2/§5.1 (AAASM-4946): a PEM private-key block whose body
-            // is entropy-caught but ends in a base64 line too short for the
-            // run-length gate leaves that trailing line of key material in the
-            // clear. Extend the literal finding through the block's END marker
-            // so it subsumes the overlapping `GenericHighEntropy` body span and
-            // the short tail as one label. The trigger is narrow (see
-            // [`pem_short_tail_block_end`]) so the common-case PEM vectors —
-            // whose current spans are a documented, accepted residual — stay
-            // byte-identical.
+            // ADR 0015 §2/§5.1 (AAASM-6553): extend a PEM private-key finding
+            // through the whole block so no body line stays in the clear.
             if kind.is_pem_private_key() {
-                if let Some(block_end) = pem_short_tail_block_end(text, mat.end()) {
-                    end = end.max(block_end);
-                }
+                end = end.max(pem_block_end(text, mat.end()));
             }
             findings.push(CredentialFinding::new(kind, offset, end));
         }
@@ -769,60 +760,29 @@ fn token_end(text: &str, from: usize) -> usize {
         .unwrap_or(text.len())
 }
 
-/// Byte index just past the `-----END …-----` marker of the PEM private-key
-/// block whose header ended at `header_end`, **but only** when the block ends in
-/// a base64 line too short for the entropy pass to catch. Returns `None`
-/// otherwise, leaving the finding's header-only span untouched.
+/// Byte index to which a PEM private-key finding must extend so no body line is
+/// left in the clear: just past the closing dashes of the block's
+/// `-----END …-----` marker, or the end of `text` when the block is unterminated.
 ///
-/// ADR 0015 §2/§5.1 (AAASM-4946). The literal detector matches only a PEM key's
-/// `-----BEGIN … PRIVATE KEY-----` header; the base64 body is covered by the
-/// entropy pass, which length-gates base64 runs at [`BASE64_RUN_MIN_LEN`]. A
-/// block laid out as long body line(s) plus a short final line therefore leaks
-/// that final line (real key material) — the residual the reverted AAASM-4936
-/// change tried, and mis-implemented, to close.
+/// ADR 0015 §2/§5.1 (AAASM-4946, AAASM-6553). The literal detector matches only
+/// the `-----BEGIN … PRIVATE KEY-----` header; the body is otherwise covered
+/// only where the length/entropy-gated base64 pass happens to flag it. Any
+/// body line the gate misses (a short tail, or a 20+ char final line of
+/// ordinary entropy) would survive redact-and-pass and audit records, so the
+/// span always runs through the whole block. The extended span subsumes the
+/// overlapping `GenericHighEntropy` body span per §2, giving one label.
 ///
-/// The trigger is deliberately narrow so it partitions cleanly against the
-/// existing conformance vectors, which must stay byte-identical: extend **only**
-/// when the block body contains a base64 run of length ≥ [`BASE64_RUN_MIN_LEN`]
-/// (so the entropy pass emits an overlapping `GenericHighEntropy` finding the
-/// extended literal span subsumes per §2) **and** its final base64 run is
-/// shorter than that gate (the uncovered tail). A block whose only body line is
-/// itself short/low-entropy (its body already in the clear as a documented,
-/// accepted residual) has no long run and is left unchanged; a fully
-/// entropy-covered block has no short tail and is likewise left unchanged.
-fn pem_short_tail_block_end(text: &str, header_end: usize) -> Option<usize> {
-    let end_rel = text[header_end..].find("-----END")?;
-    let end_marker_start = header_end + end_rel;
-
-    // Measure the longest and the final contiguous base64 run in the block body
-    // (everything between the header line and the END marker). `=` padding and
-    // newlines are run separators, so a `wJ8=` tail measures as a run of 3.
-    let mut max_run = 0usize;
-    let mut last_run = 0usize;
-    let mut cur = 0usize;
-    for &b in &text.as_bytes()[header_end..end_marker_start] {
-        if is_base64_char(b) {
-            cur += 1;
-        } else if cur > 0 {
-            max_run = max_run.max(cur);
-            last_run = cur;
-            cur = 0;
-        }
+/// An unterminated block (a truncated paste) redacts to the end of the input:
+/// over-redacting trailing text is the fail-safe side of that trade-off.
+fn pem_block_end(text: &str, header_end: usize) -> usize {
+    let Some(end_rel) = text[header_end..].find("-----END") else {
+        return text.len();
+    };
+    let after_end_keyword = header_end + end_rel + "-----END".len();
+    match text[after_end_keyword..].find("-----") {
+        Some(closing) => after_end_keyword + closing + "-----".len(),
+        None => text.len(),
     }
-    if cur > 0 {
-        max_run = max_run.max(cur);
-        last_run = cur;
-    }
-
-    if max_run < BASE64_RUN_MIN_LEN || last_run == 0 || last_run >= BASE64_RUN_MIN_LEN {
-        return None;
-    }
-
-    // Consume through the END marker's closing dashes so the whole block —
-    // including the short trailing line and the marker — is inside the span.
-    let after_end_keyword = end_marker_start + "-----END".len();
-    let closing = text[after_end_keyword..].find("-----")?;
-    Some(after_end_keyword + closing + "-----".len())
 }
 
 /// Returns `true` if `s` matches the SSN format `DDD-DD-DDDD` exactly.
@@ -2606,39 +2566,27 @@ mod tests {
         );
     }
 
-    /// The common PEM case — a body fully covered by the entropy pass with no
-    /// short trailing line — must keep its existing span: the literal header
-    /// label and a separate `GenericHighEntropy` body label, with the END marker
-    /// (non-secret) in the clear. Guards against regressing to the reverted
-    /// universal block extension, which collapsed this to one label.
+    /// AAASM-6553: a body fully covered by the entropy pass also collapses to
+    /// one label spanning the whole block (END marker included). It no longer
+    /// keeps the old two-span layout (header label + separate entropy label).
     #[test]
-    fn pem_fully_covered_body_is_not_extended() {
+    fn pem_fully_covered_body_collapses_to_one_label() {
         let scanner = CredentialScanner::new();
         let text = "KEY=-----BEGIN EC PRIVATE KEY-----\n\
                     MHQCAQEEIOaRgVBExLFbHznv7gHsepSPpLUFKr\n\
                     -----END EC PRIVATE KEY-----";
         let redacted = scanner.scan(text).redact(text);
-        assert_eq!(
-            redacted, "KEY=[REDACTED:EcPrivateKey]\n[REDACTED:GenericHighEntropy]\n-----END EC PRIVATE KEY-----",
-            "fully entropy-covered PEM block must keep its two-span behaviour: {redacted}"
-        );
+        assert_eq!(redacted, "KEY=[REDACTED:EcPrivateKey]", "{redacted}");
     }
 
-    /// A PEM block whose single body line is itself short/low-entropy (no long
-    /// entropy-caught run) has no overlapping entropy span to subsume; its body
-    /// in the clear is a documented, accepted residual. It must be left unchanged
-    /// so the trigger stays narrow and the existing conformance vectors
-    /// (`private_keys_openssh`, `private_keys_pgp`, `private_keys_generic`) stay
-    /// byte-identical.
+    /// AAASM-6553: a short single-line body (previously a documented accepted
+    /// residual) is now inside the block span too.
     #[test]
-    fn pem_single_short_body_line_is_not_extended() {
+    fn pem_single_short_body_line_is_redacted() {
         let scanner = CredentialScanner::new();
         let text = "KEY=-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBGRkZGQBCACx\n-----END PGP PRIVATE KEY BLOCK-----";
         let redacted = scanner.scan(text).redact(text);
-        assert_eq!(
-            redacted, "KEY=[REDACTED:PgpPrivateKey]\n\nlQOYBGRkZGQBCACx\n-----END PGP PRIVATE KEY BLOCK-----",
-            "single-short-line PEM block must keep its header-only span: {redacted}"
-        );
+        assert_eq!(redacted, "KEY=[REDACTED:PgpPrivateKey]", "{redacted}");
     }
 
     /// AAASM-6553 (SPE-466): a PEM block whose **final** base64 line is 20+
@@ -4639,7 +4587,7 @@ mod tests {
         // word beside a secret that was found without this pass's help.
         //
         // The same property covers the entropy passes, which is what keeps
-        // `tok=<PAT> done` and a PEM block's `-----END` marker intact.
+        // `tok=<PAT> done` intact.
         let scanner = CredentialScanner::new();
         for (text, expected) in [
             (
@@ -4661,10 +4609,9 @@ mod tests {
         let pem = "KEY=-----BEGIN EC PRIVATE KEY-----\n\
                    MHQCAQEEIOaRgVBExLFbHznv7gHsepSPpLUFKr\n\
                    -----END EC PRIVATE KEY-----";
-        assert!(
-            scanner.scan(pem).redact(pem).contains("-----END EC PRIVATE KEY-----"),
-            "the END marker must not be swallowed into the body span"
-        );
+        // AAASM-6553: the block is one label through its END marker; the
+        // neighbour guarantee above is about *other* tokens, not the marker.
+        assert_eq!(scanner.scan(pem).redact(pem), "KEY=[REDACTED:EcPrivateKey]");
     }
 
     #[test]
