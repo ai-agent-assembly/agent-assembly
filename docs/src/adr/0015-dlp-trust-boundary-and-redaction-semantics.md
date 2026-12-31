@@ -183,6 +183,13 @@ may be picked up later as separate, false-positive-tested hardening tasks.
   (extend only for a short final line) left up to 19 bytes of key material on
   redact-and-pass and audit paths; the conformance vectors `private_keys_*` and the
   canonical golden were updated to the single-label shape.
+  The END marker must carry the BEGIN header's label (matched case-insensitively), and a
+  block with no matching END ends at the first unescaped quote, else end of input. Two
+  residuals are accepted, not closed: a matching END in a later string over-redacts the
+  fields between, and a same-label decoy END (or a quote placed ahead of a block that has
+  no END) can end the span early and leave the body to the entropy pass. The choice
+  favours secret protection over audit-record completeness; bounding the END search at a
+  quote would reopen the leak this item closes.
 - **Card/SSN spacing variants** below the current thresholds may evade until §5.2.
   Accepted as best-effort PII coverage; the authoritative path for regulated PII is
   policy + audit, not the heuristic alone.

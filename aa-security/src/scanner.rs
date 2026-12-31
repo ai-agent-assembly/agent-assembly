@@ -577,7 +577,7 @@ impl CredentialScanner {
             // ADR 0015 §2/§5.1 (AAASM-6553): extend a PEM private-key finding
             // through the whole block so no body line stays in the clear.
             if kind.is_pem_private_key() {
-                end = end.max(pem_block_end(text, mat.end()));
+                end = end.max(pem_block_end(text, mat.start(), mat.end()));
             }
             findings.push(CredentialFinding::new(kind, offset, end));
         }
@@ -761,28 +761,85 @@ fn token_end(text: &str, from: usize) -> usize {
 }
 
 /// Byte index to which a PEM private-key finding must extend so no body line is
-/// left in the clear: just past the closing dashes of the block's
-/// `-----END …-----` marker, or the end of `text` when the block is unterminated.
+/// left in the clear.
 ///
 /// ADR 0015 §2/§5.1 (AAASM-4946, AAASM-6553). The literal detector matches only
 /// the `-----BEGIN … PRIVATE KEY-----` header; the body is otherwise covered
 /// only where the length/entropy-gated base64 pass happens to flag it. Any
 /// body line the gate misses (a short tail, or a 20+ char final line of
 /// ordinary entropy) would survive redact-and-pass and audit records, so the
-/// span always runs through the whole block. The extended span subsumes the
+/// span runs through the whole block. The extended span subsumes the
 /// overlapping `GenericHighEntropy` body span per §2, giving one label.
 ///
-/// An unterminated block (a truncated paste) redacts to the end of the input:
-/// over-redacting trailing text is the fail-safe side of that trade-off.
-fn pem_block_end(text: &str, header_end: usize) -> usize {
-    let Some(end_rel) = text[header_end..].find("-----END") else {
-        return text.len();
-    };
-    let after_end_keyword = header_end + end_rel + "-----END".len();
-    match text[after_end_keyword..].find("-----") {
-        Some(closing) => after_end_keyword + closing + "-----".len(),
-        None => text.len(),
+/// The block ends at the END marker carrying the **same label as the BEGIN
+/// header**, matched ASCII case-insensitively like BEGIN is: a decoy
+/// `-----END <other>-----` placed ahead of the body must not end the span early.
+/// With no matching END (a truncated paste, or a header quoted on its own) the
+/// span ends at the first unescaped `"` after the header, the end of the JSON
+/// string a governed agent controls, and otherwise at the end of the input.
+///
+/// Known residuals, accepted rather than closed (ADR 0015: redaction is
+/// fail-safe and DLP is one control among several):
+/// * A matching END anywhere later is honoured even across a field boundary, so
+///   an agent that writes both a BEGIN and a matching END in two strings erases
+///   the fields between them from the redacted text. Bounding that search at a
+///   quote would instead let the agent put a `"` ahead of its body and leave the
+///   body to the entropy pass alone, which is the leak AAASM-6553 closes.
+/// * A same-label decoy END ahead of the body ends the span early, and so does
+///   a `"` placed ahead of the body when the block has no END at all.
+fn pem_block_end(text: &str, header_start: usize, header_end: usize) -> usize {
+    const BEGIN: &str = "-----BEGIN ";
+    const DASHES: &str = "-----";
+    let header = &text.as_bytes()[header_start..header_end];
+    let label = (header.len() > BEGIN.len() + DASHES.len()
+        && header[..BEGIN.len()].eq_ignore_ascii_case(BEGIN.as_bytes())
+        && header.ends_with(DASHES.as_bytes()))
+    .then(|| &header[BEGIN.len()..header.len() - DASHES.len()]);
+    if let Some(label) = label {
+        let mut end_marker = Vec::with_capacity(label.len() + 14);
+        end_marker.extend_from_slice(b"-----END ");
+        end_marker.extend_from_slice(label);
+        end_marker.extend_from_slice(DASHES.as_bytes());
+        if let Some(rel) = find_ascii_ci(&text.as_bytes()[header_end..], &end_marker) {
+            return header_end + rel + end_marker.len();
+        }
     }
+    unescaped_quote_or_end(text, header_end)
+}
+
+/// Offset of the first `"` at or after `from` that is not backslash-escaped,
+/// else the end of `text`. A `\"` inside a JSON string is part of its value, so
+/// it must not end the span.
+fn unescaped_quote_or_end(text: &str, from: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut i = from;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'"' => return i,
+            _ => i += 1,
+        }
+    }
+    text.len()
+}
+
+/// Offset of the first ASCII-case-insensitive occurrence of `needle` in `hay`.
+/// `needle` is ASCII, so a match always starts on a UTF-8 character boundary.
+///
+/// Jumps between occurrences of the needle's first byte (`-`, which a base64 body
+/// never contains) instead of comparing every window, so a long body is skipped
+/// at scan speed.
+fn find_ascii_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    let first = *needle.first()?;
+    let mut from = 0;
+    while from + needle.len() <= hay.len() {
+        let at = from + hay[from..].iter().position(|&b| b == first)?;
+        if hay.get(at..at + needle.len())?.eq_ignore_ascii_case(needle) {
+            return Some(at);
+        }
+        from = at + 1;
+    }
+    None
 }
 
 /// Returns `true` if `s` matches the SSN format `DDD-DD-DDDD` exactly.
@@ -2670,6 +2727,57 @@ mod tests {
             redacted,
             "one [REDACTED:RsaPrivateKey] between [REDACTED:EcPrivateKey] done"
         );
+    }
+
+    /// AAASM-6553 review: an unterminated header must not swallow the rest of a
+    /// JSON document. A governed agent controls string contents, so a lone
+    /// `-----BEGIN … PRIVATE KEY-----` in one field would otherwise wipe the
+    /// audit evidence in every field after it. The span stops at the string's
+    /// closing quote.
+    #[test]
+    fn pem_unterminated_header_is_bounded_by_its_json_string() {
+        let scanner = CredentialScanner::new();
+        let text = r#"{"a":"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA2a2rwplBQLzHPZe5TNJCR7S7","b":"keep me","c":"also keep"}"#;
+        let redacted = scanner.scan(text).redact(text);
+        assert_eq!(
+            redacted,
+            r#"{"a":"[REDACTED:RsaPrivateKey]","b":"keep me","c":"also keep"}"#
+        );
+    }
+
+    /// AAASM-6553 review: with no matching END the span ends at the first
+    /// *unescaped* quote. A `\"` inside the string is part of its value, so the
+    /// span must run past it to the real closing quote, or the redacted JSON
+    /// would close the string early and no longer parse.
+    #[test]
+    fn pem_unterminated_header_skips_escaped_quotes() {
+        let scanner = CredentialScanner::new();
+        let text = r#"{"a":"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA2a2rwplB\"QUFB","b":"keep me"}"#;
+        let redacted = scanner.scan(text).redact(text);
+        assert_eq!(redacted, r#"{"a":"[REDACTED:RsaPrivateKey]","b":"keep me"}"#);
+    }
+
+    /// AAASM-6553 review: the span ends at the END marker that matches the BEGIN
+    /// header's own label. A decoy `-----END <other>-----` placed before the body
+    /// must not end the span early and leave the body to the entropy pass alone.
+    #[test]
+    fn pem_end_marker_must_match_the_begin_label() {
+        let scanner = CredentialScanner::new();
+        let decoy = "k=-----BEGIN RSA PRIVATE KEY-----\n-----END CERTIFICATE-----\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----END RSA PRIVATE KEY-----";
+        assert_eq!(scanner.scan(decoy).redact(decoy), "k=[REDACTED:RsaPrivateKey]");
+
+        // A mismatched END with no matching one anywhere is an unterminated block.
+        let none = "k=-----BEGIN RSA PRIVATE KEY-----\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----END CERTIFICATE-----\nafter";
+        assert_eq!(scanner.scan(none).redact(none), "k=[REDACTED:RsaPrivateKey]");
+    }
+
+    /// AAASM-6553 review: BEGIN is matched case-insensitively, so END must be too,
+    /// or a lowercased END marker would read as an unterminated block.
+    #[test]
+    fn pem_end_marker_matches_case_insensitively() {
+        let scanner = CredentialScanner::new();
+        let text = "k=-----BEGIN RSA PRIVATE KEY-----\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----end rsa private key----- tail";
+        assert_eq!(scanner.scan(text).redact(text), "k=[REDACTED:RsaPrivateKey] tail");
     }
 
     /// AAASM-6553: an unterminated PEM block (no `-----END`, e.g. a truncated
