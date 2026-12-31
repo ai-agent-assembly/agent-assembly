@@ -146,7 +146,7 @@ with focused regression **and** conformance tests:
 
 1. **Safe, behavior-preserving hardening** — completeness fixes that do not change
    any existing golden vector (e.g. a correct PEM full-block *span-merge* per §2,
-   with the existing `EcPrivateKey` vector unchanged and a new short-trailing-line
+   with the existing `EcPrivateKey` vector unchanged at the time (AAASM-6553 later moved it to the single-label shape) and a new short-trailing-line
    vector added).
 2. **Heuristic changes** — any threshold/detector tightening (entropy dilution, card
    spacing, SSN adjacent-digit), each gated on a documented false-positive analysis.
@@ -173,11 +173,16 @@ may be picked up later as separate, false-positive-tested hardening tasks.
   the gate to catch these would false-positive on ordinary identifiers and high-
   entropy-but-benign data. Mitigation is *adding a literal detector* for any newly
   important shape, not loosening the heuristic.
-- **PEM short-trailing-line residual** until hardening §5.1 ships: an unusual PEM
-  whose final base64 line is too short/low-entropy for the entropy pass may leave
-  that line unredacted. The common PEM case is fully covered by the literal header
-  detector (proven by the conformance vector). Tracked as the edge the reverted
-  change tried, and mis-implemented, to close.
+- **PEM block coverage (AAASM-6553, supersedes the short-trailing-line residual).**
+  A PEM private-key finding now always spans the whole block: through the closing
+  dashes of the `-----END …-----` marker, or to the end of the input when the block
+  is unterminated (a truncated paste; trailing text is over-redacted, the fail-safe
+  side). The extended span subsumes the overlapping `GenericHighEntropy` body span
+  per §2, so a block redacts to one `[REDACTED:<kind>]` label with no body line,
+  including a 20+ char final line, left in the clear. The earlier narrow trigger
+  (extend only for a short final line) left up to 19 bytes of key material on
+  redact-and-pass and audit paths; the conformance vectors `private_keys_*` and the
+  canonical golden were updated to the single-label shape.
 - **Card/SSN spacing variants** below the current thresholds may evade until §5.2.
   Accepted as best-effort PII coverage; the authoritative path for regulated PII is
   policy + audit, not the heuristic alone.
