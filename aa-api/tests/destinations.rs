@@ -802,7 +802,53 @@ async fn create_destination_with_malformed_json_returns_400() {
                 .header("content-type", "application/json")
                 // Valid kind, but `config` has the wrong type → serde error that
                 // is NOT "unknown variant", exercising the generic 400 branch.
-                .body(Body::from(r#"{"name":"x","kind":"webhook","config":"not-an-object","enabled":true}"#))
+                .body(Body::from(
+                    r#"{"name":"x","kind":"webhook","config":"not-an-object","enabled":true}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn create_destination_with_oversized_body_returns_400() {
+    // AAASM-6525: the create body is bounded before serde runs.
+    let app = common::test_app();
+    let body = format!(
+        r#"{{"name":"{}","kind":"webhook","config":{{}},"enabled":true}}"#,
+        "n".repeat(70 * 1024)
+    );
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/alerts/destinations")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn create_destination_with_deeply_nested_body_returns_400() {
+    let app = common::test_app();
+    let body = format!(
+        r#"{{"name":"x","kind":"webhook","config":{}{},"enabled":true}}"#,
+        "[".repeat(64),
+        "]".repeat(64)
+    );
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/alerts/destinations")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
                 .unwrap(),
         )
         .await
@@ -839,6 +885,180 @@ async fn update_destination_with_malformed_json_returns_400() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn update_destination_with_oversized_or_deeply_nested_body_returns_400() {
+    // AAASM-6525: the update body is bounded before serde runs, like create.
+    let app = common::test_app();
+    let resp = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/v1/alerts/destinations",
+            webhook_payload("upd-bounds", "https://example.com/hook"),
+        ))
+        .await
+        .unwrap();
+    let id = body_json(resp).await["id"].as_str().unwrap().to_string();
+
+    let oversized = format!(r#"{{"name":"{}"}}"#, "n".repeat(70 * 1024));
+    let nested = format!(r#"{{"name":"x","config":{}{}}}"#, "[".repeat(64), "]".repeat(64));
+    for (label, body) in [("oversized", oversized), ("nested", nested)] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/api/v1/alerts/destinations/{id}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{label}");
+    }
+}
+
+// ── AAASM-6525 — exact edges of the create/update body bounds ──────────────────
+//
+// The bounds are 64 KiB (65536 bytes) and nesting depth 32 (objects and arrays
+// both count, the top-level object included). Each case asserts the *specific*
+// refusal text, so a different guard firing cannot make a case pass, and the
+// accepted side of each edge asserts that guard did NOT fire.
+
+const BODY_BYTES_LIMIT: usize = 64 * 1024;
+const BODY_DEPTH_LIMIT: usize = 32;
+
+/// Create body of exactly `total` bytes, padded through the `name` string.
+fn create_body_of_len(total: usize) -> String {
+    let fixed = r#"{"name":"","kind":"webhook","config":{},"enabled":true}"#;
+    let body = format!(
+        r#"{{"name":"{}","kind":"webhook","config":{{}},"enabled":true}}"#,
+        "n".repeat(total - fixed.len())
+    );
+    assert_eq!(body.len(), total);
+    body
+}
+
+/// Update body of exactly `total` bytes, padded through the `name` string.
+fn update_body_of_len(total: usize) -> String {
+    let fixed = r#"{"name":""}"#.len();
+    let body = format!(r#"{{"name":"{}"}}"#, "n".repeat(total - fixed));
+    assert_eq!(body.len(), total);
+    body
+}
+
+/// Body whose total nesting depth is exactly `depth` (top-level object = 1).
+fn body_with_depth(depth: usize, create: bool) -> String {
+    let arrays = depth - 1;
+    let config = format!("{}{}", "[".repeat(arrays), "]".repeat(arrays));
+    if create {
+        format!(r#"{{"name":"x","kind":"webhook","config":{config},"enabled":true}}"#)
+    } else {
+        format!(r#"{{"name":"x","config":{config}}}"#)
+    }
+}
+
+async fn send_create(app: &axum::Router, body: &str) -> (StatusCode, String) {
+    let resp = app
+        .clone()
+        .oneshot(raw_request("POST", "/api/v1/alerts/destinations", body))
+        .await
+        .unwrap();
+    let status = resp.status();
+    let json = body_json(resp).await;
+    (status, json["detail"].as_str().unwrap_or_default().to_string())
+}
+
+async fn send_update(app: &axum::Router, body: &str) -> (StatusCode, String) {
+    let created = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/v1/alerts/destinations",
+            webhook_payload("edge-upd", "https://example.com/hook"),
+        ))
+        .await
+        .unwrap();
+    let id = body_json(created).await["id"].as_str().unwrap().to_string();
+    let resp = app
+        .clone()
+        .oneshot(raw_request("PUT", &format!("/api/v1/alerts/destinations/{id}"), body))
+        .await
+        .unwrap();
+    let status = resp.status();
+    let json = body_json(resp).await;
+    (status, json["detail"].as_str().unwrap_or_default().to_string())
+}
+
+#[tokio::test]
+async fn create_body_size_bound_is_exact() {
+    let app = common::test_app();
+    let too_large = format!("exceeds {BODY_BYTES_LIMIT} bytes");
+    let (_, at_limit) = send_create(&app, &create_body_of_len(BODY_BYTES_LIMIT)).await;
+    assert!(
+        !at_limit.contains(&too_large),
+        "at the limit must pass the size guard: {at_limit}"
+    );
+    let (status, over) = send_create(&app, &create_body_of_len(BODY_BYTES_LIMIT + 1)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        over.contains(&too_large),
+        "one byte over must hit the size guard: {over}"
+    );
+}
+
+#[tokio::test]
+async fn update_body_size_bound_is_exact() {
+    let app = common::test_app();
+    let too_large = format!("exceeds {BODY_BYTES_LIMIT} bytes");
+    let (_, at_limit) = send_update(&app, &update_body_of_len(BODY_BYTES_LIMIT)).await;
+    assert!(
+        !at_limit.contains(&too_large),
+        "at the limit must pass the size guard: {at_limit}"
+    );
+    let (status, over) = send_update(&app, &update_body_of_len(BODY_BYTES_LIMIT + 1)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        over.contains(&too_large),
+        "one byte over must hit the size guard: {over}"
+    );
+}
+
+#[tokio::test]
+async fn create_body_depth_bound_is_exact() {
+    let app = common::test_app();
+    let too_deep = format!("exceeds depth {BODY_DEPTH_LIMIT}");
+    let (_, at_limit) = send_create(&app, &body_with_depth(BODY_DEPTH_LIMIT, true)).await;
+    assert!(
+        !at_limit.contains(&too_deep),
+        "depth at the limit must pass the depth guard: {at_limit}"
+    );
+    let (status, over) = send_create(&app, &body_with_depth(BODY_DEPTH_LIMIT + 1, true)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        over.contains(&too_deep),
+        "one level over must hit the depth guard: {over}"
+    );
+}
+
+#[tokio::test]
+async fn update_body_depth_bound_is_exact() {
+    let app = common::test_app();
+    let too_deep = format!("exceeds depth {BODY_DEPTH_LIMIT}");
+    let (_, at_limit) = send_update(&app, &body_with_depth(BODY_DEPTH_LIMIT, false)).await;
+    assert!(
+        !at_limit.contains(&too_deep),
+        "depth at the limit must pass the depth guard: {at_limit}"
+    );
+    let (status, over) = send_update(&app, &body_with_depth(BODY_DEPTH_LIMIT + 1, false)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        over.contains(&too_deep),
+        "one level over must hit the depth guard: {over}"
+    );
 }
 
 // ── AAASM-3911 — destination mutations are tenant-scoped Write ────────────────

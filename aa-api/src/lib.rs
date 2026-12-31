@@ -7,6 +7,7 @@
 
 pub mod alerts;
 pub mod auth;
+pub mod bounded_json;
 pub mod config;
 pub mod destinations;
 pub mod embedded_dashboard;

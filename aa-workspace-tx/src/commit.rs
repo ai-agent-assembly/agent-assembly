@@ -14,7 +14,8 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use aa_isolation::{ChangeEntry, ChangeSet, CommitOutcome, CommitRefusal, EntryKind, TransactionId};
+use aa_isolation::{ChangeEntry, ChangeSet, CommitOutcome, CommitRefusal, EntryKind, TransactionId, WorkspaceDigest};
+use sha2::{Digest, Sha256};
 
 use crate::manifest::{self, absolute};
 use crate::materialize;
@@ -251,6 +252,42 @@ pub fn diff(base: &aa_isolation::BaseManifest, staged: &aa_isolation::BaseManife
         }
     }
     ChangeSet::new(entries)
+}
+
+/// A content-bound digest of the change set between `base` and the staged tree
+/// at `staged_root`: each changed path with its change kind and, for added or
+/// modified entries, the staged entry's kind, content digest and symlink
+/// target (the same fields `entries_equal` compares). Shown to the operator on
+/// a protected-path refusal so "which change set was refused" is identifiable
+/// by content, not just by path list. Not a security boundary on its own.
+pub fn change_set_digest(base: &aa_isolation::BaseManifest, staged_root: &Path) -> io::Result<WorkspaceDigest> {
+    let staged = manifest::measure(staged_root, &[])?;
+    let mut entries: Vec<ChangeEntry> = diff(base, &staged).entries().to_vec();
+    entries.sort_by(|a, b| a.path().cmp(b.path()));
+    let mut hasher = Sha256::new();
+    for change in &entries {
+        let (tag, after) = match change {
+            ChangeEntry::Added { .. } => (b'A', staged.entry(change.path())),
+            ChangeEntry::Modified { .. } => (b'M', staged.entry(change.path())),
+            _ => (b'D', None),
+        };
+        hasher.update([tag]);
+        hasher.update(change.path().as_bytes());
+        hasher.update([0u8]);
+        if let Some(entry) = after {
+            hasher.update(format!("{:?}", entry.kind()).as_bytes());
+            hasher.update([0u8]);
+            if let Some(d) = entry.digest() {
+                hasher.update(d.as_str().as_bytes());
+            }
+            hasher.update([0u8]);
+            if let Some(t) = entry.symlink_target() {
+                hasher.update(t.as_bytes());
+            }
+            hasher.update([0u8]);
+        }
+    }
+    Ok(WorkspaceDigest::new(hex::encode(hasher.finalize())))
 }
 
 fn entries_equal(a: &aa_isolation::ManifestEntry, b: &aa_isolation::ManifestEntry) -> bool {

@@ -95,26 +95,26 @@ redacted: [REDACTED:MongodbUrl]
 findings: 2
   RsaPrivateKey @0 [REDACTED:RsaPrivateKey]
   GenericHighEntropy @32 [REDACTED:GenericHighEntropy]
-redacted: [REDACTED:RsaPrivateKey]\n[REDACTED:GenericHighEntropy]\n-----END RSA PRIVATE KEY-----
+redacted: [REDACTED:RsaPrivateKey]
 ## pem_ec
 findings: 2
   EcPrivateKey @0 [REDACTED:EcPrivateKey]
   GenericHighEntropy @31 [REDACTED:GenericHighEntropy]
-redacted: [REDACTED:EcPrivateKey]\n[REDACTED:GenericHighEntropy]\n-----END EC PRIVATE KEY-----
+redacted: [REDACTED:EcPrivateKey]
 ## pem_openssh
 findings: 1
   OpensshPrivateKey @0 [REDACTED:OpensshPrivateKey]
-redacted: [REDACTED:OpensshPrivateKey]\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz\n-----END OPENSSH PRIVATE KEY-----
+redacted: [REDACTED:OpensshPrivateKey]
 ## pem_pkcs8
 findings: 2
   PrivateKey @0 [REDACTED:PrivateKey]
   GenericHighEntropy @28 [REDACTED:GenericHighEntropy]
-redacted: [REDACTED:PrivateKey]\n[REDACTED:GenericHighEntropy]\n-----END PRIVATE KEY-----
+redacted: [REDACTED:PrivateKey]
 ## pem_pgp
 findings: 2
   PgpPrivateKey @0 [REDACTED:PgpPrivateKey]
   GenericHighEntropy @38 [REDACTED:GenericHighEntropy]
-redacted: [REDACTED:PgpPrivateKey]\n[REDACTED:GenericHighEntropy]\n-----END PGP PRIVATE KEY BLOCK-----
+redacted: [REDACTED:PgpPrivateKey]
 ## credit_card
 findings: 1
   CreditCardLuhn @13 [REDACTED:CreditCardLuhn]
