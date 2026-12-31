@@ -310,10 +310,10 @@ impl CredentialKind {
     /// Whether this kind is a PEM private-key block detected by its
     /// `-----BEGIN … PRIVATE KEY-----` header.
     ///
-    /// Used to extend the finding span through the block's `-----END …-----`
-    /// marker when the block ends in a base64 line too short for the
-    /// length-gated entropy pass, so that short trailing line of key material
-    /// cannot slip past redaction (ADR 0015 §2/§5.1, AAASM-4946).
+    /// Used to extend the finding span through the whole block (its
+    /// `-----END …-----` marker, or end of input when unterminated) so no body
+    /// line of key material slips past redaction (ADR 0015 §2/§5.1,
+    /// AAASM-4946, AAASM-6553).
     fn is_pem_private_key(&self) -> bool {
         matches!(
             self,
@@ -2619,6 +2619,21 @@ mod tests {
                 "{label}: body line must not survive redaction: {redacted}"
             );
         }
+    }
+
+    /// AAASM-6553: two keys in one text each get their own span, ending at their
+    /// own END marker, and text between them survives.
+    #[test]
+    fn pem_two_blocks_each_redact_to_their_own_end() {
+        let scanner = CredentialScanner::new();
+        let a = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA2a2rwplBQLzHPZe5TNJCR7S7\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----END RSA PRIVATE KEY-----";
+        let b = "-----BEGIN EC PRIVATE KEY-----\nMHQCAQEEIOaRgVBExLFbHznv7gHsepSPpLUFKr\nwJ8=\n-----END EC PRIVATE KEY-----";
+        let text = format!("one {a} between {b} done");
+        let redacted = scanner.scan(&text).redact(&text);
+        assert_eq!(
+            redacted,
+            "one [REDACTED:RsaPrivateKey] between [REDACTED:EcPrivateKey] done"
+        );
     }
 
     /// AAASM-6553: an unterminated PEM block (no `-----END`, e.g. a truncated
