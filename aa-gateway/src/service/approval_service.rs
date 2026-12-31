@@ -10,7 +10,7 @@ use aa_proto::assembly::approval::v1::approval_service_server::ApprovalService;
 use aa_proto::assembly::approval::v1::{
     ApprovalEvent, DecideRequest, DecideResponse, ListPendingRequest, ListPendingResponse, WatchApprovalsRequest,
 };
-use aa_runtime::approval::{ApprovalLookup, ApprovalQueue, ApprovalRequestId};
+use aa_runtime::approval::{ApprovalQueue, ApprovalRequestId};
 
 use crate::approval::db_escalation_scheduler::DbEscalationScheduler;
 use crate::approval::escalation::EscalationScheduler;
@@ -202,6 +202,7 @@ impl ApprovalService for ApprovalServiceImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aa_runtime::approval::ApprovalLookup;
     use std::time::Duration;
     use tokio::sync::broadcast;
     use uuid::Uuid;
