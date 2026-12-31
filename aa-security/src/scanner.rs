@@ -2636,6 +2636,45 @@ mod tests {
         );
     }
 
+    /// AAASM-6553 review: an unterminated header must not swallow the rest of a
+    /// JSON document. A governed agent controls string contents, so a lone
+    /// `-----BEGIN … PRIVATE KEY-----` in one field would otherwise wipe the
+    /// audit evidence in every field after it. The span stops at the string's
+    /// closing quote.
+    #[test]
+    fn pem_unterminated_header_is_bounded_by_its_json_string() {
+        let scanner = CredentialScanner::new();
+        let text = r#"{"a":"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA2a2rwplBQLzHPZe5TNJCR7S7","b":"keep me","c":"also keep"}"#;
+        let redacted = scanner.scan(text).redact(text);
+        assert_eq!(
+            redacted,
+            r#"{"a":"[REDACTED:RsaPrivateKey]","b":"keep me","c":"also keep"}"#
+        );
+    }
+
+    /// AAASM-6553 review: the span ends at the END marker that matches the BEGIN
+    /// header's own label. A decoy `-----END <other>-----` placed before the body
+    /// must not end the span early and leave the body to the entropy pass alone.
+    #[test]
+    fn pem_end_marker_must_match_the_begin_label() {
+        let scanner = CredentialScanner::new();
+        let decoy = "k=-----BEGIN RSA PRIVATE KEY-----\n-----END CERTIFICATE-----\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----END RSA PRIVATE KEY-----";
+        assert_eq!(scanner.scan(decoy).redact(decoy), "k=[REDACTED:RsaPrivateKey]");
+
+        // A mismatched END with no matching one anywhere is an unterminated block.
+        let none = "k=-----BEGIN RSA PRIVATE KEY-----\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----END CERTIFICATE-----\nafter";
+        assert_eq!(scanner.scan(none).redact(none), "k=[REDACTED:RsaPrivateKey]");
+    }
+
+    /// AAASM-6553 review: BEGIN is matched case-insensitively, so END must be too,
+    /// or a lowercased END marker would read as an unterminated block.
+    #[test]
+    fn pem_end_marker_matches_case_insensitively() {
+        let scanner = CredentialScanner::new();
+        let text = "k=-----BEGIN RSA PRIVATE KEY-----\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----end rsa private key----- tail";
+        assert_eq!(scanner.scan(text).redact(text), "k=[REDACTED:RsaPrivateKey] tail");
+    }
+
     /// AAASM-6553: an unterminated PEM block (no `-----END`, e.g. a truncated
     /// paste) has defined behaviour: the finding runs to the end of the input,
     /// so no body line is left in the clear. Over-redacting trailing text is the
