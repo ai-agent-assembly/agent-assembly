@@ -2641,6 +2641,51 @@ mod tests {
         );
     }
 
+    /// AAASM-6553 (SPE-466): a PEM block whose **final** base64 line is 20+
+    /// characters (typical for RSA-2048 PKCS#8) must not leave that line in the
+    /// clear. The final run is at the entropy gate's length floor, so the
+    /// entropy pass cannot be relied on to cover it; the literal span must run
+    /// through the END marker for every terminated private-key block.
+    #[test]
+    fn pem_long_final_line_does_not_leak() {
+        let scanner = CredentialScanner::new();
+        for label in [
+            "RSA PRIVATE KEY",
+            "PRIVATE KEY",
+            "EC PRIVATE KEY",
+            "OPENSSH PRIVATE KEY",
+        ] {
+            // Lines of 64 chars, then a 24-char final line of low-entropy base64
+            // (repeated characters) the entropy gate does not flag.
+            let tail = "QUFBQUFBQUFBQUFBQUFBQUFB";
+            let text = format!(
+                "k=-----BEGIN {label}-----\nMIIEowIBAAKCAQEA2a2rwplBQLzHPZe5TNJCR7S7MIIEowIBAAKCAQEA2a2rwplB\n{tail}\n-----END {label}-----"
+            );
+            let redacted = scanner.scan(&text).redact(&text);
+            assert!(
+                !redacted.contains(tail),
+                "{label}: 20+ char final line must not survive redaction: {redacted}"
+            );
+            assert!(
+                !redacted.contains("MIIEowIB"),
+                "{label}: body line must not survive redaction: {redacted}"
+            );
+        }
+    }
+
+    /// AAASM-6553: an unterminated PEM block (no `-----END`, e.g. a truncated
+    /// paste) has defined behaviour: the finding runs to the end of the input,
+    /// so no body line is left in the clear. Over-redacting trailing text is the
+    /// fail-safe side of that trade-off.
+    #[test]
+    fn pem_unterminated_block_redacts_to_end_of_input() {
+        let scanner = CredentialScanner::new();
+        let text =
+            "k=-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA2a2rwplBQLzHPZe5TNJCR7S7\nQUFBQUFBQUFBQUFBQUFBQUFB";
+        let redacted = scanner.scan(text).redact(text);
+        assert_eq!(redacted, "k=[REDACTED:RsaPrivateKey]");
+    }
+
     #[test]
     fn detects_and_redacts_aws_sts_temporary_key() {
         let scanner = CredentialScanner::new();
