@@ -2621,6 +2621,42 @@ mod tests {
         }
     }
 
+    /// AAASM-6553 acceptance: private-key blocks of every supported label, with
+    /// every final-line length from 1 to 64 characters and two body shapes (a
+    /// multi-line RSA-style body and a single-line Ed25519 PKCS#8 body), redact to
+    /// exactly one label. The sweep crosses the 20-character entropy-run floor
+    /// where the pre-fix span stopped short, so a regression at any length shows.
+    #[test]
+    fn pem_every_label_and_final_line_length_redacts_to_one_label() {
+        let scanner = CredentialScanner::new();
+        let alphabet = "wJ8dK3mQ9xZ2pL7vN4cB6sRtYuHgFeAaXx1Zz0Yy9Ww8Vv7Uu6Tt5Ss4Rr3Qq2PO";
+        assert_eq!(alphabet.len(), 64);
+        let bodies: [&str; 2] = [
+            "MIIEowIBAAKCAQEA2a2rwplBQLzHPZe5TNJCR7S7MIIEowIBAAKCAQEA2a2rwplB\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDZrasxYFVAIPsc\n",
+            "MC4CAQAwBQYDK2VwBCIEIKz3xV9QpL2mN8bR5tYhGf1DcAeXw7JuIoPqSvTn4Lk0\n",
+        ];
+        for (label, kind) in [
+            ("RSA PRIVATE KEY", "RsaPrivateKey"),
+            ("PRIVATE KEY", "PrivateKey"),
+            ("EC PRIVATE KEY", "EcPrivateKey"),
+            ("OPENSSH PRIVATE KEY", "OpensshPrivateKey"),
+            ("PGP PRIVATE KEY BLOCK", "PgpPrivateKey"),
+        ] {
+            for body in bodies {
+                for n in 1..=64usize {
+                    let tail = &alphabet[..n];
+                    let text = format!("k=-----BEGIN {label}-----\n{body}{tail}\n-----END {label}-----");
+                    let redacted = scanner.scan(&text).redact(&text);
+                    assert_eq!(
+                        redacted,
+                        format!("k=[REDACTED:{kind}]"),
+                        "{label}, final line of {n} chars: block must redact to one label"
+                    );
+                }
+            }
+        }
+    }
+
     /// AAASM-6553: two keys in one text each get their own span, ending at their
     /// own END marker, and text between them survives.
     #[test]
