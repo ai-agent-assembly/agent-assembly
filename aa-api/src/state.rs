@@ -37,6 +37,14 @@ use crate::replay::ReplayBuffer;
 use crate::routes::capability::CapabilityStore;
 use crate::trace_store::TraceStore;
 
+/// A fresh 256-bit HMAC secret from the OS-seeded CSPRNG, one per process.
+fn random_jwt_secret() -> [u8; 32] {
+    use rand::RngExt as _;
+    let mut secret = [0u8; 32];
+    rand::rng().fill(&mut secret);
+    secret
+}
+
 /// Shared state available to all Axum handlers via `Extension<AppState>`.
 #[derive(Clone)]
 pub struct AppState {
@@ -583,11 +591,15 @@ impl AppState {
             api_keys_path: std::path::PathBuf::from("/dev/null"),
             rate_limit_rpm: 1000,
         });
-        // AuthMode::Off bypasses the gate, so any JWT secret works for the
-        // signer/verifier (the token-issue route still needs them to exist).
-        const LOCAL_JWT_SECRET: &[u8] = b"aa-local-mode-jwt-secret-not-for-production-use!!";
-        let jwt_signer = Arc::new(JwtSigner::new(LOCAL_JWT_SECRET));
-        let jwt_verifier = Arc::new(JwtVerifier::new(LOCAL_JWT_SECRET));
+        // The signer/verifier must never hold a secret that is readable from the
+        // public source: `local_hardened_at` later turns `AuthMode::On` for an API
+        // key and keeps these two, and `AuthenticatedCaller` trusts the scope and
+        // tenant claims of any JWT that verifies (AAASM-6552). A fresh 256-bit
+        // per-process secret makes every token minted elsewhere fail verification
+        // while the token-issue route keeps working inside this process.
+        let jwt_secret = random_jwt_secret();
+        let jwt_signer = Arc::new(JwtSigner::new(&jwt_secret));
+        let jwt_verifier = Arc::new(JwtVerifier::new(&jwt_secret));
         // `load` on a non-existent path returns an empty store (infallible).
         let key_store = Arc::new(
             ApiKeyStore::load(std::path::Path::new("/nonexistent-aa-local-keys"))
