@@ -80,23 +80,6 @@ impl ApprovalServiceImpl {
         self
     }
 
-    /// Reject a cross-tenant `decide`: when the caller is tenanted and the target
-    /// approval belongs to a *different* tenant, deny with `permission_denied`
-    /// (the governance-bypass primary impact of AAASM-3788). An unparseable id or
-    /// an absent pending row is intentionally a no-op — the later
-    /// `convert`/`queue.decide` path surfaces those — preserving the original
-    /// inline fall-through behavior exactly.
-    fn enforce_decide_tenancy(&self, caller: &VerifiedCaller, request_id: &str) -> Result<(), Status> {
-        if let Ok(id) = request_id.parse::<ApprovalRequestId>() {
-            if let Some(ApprovalLookup::Pending(pending)) = self.queue.get_by_id(id) {
-                if !caller_may_act_on(caller, pending.team_id.as_deref()) {
-                    return Err(Status::permission_denied("approval belongs to a different tenant"));
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// Cancel any pending in-memory escalation timer for a decided request.
     /// Best-effort: logs on failure, never errors the RPC.
     fn cancel_escalation_timer(&self, id: ApprovalRequestId) {
@@ -150,16 +133,19 @@ impl ApprovalService for ApprovalServiceImpl {
         // AAASM-3788 — read the verified caller (injected by the auth
         // interceptor) before consuming the request.
         let caller = request.extensions().get::<VerifiedCaller>().cloned();
-        let mut req = request.into_inner();
+        let req = request.into_inner();
 
-        if let Some(caller) = &caller {
-            // Bind the decision to the authenticated approver's tenant: reject a
-            // cross-tenant decide (the governance-bypass primary impact).
-            self.enforce_decide_tenancy(caller, &req.request_id)?;
-            // `decided_by` is derived from the authenticated caller, never
-            // trusted from the request body (which an attacker could forge to
-            // attribute the decision to a spoofed operator in the audit trail).
-            req.decided_by = caller.agent_id_str();
+        if caller.is_some() {
+            // AAASM-6554 — fail closed. A `VerifiedCaller` is only ever minted from an
+            // agent-registration credential, i.e. the governed workload itself. Letting
+            // it decide would let an agent approve the request that gates its own action,
+            // and the pending request's `agent_id` is SDK-supplied, so no same-requester
+            // comparison could tell the cases apart. Operators decide through the
+            // authenticated REST API; this gRPC path is reserved for trusted in-process
+            // callers that carry no agent credential.
+            return Err(Status::permission_denied(
+                "agent credentials cannot decide approvals; use the operator API",
+            ));
         }
 
         let (id, decision) =
@@ -312,8 +298,9 @@ mod tests {
         }
     }
 
-    // Behavior lock for the cross-tenant authorization extracted into
-    // `enforce_decide_tenancy` (AAASM-3823 S3776 refactor must not change it).
+    // AAASM-6554 — every agent-credential decide is refused, whatever the tenant:
+    // the cross-tenant, same-tenant and team-less cases below all fail closed and
+    // leave the approval pending.
     #[tokio::test]
     async fn decide_cross_tenant_is_permission_denied() {
         let queue = Arc::new(ApprovalQueue::new());
@@ -334,7 +321,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn decide_same_tenant_is_allowed() {
+    async fn decide_same_tenant_agent_credential_is_denied() {
         let queue = Arc::new(ApprovalQueue::new());
         let service = ApprovalServiceImpl::new(Arc::clone(&queue));
         let id = Uuid::new_v4();
@@ -348,14 +335,36 @@ mod tests {
         });
         req.extensions_mut().insert(verified_caller(Some("team-a")));
 
-        let resp = service.decide(req).await.unwrap().into_inner();
-        assert!(resp.success);
+        let err = service.decide(req).await.unwrap_err();
+        assert_eq!(err.code(), tonic::Code::PermissionDenied);
+        assert!(matches!(queue.get_by_id(id), Some(ApprovalLookup::Pending(_))));
     }
 
-    // AAASM-4140 — zero-config preserved: a team-less caller may still act on an
-    // *untenanted* approval (single-tenant deployment fallback).
+    // The permitted flow: a trusted in-process caller carries no agent credential
+    // (no `VerifiedCaller`), so it can still decide.
     #[tokio::test]
-    async fn decide_teamless_caller_allowed_on_untenanted_approval() {
+    async fn decide_without_agent_credential_is_allowed() {
+        let queue = Arc::new(ApprovalQueue::new());
+        let service = ApprovalServiceImpl::new(Arc::clone(&queue));
+        let id = Uuid::new_v4();
+        queue.submit(make_approval_request_with_team(id, Some("team-a")));
+
+        let req = tonic::Request::new(DecideRequest {
+            request_id: id.to_string(),
+            decision: ApprovalDecisionType::Approved.into(),
+            decided_by: "operator".to_string(),
+            reason: String::new(),
+        });
+
+        let resp = service.decide(req).await.unwrap().into_inner();
+        assert!(resp.success);
+        assert!(matches!(queue.get_by_id(id), Some(ApprovalLookup::Resolved(_))));
+    }
+
+    // AAASM-4140 zero-config applies to reading (`list_pending`); AAASM-6554 closes
+    // deciding to agent credentials even on an *untenanted* approval.
+    #[tokio::test]
+    async fn decide_teamless_agent_credential_denied_on_untenanted_approval() {
         let queue = Arc::new(ApprovalQueue::new());
         let service = ApprovalServiceImpl::new(Arc::clone(&queue));
         let id = Uuid::new_v4();
@@ -369,8 +378,8 @@ mod tests {
         });
         req.extensions_mut().insert(verified_caller(None));
 
-        let resp = service.decide(req).await.unwrap().into_inner();
-        assert!(resp.success);
+        let err = service.decide(req).await.unwrap_err();
+        assert_eq!(err.code(), tonic::Code::PermissionDenied);
     }
 
     // AAASM-4140 — fail-safe fallback: a registered but team-less caller may not
