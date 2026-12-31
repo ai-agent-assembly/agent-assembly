@@ -188,14 +188,23 @@ impl ApprovalService for ApprovalServiceImpl {
 
     async fn watch_approvals(
         &self,
-        _request: Request<WatchApprovalsRequest>,
+        request: Request<WatchApprovalsRequest>,
     ) -> Result<Response<Self::WatchApprovalsStream>, Status> {
+        // AAASM-6555 — scope the live stream exactly like `list_pending`: without
+        // this a credentialed caller of any tenant receives every tenant's
+        // approval events (action text, agent id, team) as they are raised.
+        let caller = request.extensions().get::<VerifiedCaller>().cloned();
         let mut rx = self.queue.subscribe_events();
 
         let stream = async_stream::stream! {
             loop {
                 match rx.recv().await {
                     Ok(approval_request) => {
+                        if let Some(c) = &caller {
+                            if !caller_may_act_on(c, approval_request.team_id.as_deref()) {
+                                continue;
+                            }
+                        }
                         yield Ok(convert::approval_event_to_proto(&approval_request));
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
