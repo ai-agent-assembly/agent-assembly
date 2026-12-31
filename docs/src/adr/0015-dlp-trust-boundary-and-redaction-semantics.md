@@ -146,7 +146,7 @@ with focused regression **and** conformance tests:
 
 1. **Safe, behavior-preserving hardening** — completeness fixes that do not change
    any existing golden vector (e.g. a correct PEM full-block *span-merge* per §2,
-   with the existing `EcPrivateKey` vector unchanged and a new short-trailing-line
+   with the existing `EcPrivateKey` vector unchanged at the time (AAASM-6553 later moved it to the single-label shape) and a new short-trailing-line
    vector added).
 2. **Heuristic changes** — any threshold/detector tightening (entropy dilution, card
    spacing, SSN adjacent-digit), each gated on a documented false-positive analysis.
