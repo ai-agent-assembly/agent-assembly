@@ -6,6 +6,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use aa_gateway::iam::SystemCaller;
 use aa_gateway::service::ApprovalServiceImpl;
 use aa_proto::assembly::approval::v1::approval_service_client::ApprovalServiceClient;
 use aa_proto::assembly::approval::v1::approval_service_server::ApprovalServiceServer;
@@ -28,7 +29,15 @@ async fn start_server() -> (SocketAddr, Arc<ApprovalQueue>) {
     tokio::spawn(async move {
         let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
         Server::builder()
-            .add_service(ApprovalServiceServer::new(service))
+            // AAASM-6555: the service fails closed without a caller identity; this
+            // trusted in-process wiring carries the explicit system identity.
+            .add_service(ApprovalServiceServer::with_interceptor(
+                service,
+                |mut req: tonic::Request<()>| {
+                    req.extensions_mut().insert(SystemCaller);
+                    Ok(req)
+                },
+            ))
             .serve_with_incoming(incoming)
             .await
             .unwrap();
@@ -259,4 +268,35 @@ async fn watch_approvals_streams_multiple_requests() {
     expected_ids.sort();
     received_ids.sort();
     assert_eq!(received_ids, expected_ids);
+}
+
+// AAASM-6555: the trusted in-process (system) identity still sees every tenant,
+// and each event names the team it belongs to.
+#[tokio::test]
+async fn system_caller_watch_streams_all_tenants_with_team_id() {
+    let (addr, queue) = start_server().await;
+    let mut client = ApprovalServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let mut stream = client
+        .watch_approvals(WatchApprovalsRequest {})
+        .await
+        .unwrap()
+        .into_inner();
+
+    let mut a = make_test_request();
+    a.team_id = Some("team-a".to_string());
+    let mut b = make_test_request();
+    b.team_id = Some("team-b".to_string());
+    queue.submit(a);
+    queue.submit(b);
+
+    let mut teams = Vec::new();
+    for _ in 0..2 {
+        let ev = tokio::time::timeout(std::time::Duration::from_secs(5), stream.message())
+            .await
+            .expect("event should arrive")
+            .unwrap()
+            .expect("stream open");
+        teams.push(ev.team_id);
+    }
+    assert_eq!(teams, vec!["team-a".to_string(), "team-b".to_string()]);
 }
