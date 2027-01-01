@@ -199,7 +199,8 @@ may be picked up later as separate, false-positive-tested hardening tasks.
   - A matching END in a later string over-redacts the fields between (no leak; bounding
     the search at a quote would leave the body of PEM text split across string literals).
   - After a decoy END or stray quote, a continuation is left to the entropy pass when its
-    base64 lines total under 16 characters (a lone `wJ8=`), when junk precedes it on the
+    base64 lines total under 16 characters with no further same-label END after them (a lone
+    `wJ8=`), when junk precedes it on the
     same line, or when it follows a line that is not pure base64. Absorption stops at the
     first such line **even when a later same-label END exists**: in
     `BEGIN / BODY / END / x y / LO / END` the low-entropy `LO` line and the real END marker
