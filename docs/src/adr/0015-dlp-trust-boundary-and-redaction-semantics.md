@@ -183,6 +183,29 @@ may be picked up later as separate, false-positive-tested hardening tasks.
   (extend only for a short final line) left up to 19 bytes of key material on
   redact-and-pass and audit paths; the conformance vectors `private_keys_*` and the
   canonical golden were updated to the single-label shape.
+  The END marker must carry the BEGIN header's label (matched case-insensitively), and a
+  block with no matching END ends at the first unescaped quote, else end of input. After
+  the END (or that quote) the span also absorbs PEM-body-like continuation: base64-only
+  lines (indentation and trailing spaces allowed; real CR/LF or `\n`/`\\n` escapes as line
+  breaks) whose run totals 16+ characters, and base64 lines of any length that lead to a
+  further same-label END. This closes a same-label decoy END placed mid-body and a quote
+  placed between the header and the body of an unterminated block, both measured to leave
+  a low-entropy or short body remainder in the clear (Core ADR 015 §5.1). In valid JSON a
+  closing quote is never followed by a base64 line, so the JSON-string bound is unchanged.
+  The per-scan search is memoised (most recent entry per END marker), so headers without
+  an END no longer cost O(headers x input) (1 MB of such headers took 275 s unmemoised in
+  a debug build) and back-to-back valid blocks stay linear.
+  Accepted residuals, stated exactly:
+  - A matching END in a later string over-redacts the fields between (no leak; bounding
+    the search at a quote would leave the body of PEM text split across string literals).
+  - After a decoy END or stray quote with no later END, a continuation is left to the
+    entropy pass when its base64 lines total under 16 characters (a lone `wJ8=`), when
+    junk precedes it on the same line, or when it follows a line that is not pure base64
+    (absorption stops at the first such line); separators with more than two backslashes
+    and gaps without a newline are not recognised.
+  - Over-redaction, fail-safe: a 16+ character base64-charset line (a hash, a long
+    identifier) directly after the END is absorbed with the block.
+  The choice favours secret protection over audit-record completeness.
 - **Card/SSN spacing variants** below the current thresholds may evade until §5.2.
   Accepted as best-effort PII coverage; the authoritative path for regulated PII is
   policy + audit, not the heuristic alone.

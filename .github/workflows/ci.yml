@@ -2110,7 +2110,7 @@ jobs:
           # binaries passed it — the "passes by running nothing" shape it meant
           # to close, one binary short of empty.
           #
-          # 8 is the measured count for `aa-security` and is expected to move:
+          # 9 is the measured count for `aa-security` and is expected to move:
           # adding or removing a test target changes it, and the remedy is to
           # update this number in the same commit, the same one-line review the
           # closure gate's EXPECTED table asks for.
@@ -2121,7 +2121,7 @@ jobs:
           # test count a weekly red for no signal. The binary count moves only
           # when a test target is added or dropped, which is the structural
           # change worth a look.
-          expected_bins=8
+          expected_bins=9
 
           count=0
           while read -r bin; do

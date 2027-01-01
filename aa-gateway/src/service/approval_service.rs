@@ -14,7 +14,7 @@ use aa_runtime::approval::{ApprovalQueue, ApprovalRequestId};
 
 use crate::approval::db_escalation_scheduler::DbEscalationScheduler;
 use crate::approval::escalation::EscalationScheduler;
-use crate::iam::VerifiedCaller;
+use crate::iam::{SystemCaller, VerifiedCaller};
 use crate::service::convert;
 
 /// Tenant-authorization rule for an approval action (AAASM-3788, AAASM-4021,
@@ -39,6 +39,31 @@ fn caller_may_act_on(caller: &VerifiedCaller, approval_team: Option<&str>) -> bo
         // Untenanted approval (shared/global) — unchanged permissive fallback.
         _ => true,
     }
+}
+
+/// Who is calling an approval RPC, resolved from the request extensions.
+enum Principal {
+    /// An agent-credential caller resolved by the auth interceptor; confined to its tenant.
+    Agent(VerifiedCaller),
+    /// A trusted in-process caller that explicitly carries [`SystemCaller`].
+    System,
+}
+
+/// Resolve the caller, failing closed (AAASM-6555).
+///
+/// A request with neither a [`VerifiedCaller`] nor a [`SystemCaller`] is refused
+/// with `unauthenticated` — the same code the auth interceptor uses for a missing
+/// credential — instead of being treated as unconfined. This holds even when the
+/// service is mounted without the interceptor (test / unsafe wiring), so a
+/// misconfigured deployment cannot stream or enumerate every tenant's approvals.
+fn principal<T>(request: &Request<T>) -> Result<Principal, Status> {
+    if let Some(c) = request.extensions().get::<VerifiedCaller>() {
+        return Ok(Principal::Agent(c.clone()));
+    }
+    if request.extensions().get::<SystemCaller>().is_some() {
+        return Ok(Principal::System);
+    }
+    Err(Status::unauthenticated("no verified caller identity"))
 }
 
 /// gRPC service implementation wiring approval RPCs to [`ApprovalQueue`].
@@ -113,16 +138,16 @@ impl ApprovalService for ApprovalServiceImpl {
         &self,
         request: Request<ListPendingRequest>,
     ) -> Result<Response<ListPendingResponse>, Status> {
-        // AAASM-3788 — when an authenticated caller is present (the production
-        // interceptor guarantees it), scope the listing to the caller's tenant
-        // so one team cannot enumerate another team's pending approvals.
-        let caller = request.extensions().get::<VerifiedCaller>().cloned();
+        // AAASM-3788 — scope the listing to the caller's tenant so one team
+        // cannot enumerate another team's pending approvals. AAASM-6555 — no
+        // caller identity at all fails closed rather than listing everything.
+        let principal = principal(&request)?;
         let pending = self.queue.list();
         let requests = pending
             .iter()
-            .filter(|p| match &caller {
-                Some(c) => caller_may_act_on(c, p.team_id.as_deref()),
-                None => true,
+            .filter(|p| match &principal {
+                Principal::Agent(c) => caller_may_act_on(c, p.team_id.as_deref()),
+                Principal::System => true,
             })
             .map(convert::pending_to_proto)
             .collect();
@@ -131,11 +156,12 @@ impl ApprovalService for ApprovalServiceImpl {
 
     async fn decide(&self, request: Request<DecideRequest>) -> Result<Response<DecideResponse>, Status> {
         // AAASM-3788 — read the verified caller (injected by the auth
-        // interceptor) before consuming the request.
-        let caller = request.extensions().get::<VerifiedCaller>().cloned();
+        // interceptor) before consuming the request. AAASM-6555 — no caller
+        // identity fails closed (`unauthenticated`).
+        let principal = principal(&request)?;
         let req = request.into_inner();
 
-        if caller.is_some() {
+        if matches!(principal, Principal::Agent(_)) {
             // AAASM-6554 — fail closed. A `VerifiedCaller` is only ever minted from an
             // agent-registration credential, i.e. the governed workload itself. Letting
             // it decide would let an agent approve the request that gates its own action,
@@ -176,22 +202,25 @@ impl ApprovalService for ApprovalServiceImpl {
         &self,
         request: Request<WatchApprovalsRequest>,
     ) -> Result<Response<Self::WatchApprovalsStream>, Status> {
-        // AAASM-6555 — scope the live stream exactly like `list_pending`: without
-        // this a credentialed caller of any tenant receives every tenant's
-        // approval events (action text, agent id, team) as they are raised.
-        let caller = request.extensions().get::<VerifiedCaller>().cloned();
+        // AAASM-6555 — scope the live stream exactly like `list_pending`, and
+        // fail closed when there is no caller identity: previously a missing
+        // `VerifiedCaller` skipped the filter and streamed every tenant's events.
+        let principal = principal(&request)?;
         let mut rx = self.queue.subscribe_events();
 
         let stream = async_stream::stream! {
             loop {
                 match rx.recv().await {
                     Ok(approval_request) => {
-                        if let Some(c) = &caller {
-                            if !caller_may_act_on(c, approval_request.team_id.as_deref()) {
+                        let event = convert::approval_event_to_proto(&approval_request);
+                        if let Principal::Agent(c) = &principal {
+                            // Filter on the event's own `team_id`; empty means untenanted.
+                            let team = (!event.team_id.is_empty()).then_some(event.team_id.as_str());
+                            if !caller_may_act_on(c, team) {
                                 continue;
                             }
                         }
-                        yield Ok(convert::approval_event_to_proto(&approval_request));
+                        yield Ok(event);
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                         tracing::warn!(skipped = n, "WatchApprovals subscriber lagged");
@@ -217,7 +246,9 @@ mod tests {
     use uuid::Uuid;
 
     use aa_core::PolicyResult;
-    use aa_proto::assembly::approval::v1::{ApprovalDecisionType, DecideRequest};
+    use aa_proto::assembly::approval::v1::{
+        ApprovalDecisionType, DecideRequest, ListPendingRequest, WatchApprovalsRequest,
+    };
     use aa_runtime::approval::{ApprovalQueue, ApprovalRequest};
 
     use crate::approval::escalation::EscalationScheduler;
@@ -258,7 +289,7 @@ mod tests {
         let id = Uuid::new_v4();
         queue.submit(make_approval_request(id));
 
-        let req = tonic::Request::new(DecideRequest {
+        let req = system(DecideRequest {
             request_id: id.to_string(),
             decision: ApprovalDecisionType::Approved.into(),
             decided_by: "alice".to_string(),
@@ -279,7 +310,7 @@ mod tests {
         // Register escalation so cancel has something to remove.
         scheduler.register(id, "team-z".to_string(), vec![], 3600).unwrap();
 
-        let req = tonic::Request::new(DecideRequest {
+        let req = system(DecideRequest {
             request_id: id.to_string(),
             decision: ApprovalDecisionType::Approved.into(),
             decided_by: "alice".to_string(),
@@ -298,6 +329,13 @@ mod tests {
         let mut r = make_approval_request(id);
         r.team_id = team.map(|s| s.to_owned());
         r
+    }
+
+    /// A request from a trusted in-process caller (carries [`SystemCaller`]).
+    fn system<T>(msg: T) -> tonic::Request<T> {
+        let mut req = tonic::Request::new(msg);
+        req.extensions_mut().insert(SystemCaller);
+        req
     }
 
     fn verified_caller(team: Option<&str>) -> VerifiedCaller {
@@ -359,7 +397,7 @@ mod tests {
         let id = Uuid::new_v4();
         queue.submit(make_approval_request_with_team(id, Some("team-a")));
 
-        let req = tonic::Request::new(DecideRequest {
+        let req = system(DecideRequest {
             request_id: id.to_string(),
             decision: ApprovalDecisionType::Approved.into(),
             decided_by: "operator".to_string(),
@@ -425,12 +463,57 @@ mod tests {
         assert!(caller_may_act_on(&verified_caller(None), None));
     }
 
+    // AAASM-6555 — no caller identity at all is refused, and the approval stays pending.
+    #[tokio::test]
+    async fn decide_without_any_caller_is_unauthenticated() {
+        let queue = Arc::new(ApprovalQueue::new());
+        let service = ApprovalServiceImpl::new(Arc::clone(&queue));
+        let id = Uuid::new_v4();
+        queue.submit(make_approval_request(id));
+
+        let req = tonic::Request::new(DecideRequest {
+            request_id: id.to_string(),
+            decision: ApprovalDecisionType::Approved.into(),
+            decided_by: "anyone".to_string(),
+            reason: String::new(),
+        });
+        let err = service.decide(req).await.unwrap_err();
+        assert_eq!(err.code(), tonic::Code::Unauthenticated);
+        assert!(matches!(queue.get_by_id(id), Some(ApprovalLookup::Pending(_))));
+    }
+
+    #[tokio::test]
+    async fn list_pending_without_any_caller_is_unauthenticated() {
+        let queue = Arc::new(ApprovalQueue::new());
+        let service = ApprovalServiceImpl::new(Arc::clone(&queue));
+        queue.submit(make_approval_request_with_team(Uuid::new_v4(), Some("team-b")));
+
+        let err = service
+            .list_pending(tonic::Request::new(ListPendingRequest {}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), tonic::Code::Unauthenticated);
+    }
+
+    #[tokio::test]
+    async fn watch_without_any_caller_is_unauthenticated() {
+        let queue = Arc::new(ApprovalQueue::new());
+        let service = ApprovalServiceImpl::new(Arc::clone(&queue));
+
+        let err = service
+            .watch_approvals(tonic::Request::new(WatchApprovalsRequest {}))
+            .await
+            .err()
+            .expect("a caller-less watch must be refused");
+        assert_eq!(err.code(), tonic::Code::Unauthenticated);
+    }
+
     #[tokio::test]
     async fn decide_queue_not_found_returns_failure_response() {
         let queue = Arc::new(ApprovalQueue::new());
         let service = ApprovalServiceImpl::new(Arc::clone(&queue));
 
-        let req = tonic::Request::new(DecideRequest {
+        let req = system(DecideRequest {
             request_id: Uuid::new_v4().to_string(),
             decision: ApprovalDecisionType::Approved.into(),
             decided_by: "alice".to_string(),

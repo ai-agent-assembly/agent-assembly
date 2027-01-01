@@ -191,7 +191,7 @@ async fn approvals_approve_pending_returns_200_and_updates_state() {
 
     let resp = client
         .post(format!("{}/api/v1/approvals/{id}/approve", env.base_url()))
-        .json(&serde_json::json!({"by": "f122-approvals-it-approver", "reason": "ok"}))
+        .json(&serde_json::json!({ "reason": "ok"}))
         .send()
         .await
         .expect("request should succeed");
@@ -236,7 +236,7 @@ async fn approvals_approve_already_decided_returns_409() {
     // Second approve attempt via HTTP must return 409 Conflict.
     let resp = client
         .post(format!("{}/api/v1/approvals/{id}/approve", env.base_url()))
-        .json(&serde_json::json!({"by": "f122-approvals-it-second"}))
+        .json(&serde_json::json!({}))
         .send()
         .await
         .expect("request should succeed");
@@ -257,7 +257,7 @@ async fn approvals_approve_unknown_id_returns_404() {
     let fake_id = Uuid::new_v4();
     let resp = client
         .post(format!("{}/api/v1/approvals/{fake_id}/approve", env.base_url()))
-        .json(&serde_json::json!({"by": "f122-approvals-it-approver"}))
+        .json(&serde_json::json!({}))
         .send()
         .await
         .expect("request should succeed");
@@ -280,7 +280,7 @@ async fn approvals_reject_with_reason_returns_200() {
 
     let resp = client
         .post(format!("{}/api/v1/approvals/{id}/reject", env.base_url()))
-        .json(&serde_json::json!({"by": "f122-approvals-it-reviewer", "reason": "violates policy X"}))
+        .json(&serde_json::json!({ "reason": "violates policy X"}))
         .send()
         .await
         .expect("request should succeed");
@@ -325,7 +325,7 @@ async fn approvals_reject_after_approve_returns_409() {
 
     let approve_resp = client
         .post(format!("{}/api/v1/approvals/{id}/approve", env.base_url()))
-        .json(&serde_json::json!({"by": "f122-approvals-it-approver"}))
+        .json(&serde_json::json!({}))
         .send()
         .await
         .expect("approve request should succeed");

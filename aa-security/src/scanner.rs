@@ -567,6 +567,7 @@ impl CredentialScanner {
         }
 
         let mut findings = Vec::new();
+        let mut pem_cache = PemSpanCache::default();
 
         // Phase 1: AC literal prefix scan (API keys, auth tokens, cloud creds,
         //          database URLs, PEM private key headers — 28 patterns + custom)
@@ -577,7 +578,7 @@ impl CredentialScanner {
             // ADR 0015 §2/§5.1 (AAASM-6553): extend a PEM private-key finding
             // through the whole block so no body line stays in the clear.
             if kind.is_pem_private_key() {
-                end = end.max(pem_block_end(text, mat.end()));
+                end = end.max(pem_block_end(text, mat.start(), mat.end(), &mut pem_cache));
             }
             findings.push(CredentialFinding::new(kind, offset, end));
         }
@@ -761,28 +762,303 @@ fn token_end(text: &str, from: usize) -> usize {
 }
 
 /// Byte index to which a PEM private-key finding must extend so no body line is
-/// left in the clear: just past the closing dashes of the block's
-/// `-----END …-----` marker, or the end of `text` when the block is unterminated.
+/// left in the clear.
 ///
 /// ADR 0015 §2/§5.1 (AAASM-4946, AAASM-6553). The literal detector matches only
 /// the `-----BEGIN … PRIVATE KEY-----` header; the body is otherwise covered
 /// only where the length/entropy-gated base64 pass happens to flag it. Any
 /// body line the gate misses (a short tail, or a 20+ char final line of
 /// ordinary entropy) would survive redact-and-pass and audit records, so the
-/// span always runs through the whole block. The extended span subsumes the
+/// span runs through the whole block. The extended span subsumes the
 /// overlapping `GenericHighEntropy` body span per §2, giving one label.
 ///
-/// An unterminated block (a truncated paste) redacts to the end of the input:
-/// over-redacting trailing text is the fail-safe side of that trade-off.
-fn pem_block_end(text: &str, header_end: usize) -> usize {
-    let Some(end_rel) = text[header_end..].find("-----END") else {
-        return text.len();
-    };
-    let after_end_keyword = header_end + end_rel + "-----END".len();
-    match text[after_end_keyword..].find("-----") {
-        Some(closing) => after_end_keyword + closing + "-----".len(),
-        None => text.len(),
+/// The block ends at the END marker carrying the **same label as the BEGIN
+/// header**, matched ASCII case-insensitively like BEGIN is: a decoy
+/// `-----END <other>-----` placed ahead of the body must not end the span early.
+/// With no matching END (a truncated paste, or a header quoted on its own) the
+/// span ends at the first unescaped `"` after the header, the end of the JSON
+/// string a governed agent controls, and otherwise at the end of the input.
+///
+/// After the block's END (or, with no END, the closing quote) the span also
+/// absorbs PEM-body-like continuation: a run of base64-only lines (see
+/// [`body_lines`]) totalling at least [`PEM_TAIL_MIN_RUN`] characters, and any
+/// base64 lines that lead to a further same-label END. That closes a same-label
+/// decoy END placed mid-body and a `"` placed between the header and the body of
+/// an unterminated block, either of which used to leave the body remainder to the
+/// entropy pass alone. In valid JSON a closing quote is followed by `,`/`}`/`:`,
+/// never a base64 line, so the JSON-string bound and JSON validity are unchanged.
+///
+/// Known residuals, accepted rather than closed (ADR 0015: redaction is
+/// fail-safe and DLP is one control among several):
+/// * A matching END anywhere later is honoured even across a field boundary, so
+///   an agent that writes both a BEGIN and a matching END in two strings erases
+///   the fields between them from the redacted text. Bounding that search at a
+///   quote would instead let PEM text split across string literals keep its body.
+/// * After a decoy END or a stray quote with no later END, a continuation is
+///   left to the entropy pass when its base64 lines total fewer than
+///   [`PEM_TAIL_MIN_RUN`] characters (e.g. a lone `wJ8=`), when it is preceded by
+///   junk on the same line, or when it sits after a line that is not pure base64
+///   (absorption stops at the first such line). Separators written with more than
+///   two backslashes, or tabs-only/space-only gaps without a newline, are not
+///   recognised either.
+/// * Over-redaction, fail-safe: a line of base64 characters (a hash, a long
+///   identifier) of [`PEM_TAIL_MIN_RUN`] or more characters directly after the END
+///   is absorbed with the block.
+fn pem_block_end(text: &str, header_start: usize, header_end: usize, cache: &mut PemSpanCache) -> usize {
+    const BEGIN: &str = "-----BEGIN ";
+    const DASHES: &str = "-----";
+    let header = &text.as_bytes()[header_start..header_end];
+    let label = (header.len() > BEGIN.len() + DASHES.len()
+        && header[..BEGIN.len()].eq_ignore_ascii_case(BEGIN.as_bytes())
+        && header.ends_with(DASHES.as_bytes()))
+    .then(|| &header[BEGIN.len()..header.len() - DASHES.len()]);
+    let mut end_marker = Vec::new();
+    if let Some(label) = label {
+        end_marker.extend_from_slice(b"-----END ");
+        end_marker.extend_from_slice(label);
+        end_marker.extend_from_slice(DASHES.as_bytes());
+        end_marker.make_ascii_lowercase();
     }
+    let base = match label.and_then(|_| cache.find_end(text, header_end, &end_marker)) {
+        Some(end) => end,
+        None => {
+            let quote = cache_quote(text, header_end, cache);
+            return cache.absorb(text, &end_marker, quote, true);
+        }
+    };
+    cache.absorb(text, &end_marker, base, false)
+}
+
+/// Offset of the first unescaped `"` at or after `from`, memoised per scan.
+fn cache_quote(text: &str, from: usize, cache: &mut PemSpanCache) -> usize {
+    if let Some((start, found)) = cache.quote {
+        // `from` follows a `-` (never a backslash), so the escape pairing seen
+        // from `start` is the same from here.
+        if from >= start && from <= found {
+            return found;
+        }
+    }
+    let found = unescaped_quote_or_end(text, from);
+    cache.quote = Some((from, found));
+    found
+}
+
+/// Fewest characters a base64 continuation run after the END or quote must total
+/// to be absorbed; below this an ordinary short word (`OK`, `done`) would be
+/// over-redacted. Runs that lead to a further same-label END are exempt.
+const PEM_TAIL_MIN_RUN: usize = 16;
+
+/// Per-scan memo so repeated BEGIN headers do not each re-scan the same tail
+/// (ADR 0015 residual R3: the scan was O(headers x input) without an END).
+///
+/// Only the most recent entry per END marker is kept: headers are visited in
+/// increasing offset order, so an older entry can never hit again, and a
+/// per-header `Vec` search over all past entries would be O(headers^2) on many
+/// back-to-back valid blocks.
+#[derive(Default)]
+struct PemSpanCache {
+    /// (lower-cased END marker, search start, first END end or None).
+    ends: Vec<(Vec<u8>, usize, Option<usize>)>,
+    quote: Option<(usize, usize)>,
+    /// (END marker, base, final) for [`Self::absorb`].
+    absorbed: Vec<(Vec<u8>, usize, usize)>,
+}
+
+impl PemSpanCache {
+    /// End offset (after the marker) of the first `marker` at or after `from`.
+    fn find_end(&mut self, text: &str, from: usize, marker: &[u8]) -> Option<usize> {
+        let slot = self.ends.iter().position(|(m, _, _)| m == marker);
+        if let Some(i) = slot {
+            let (_, start, found) = &self.ends[i];
+            if from >= *start && !matches!(found, Some(f) if from > *f) {
+                return *found;
+            }
+        }
+        let found = find_ascii_ci(&text.as_bytes()[from..], marker).map(|rel| from + rel + marker.len());
+        match slot {
+            Some(i) => self.ends[i] = (marker.to_vec(), from, found),
+            None => self.ends.push((marker.to_vec(), from, found)),
+        }
+        found
+    }
+
+    fn absorb(&mut self, text: &str, marker: &[u8], base: usize, at_quote: bool) -> usize {
+        let slot = self.absorbed.iter().position(|(m, _, _)| m == marker);
+        if let Some(i) = slot {
+            if self.absorbed[i].1 == base {
+                return self.absorbed[i].2;
+            }
+        }
+        let out = absorb_body_tail(text, marker, base, at_quote);
+        match slot {
+            Some(i) => self.absorbed[i] = (marker.to_vec(), base, out),
+            None => self.absorbed.push((marker.to_vec(), base, out)),
+        }
+        out
+    }
+}
+
+/// Extend `end` over PEM-body-like continuation (see [`pem_block_end`]).
+/// `at_quote`: `end` is the offset of a closing quote (no END was found), which
+/// is consumed only if a body continuation follows it.
+fn absorb_body_tail(text: &str, marker: &[u8], end: usize, at_quote: bool) -> usize {
+    let bytes = text.as_bytes();
+    let mut e = end;
+    if at_quote {
+        if bytes.get(e) != Some(&b'"') {
+            return e;
+        }
+        let after = body_lines(text, e + 1, PEM_TAIL_MIN_RUN);
+        if after == e + 1 {
+            return e;
+        }
+        e = after;
+    }
+    let marker_at =
+        |pos: usize| bytes.len() >= pos + marker.len() && bytes[pos..pos + marker.len()].eq_ignore_ascii_case(marker);
+    loop {
+        let sep = skip_line_separators(bytes, e);
+        if sep > e {
+            if marker_at(sep) {
+                e = sep + marker.len();
+                continue;
+            }
+            let any = body_lines(text, e, 1);
+            if any > e {
+                let sep = skip_line_separators(bytes, any);
+                if sep > any && marker_at(sep) {
+                    e = sep + marker.len();
+                    continue;
+                }
+            }
+        }
+        let long = body_lines(text, e, PEM_TAIL_MIN_RUN);
+        if long > e {
+            e = long;
+            continue;
+        }
+        return e;
+    }
+}
+
+/// Offset after a gap that contains at least one line break, else `pos`.
+///
+/// The gap may mix real CR/LF, the JSON escapes `\n` / `\r` (also as `\\n`,
+/// `\\r` for JSON inside JSON), and spaces or tabs, so a trailing space on the
+/// previous line or an indented next line is still a line boundary. Without a
+/// line break (`END tail`) it is not one: the text stays on the END's own line.
+fn skip_line_separators(bytes: &[u8], pos: usize) -> usize {
+    let mut i = pos;
+    let mut broke = false;
+    loop {
+        match bytes.get(i) {
+            Some(b'\n' | b'\r') => {
+                broke = true;
+                i += 1;
+            }
+            Some(b' ' | b'\t') => i += 1,
+            Some(b'\\') => {
+                let mut j = i;
+                while bytes.get(j) == Some(&b'\\') {
+                    j += 1;
+                }
+                if j - i <= 2 && matches!(bytes.get(j), Some(b'n' | b'r')) {
+                    broke = true;
+                    i = j + 1;
+                } else {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    if broke {
+        i
+    } else {
+        pos
+    }
+}
+
+/// End offset of the consecutive base64-only lines starting after the line break
+/// at `pos`, provided they total at least `min_total` characters; `pos` if not.
+/// A line must end at a line break, a quote or the input end (trailing spaces
+/// allowed), so ordinary text (`tail of`, `key=value`) is never taken for a body.
+fn body_lines(text: &str, pos: usize, min_total: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut e = pos;
+    let mut total = 0;
+    let done = |e: usize, total: usize| if total >= min_total { e } else { pos };
+    loop {
+        let start = skip_line_separators(bytes, e);
+        if start == e {
+            return done(e, total);
+        }
+        let mut i = start;
+        while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'+' | b'/')) {
+            i += 1;
+        }
+        let mut pad = 0;
+        while pad < 2 && bytes.get(i) == Some(&b'=') {
+            i += 1;
+            pad += 1;
+        }
+        let len = i - start;
+        let mut k = i;
+        while matches!(bytes.get(k), Some(b' ' | b'\t')) {
+            k += 1;
+        }
+        let ends_line = match bytes.get(k) {
+            None | Some(b'\n' | b'\r' | b'"') => true,
+            Some(b'\\') => {
+                let mut j = k;
+                while bytes.get(j) == Some(&b'\\') {
+                    j += 1;
+                }
+                (j - k <= 2 && matches!(bytes.get(j), Some(b'n' | b'r'))) || (j - k == 1 && bytes.get(j) == Some(&b'"'))
+            }
+            _ => false,
+        };
+        if len == 0 || !ends_line {
+            return done(e, total);
+        }
+        total += len;
+        e = i;
+    }
+}
+
+/// Offset of the first `"` at or after `from` that is not backslash-escaped,
+/// else the end of `text`. A `\"` inside a JSON string is part of its value, so
+/// it must not end the span.
+fn unescaped_quote_or_end(text: &str, from: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut i = from;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'"' => return i,
+            _ => i += 1,
+        }
+    }
+    text.len()
+}
+
+/// Offset of the first ASCII-case-insensitive occurrence of `needle` in `hay`.
+/// `needle` is ASCII, so a match always starts on a UTF-8 character boundary.
+///
+/// Jumps between occurrences of the needle's first byte (`-`, which a base64 body
+/// never contains) instead of comparing every window, so a long body is skipped
+/// at scan speed.
+fn find_ascii_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    let first = *needle.first()?;
+    let mut from = 0;
+    while from + needle.len() <= hay.len() {
+        let at = from + hay[from..].iter().position(|&b| b == first)?;
+        if hay.get(at..at + needle.len())?.eq_ignore_ascii_case(needle) {
+            return Some(at);
+        }
+        from = at + 1;
+    }
+    None
 }
 
 /// Returns `true` if `s` matches the SSN format `DDD-DD-DDDD` exactly.
@@ -2621,6 +2897,42 @@ mod tests {
         }
     }
 
+    /// AAASM-6553 acceptance: private-key blocks of every supported label, with
+    /// every final-line length from 1 to 64 characters and two body shapes (a
+    /// multi-line RSA-style body and a single-line Ed25519 PKCS#8 body), redact to
+    /// exactly one label. The sweep crosses the 20-character entropy-run floor
+    /// where the pre-fix span stopped short, so a regression at any length shows.
+    #[test]
+    fn pem_every_label_and_final_line_length_redacts_to_one_label() {
+        let scanner = CredentialScanner::new();
+        let alphabet = "wJ8dK3mQ9xZ2pL7vN4cB6sRtYuHgFeAaXx1Zz0Yy9Ww8Vv7Uu6Tt5Ss4Rr3Qq2PO";
+        assert_eq!(alphabet.len(), 64);
+        let bodies: [&str; 2] = [
+            "MIIEowIBAAKCAQEA2a2rwplBQLzHPZe5TNJCR7S7MIIEowIBAAKCAQEA2a2rwplB\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDZrasxYFVAIPsc\n",
+            "MC4CAQAwBQYDK2VwBCIEIKz3xV9QpL2mN8bR5tYhGf1DcAeXw7JuIoPqSvTn4Lk0\n",
+        ];
+        for (label, kind) in [
+            ("RSA PRIVATE KEY", "RsaPrivateKey"),
+            ("PRIVATE KEY", "PrivateKey"),
+            ("EC PRIVATE KEY", "EcPrivateKey"),
+            ("OPENSSH PRIVATE KEY", "OpensshPrivateKey"),
+            ("PGP PRIVATE KEY BLOCK", "PgpPrivateKey"),
+        ] {
+            for body in bodies {
+                for n in 1..=64usize {
+                    let tail = &alphabet[..n];
+                    let text = format!("k=-----BEGIN {label}-----\n{body}{tail}\n-----END {label}-----");
+                    let redacted = scanner.scan(&text).redact(&text);
+                    assert_eq!(
+                        redacted,
+                        format!("k=[REDACTED:{kind}]"),
+                        "{label}, final line of {n} chars: block must redact to one label"
+                    );
+                }
+            }
+        }
+    }
+
     /// AAASM-6553: two keys in one text each get their own span, ending at their
     /// own END marker, and text between them survives.
     #[test]
@@ -2634,6 +2946,57 @@ mod tests {
             redacted,
             "one [REDACTED:RsaPrivateKey] between [REDACTED:EcPrivateKey] done"
         );
+    }
+
+    /// AAASM-6553 review: an unterminated header must not swallow the rest of a
+    /// JSON document. A governed agent controls string contents, so a lone
+    /// `-----BEGIN … PRIVATE KEY-----` in one field would otherwise wipe the
+    /// audit evidence in every field after it. The span stops at the string's
+    /// closing quote.
+    #[test]
+    fn pem_unterminated_header_is_bounded_by_its_json_string() {
+        let scanner = CredentialScanner::new();
+        let text = r#"{"a":"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA2a2rwplBQLzHPZe5TNJCR7S7","b":"keep me","c":"also keep"}"#;
+        let redacted = scanner.scan(text).redact(text);
+        assert_eq!(
+            redacted,
+            r#"{"a":"[REDACTED:RsaPrivateKey]","b":"keep me","c":"also keep"}"#
+        );
+    }
+
+    /// AAASM-6553 review: with no matching END the span ends at the first
+    /// *unescaped* quote. A `\"` inside the string is part of its value, so the
+    /// span must run past it to the real closing quote, or the redacted JSON
+    /// would close the string early and no longer parse.
+    #[test]
+    fn pem_unterminated_header_skips_escaped_quotes() {
+        let scanner = CredentialScanner::new();
+        let text = r#"{"a":"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA2a2rwplB\"QUFB","b":"keep me"}"#;
+        let redacted = scanner.scan(text).redact(text);
+        assert_eq!(redacted, r#"{"a":"[REDACTED:RsaPrivateKey]","b":"keep me"}"#);
+    }
+
+    /// AAASM-6553 review: the span ends at the END marker that matches the BEGIN
+    /// header's own label. A decoy `-----END <other>-----` placed before the body
+    /// must not end the span early and leave the body to the entropy pass alone.
+    #[test]
+    fn pem_end_marker_must_match_the_begin_label() {
+        let scanner = CredentialScanner::new();
+        let decoy = "k=-----BEGIN RSA PRIVATE KEY-----\n-----END CERTIFICATE-----\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----END RSA PRIVATE KEY-----";
+        assert_eq!(scanner.scan(decoy).redact(decoy), "k=[REDACTED:RsaPrivateKey]");
+
+        // A mismatched END with no matching one anywhere is an unterminated block.
+        let none = "k=-----BEGIN RSA PRIVATE KEY-----\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----END CERTIFICATE-----\nafter";
+        assert_eq!(scanner.scan(none).redact(none), "k=[REDACTED:RsaPrivateKey]");
+    }
+
+    /// AAASM-6553 review: BEGIN is matched case-insensitively, so END must be too,
+    /// or a lowercased END marker would read as an unterminated block.
+    #[test]
+    fn pem_end_marker_matches_case_insensitively() {
+        let scanner = CredentialScanner::new();
+        let text = "k=-----BEGIN RSA PRIVATE KEY-----\nQUFBQUFBQUFBQUFBQUFBQUFB\n-----end rsa private key----- tail";
+        assert_eq!(scanner.scan(text).redact(text), "k=[REDACTED:RsaPrivateKey] tail");
     }
 
     /// AAASM-6553: an unterminated PEM block (no `-----END`, e.g. a truncated

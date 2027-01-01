@@ -110,7 +110,7 @@ async fn e2e_hitl_approve_releases_blocked_waiter() {
     // Operator approves via REST.
     let resp = client
         .post(format!("{}/api/v1/approvals/{}/approve", env.base_url(), id))
-        .json(&serde_json::json!({ "by": "ops-1", "reason": "approved by ST-P-1" }))
+        .json(&serde_json::json!({ "reason": "approved by ST-P-1" }))
         .send()
         .await
         .expect("approve POST succeeds");
@@ -125,7 +125,7 @@ async fn e2e_hitl_approve_releases_blocked_waiter() {
         .expect("waiter task did not panic");
     match decision {
         ApprovalDecision::Approved { by, reason, .. } => {
-            assert_eq!(by, "ops-1");
+            assert_eq!(by, "__bypass__");
             assert_eq!(reason.as_deref(), Some("approved by ST-P-1"));
         }
         other => panic!("expected Approved, got {other:?}"),
@@ -140,7 +140,7 @@ async fn e2e_hitl_approve_releases_blocked_waiter() {
     assert_eq!(record.agent_id, "agent-st-p");
     assert_eq!(record.action, "tool.send_email");
     assert_eq!(record.status, "approved");
-    assert_eq!(record.decided_by, "ops-1");
+    assert_eq!(record.decided_by, "__bypass__");
     assert_eq!(record.decision_reason.as_deref(), Some("approved by ST-P-1"));
 }
 
@@ -165,7 +165,7 @@ async fn e2e_hitl_reject_returns_deny_with_reason() {
     // Operator rejects with a mandatory non-empty reason.
     let resp = client
         .post(format!("{}/api/v1/approvals/{}/reject", env.base_url(), id))
-        .json(&serde_json::json!({ "by": "ops-2", "reason": "not authorised" }))
+        .json(&serde_json::json!({ "reason": "not authorised" }))
         .send()
         .await
         .expect("reject POST succeeds");
@@ -179,7 +179,7 @@ async fn e2e_hitl_reject_returns_deny_with_reason() {
         .expect("waiter task did not panic");
     match decision {
         ApprovalDecision::Rejected { by, reason } => {
-            assert_eq!(by, "ops-2");
+            assert_eq!(by, "__bypass__");
             assert_eq!(reason, "not authorised");
         }
         other => panic!("expected Rejected, got {other:?}"),
@@ -191,7 +191,7 @@ async fn e2e_hitl_reject_returns_deny_with_reason() {
     assert_eq!(record.request_id, id);
     assert_eq!(record.action, "tool.send_email");
     assert_eq!(record.status, "rejected");
-    assert_eq!(record.decided_by, "ops-2");
+    assert_eq!(record.decided_by, "__bypass__");
     assert_eq!(record.decision_reason.as_deref(), Some("not authorised"));
 }
 
@@ -323,7 +323,7 @@ async fn e2e_hitl_list_transitions_pending_to_approved() {
     // Operator approves.
     let approve_resp = client
         .post(format!("{}/api/v1/approvals/{}/approve", env.base_url(), id))
-        .json(&serde_json::json!({ "by": "ops-5", "reason": "transfer pre-authorised" }))
+        .json(&serde_json::json!({ "reason": "transfer pre-authorised" }))
         .send()
         .await
         .expect("approve POST succeeds");
