@@ -208,11 +208,16 @@ found further recovery residuals, addressed in the AAASM-6505 follow-up: recover
 now asks for its privileged delete/replace to be pinned to the digest just
 checked (it was unpinned), a null `owner_started` no longer skips the liveness
 refusal, and the backup is read only from the work directory without following
-symlinks. The pin is enforced inside the privileged step only by the macOS GUI
-authority; the terminal broker does not yet carry the digest, so on that path a
-file swapped while the operator is at the prompt is still deleted or replaced
-(AAASM-6518, open). Still residual: the intent's `backup` field is a hint, not
-authenticated; the restore
+symlinks. AAASM-6518 carries that pin on both paths: the macOS GUI authority
+enforces it inside its privileged shell, and the terminal broker sends it to the
+client in the elevation request (`expected_current_sha256`), which re-checks it
+before the prompt and again after the operator has answered and refuses when the
+target now hashes to something else (an absent target passes). A recovery client
+refuses a delete or restore that arrives without the pin. On the terminal path
+the re-check is an unprivileged read immediately before the fixed `sudo`
+command, not a hash inside the privileged step, so the milliseconds between
+that read and root's action remain unpinned. Still residual: the intent's
+`backup` field is a hint, not authenticated; the restore
 warning does not distinguish every downgrade; and nothing user-writable can
 authenticate the records (the operator's answer to the prompt is the last gate).
 

@@ -908,8 +908,9 @@ sent is a protocol violation (`unsolicited_elevation_result`).
   `terminal` authorization below v8 before sending anything, because a pre-v8 runtime drops
   `authorization_method` silently and would open the dialog (the undetectable-discard hazard of
   §5.4's v6 and v7 gates). `gui` below v8 is dropped, which is the old runtime's only behaviour.
-- **Payload.** Paths and a digest only (`kind`, `purpose`, `target`, `staged_path`,
-  `staged_sha256`). No content, no command, no password. The client derives the command from a
+- **Payload.** Paths and digests only (`kind`, `purpose`, `target`, `staged_path`,
+  `staged_sha256`, and, since AAASM-6518, the optional `expected_current_sha256` the target must
+  still have when the client acts; empty means not pinned). No content, no command, no password. The client derives the command from a
   closed set of operations and acts on its **own** constant for the target; the path the runtime
   sent is informational.
 - **Fail closed.** EOF, a ten-minute per-operation timeout, a mismatched `request_id` or `sequence`,

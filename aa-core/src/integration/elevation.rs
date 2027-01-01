@@ -100,6 +100,13 @@ pub struct ElevatedOperation {
     pub staged: Option<PathBuf>,
     /// SHA-256 (hex) of the staged bytes, for an install.
     pub staged_sha256: Option<String>,
+    /// SHA-256 (hex) the target must still have when the privileged step runs
+    /// (AAASM-6518). The caller's own digest check is unprivileged and the
+    /// operator can take minutes to answer the prompt, so the executor
+    /// re-checks this after authorization and refuses when the target now
+    /// hashes to something else; an absent target passes, as the digest-pinned
+    /// authority methods define it. `None` means the operation is not pinned.
+    pub expected_current_sha256: Option<String>,
 }
 
 /// What happened to a requested operation.
