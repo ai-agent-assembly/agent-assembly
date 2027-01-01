@@ -332,3 +332,144 @@ async fn ws_alerts_ping_pong_ignored_then_close() {
     ws.send(Message::Close(None)).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(30)).await;
 }
+
+// ── AAASM-6555: tenant isolation for secret and anomaly alerts ───────────────
+//
+// The budget case is covered above; secret and anomaly alerts share the same
+// store + gate but reach it through different producers, and anomalies carry no
+// team tag of their own (tenant comes from the agent-registry lineage).
+
+use aa_api::alerts::AlertStore;
+use aa_gateway::alerts::SecretAlert;
+use aa_gateway::anomaly::types::{AnomalyResponse, AnomalyType};
+use aa_gateway::anomaly::AnomalyEvent;
+use aa_security::CredentialKind;
+
+fn secret_alert_for_team(team: &str, agent_byte: u8) -> SecretAlert {
+    SecretAlert {
+        agent_id: aa_core::AgentId::from_bytes([agent_byte; 16]),
+        team_id: Some(team.to_string()),
+        event_id: None,
+        kinds: vec![CredentialKind::AwsAccessKey],
+        finding_count: 1,
+    }
+}
+
+fn anomaly_for_agent(agent_byte: u8) -> AnomalyEvent {
+    AnomalyEvent {
+        anomaly_type: AnomalyType::BehaviorSpike,
+        response: AnomalyResponse::Pause,
+        agent_id: aa_core::AgentId::from_bytes([agent_byte; 16]),
+        description: "spike".to_string(),
+        detected_at: chrono::Utc::now(),
+    }
+}
+
+fn team_agent(id_byte: u8, team: &str) -> aa_gateway::registry::AgentRecord {
+    aa_gateway::registry::AgentRecord {
+        agent_id: [id_byte; 16],
+        name: format!("agent-{id_byte}"),
+        framework: "custom".to_string(),
+        version: "0.1.0".to_string(),
+        risk_tier: 1,
+        tool_names: vec![],
+        public_key: "pk".to_string(),
+        credential_token: format!("tok-{id_byte}"),
+        metadata: std::collections::BTreeMap::new(),
+        registered_at: chrono::Utc::now(),
+        last_heartbeat: chrono::Utc::now(),
+        status: aa_gateway::registry::AgentStatus::Active,
+        pid: None,
+        session_count: 0,
+        last_event: None,
+        active_sessions: Vec::new(),
+        recent_events: std::collections::VecDeque::new(),
+        recent_traces: Vec::new(),
+        layer: None,
+        governance_level: aa_core::GovernanceLevel::default(),
+        parent_agent_id: None,
+        team_id: Some(team.to_string()),
+        org_id: None,
+        depth: 0,
+        delegation_reason: None,
+        spawned_by_tool: None,
+        root_agent_id: None,
+        children: Vec::new(),
+        parent_key: None,
+        enforcement_mode: None,
+        enforcement_mode_expires_at: None,
+    }
+}
+
+/// Connect a team-a subscriber and let the handler subscribe before alerts fire.
+async fn connect_team_a(
+    url: &str,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+    let token = common::generate_test_jwt_for_team("key-a", &[Scope::Read], "team-a");
+    let (ws, _) = tokio_tungstenite::connect_async(alerts_ws_request_auth(url, &token))
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    ws
+}
+
+#[tokio::test]
+async fn ws_alerts_blocks_cross_tenant_secret_alert_and_allows_own_team() {
+    let (url, handle) = start_auth_server().await;
+    let mut ws = connect_team_a(&url).await;
+
+    handle
+        .state
+        .alert_store
+        .record_secret(&secret_alert_for_team("team-b", 0xBB));
+    let blocked = tokio::time::timeout(std::time::Duration::from_millis(250), ws.next()).await;
+    assert!(blocked.is_err(), "team-a caller must not receive a team-b secret alert");
+
+    handle
+        .state
+        .alert_store
+        .record_secret(&secret_alert_for_team("team-a", 0xAA));
+    let msg = tokio::time::timeout(std::time::Duration::from_millis(200), ws.next())
+        .await
+        .expect("own-team secret alert must arrive")
+        .expect("stream not ended")
+        .expect("ws error");
+    let frame: serde_json::Value = serde_json::from_str(&msg.into_text().unwrap()).unwrap();
+    assert_eq!(frame["alert"]["category"], "secret_detected");
+    assert_eq!(frame["alert"]["team_id"], "team-a");
+}
+
+#[tokio::test]
+async fn ws_alerts_blocks_cross_tenant_anomaly_alert_and_allows_own_team() {
+    let (url, handle) = start_auth_server().await;
+    handle
+        .state
+        .agent_registry
+        .register(team_agent(0xAA, "team-a"))
+        .unwrap();
+    handle
+        .state
+        .agent_registry
+        .register(team_agent(0xBB, "team-b"))
+        .unwrap();
+    let mut ws = connect_team_a(&url).await;
+
+    // team-b's agent, resolved to its tenant through the registry lineage.
+    handle.state.alert_store.record_anomaly(&anomaly_for_agent(0xBB));
+    // An agent the registry cannot resolve has no owning tenant: admin-only.
+    handle.state.alert_store.record_anomaly(&anomaly_for_agent(0xCC));
+    let blocked = tokio::time::timeout(std::time::Duration::from_millis(250), ws.next()).await;
+    assert!(
+        blocked.is_err(),
+        "team-a caller must not receive another tenant's anomaly alert"
+    );
+
+    handle.state.alert_store.record_anomaly(&anomaly_for_agent(0xAA));
+    let msg = tokio::time::timeout(std::time::Duration::from_millis(200), ws.next())
+        .await
+        .expect("own-team anomaly alert must arrive")
+        .expect("stream not ended")
+        .expect("ws error");
+    let frame: serde_json::Value = serde_json::from_str(&msg.into_text().unwrap()).unwrap();
+    assert_eq!(frame["type"], "alert.fire");
+}
