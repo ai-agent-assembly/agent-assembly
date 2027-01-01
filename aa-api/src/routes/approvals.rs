@@ -75,6 +75,23 @@ fn parse_and_authorize(
     Ok((uuid, lookup))
 }
 
+/// Resolve the identity to record as `decided_by` for an approve/reject
+/// decision (AAASM-6554).
+///
+/// The recorded decider is always the *authenticated* caller
+/// ([`AuthenticatedCaller::key_id`]: the API-key id or JWT `sub`; the synthetic
+/// `__bypass__` caller when auth is explicitly disabled). The request body's
+/// `by` is never trusted as an identity: absent/blank ⇒ the caller's identity;
+/// equal to it ⇒ accepted; anything else ⇒ 403, so a caller cannot attribute a
+/// decision to someone else. Runs before the decision is recorded.
+fn decided_by_identity(caller: &AuthenticatedCaller, requested: Option<&str>) -> Result<String, ProblemDetail> {
+    match requested.map(str::trim).filter(|b| !b.is_empty()) {
+        Some(by) if by != caller.key_id => Err(ProblemDetail::from_status(StatusCode::FORBIDDEN)
+            .with_detail("`by` must match the authenticated caller identity or be omitted")),
+        _ => Ok(caller.key_id.clone()),
+    }
+}
+
 /// Query parameters for `GET /api/v1/approvals` (AAASM-1477).
 ///
 /// Adds `status` and `agent` filters on top of [`PaginationParams`].
@@ -406,6 +423,7 @@ pub async fn get_approval(
     params(("id" = String, Path, description = "Approval request identifier")),
     responses(
         (status = 200, description = "Action approved", body = ApprovalResponse),
+        (status = 403, description = "Approving is not permitted for this caller, or `by` differs from the authenticated identity", body = ProblemDetail),
         (status = 404, description = "Approval request not found")
     ),
     tag = "approvals"
@@ -418,6 +436,7 @@ pub async fn approve_action(
 ) -> Result<(StatusCode, Json<ApprovalResponse>), ProblemDetail> {
     // AAASM-3790: write-scope + tenant ownership before resolving the approval.
     let (uuid, _) = parse_and_authorize(&caller, &state, &id)?;
+    let by = decided_by_identity(&caller, body.by.as_deref())?;
 
     // Normalize conditions: drop empty/whitespace-only slugs so an empty or
     // blank list is recorded as an unconditional approval (AAASM-5095).
@@ -430,7 +449,7 @@ pub async fn approve_action(
         .collect();
 
     let decision = ApprovalDecision::Approved {
-        by: body.by.unwrap_or_else(|| "api".to_string()),
+        by,
         reason: body.reason,
         conditions,
     };
@@ -474,6 +493,7 @@ pub async fn approve_action(
     params(("id" = String, Path, description = "Approval request identifier")),
     responses(
         (status = 200, description = "Action rejected", body = ApprovalResponse),
+        (status = 403, description = "Rejecting is not permitted for this caller, or `by` differs from the authenticated identity", body = ProblemDetail),
         (status = 404, description = "Approval request not found")
     ),
     tag = "approvals"
@@ -486,15 +506,13 @@ pub async fn reject_action(
 ) -> Result<(StatusCode, Json<ApprovalResponse>), ProblemDetail> {
     // AAASM-3790: write-scope + tenant ownership before resolving the approval.
     let (uuid, _) = parse_and_authorize(&caller, &state, &id)?;
+    let by = decided_by_identity(&caller, body.by.as_deref())?;
 
     let reason = body.reason.filter(|r| !r.trim().is_empty()).ok_or_else(|| {
         ProblemDetail::from_status(StatusCode::BAD_REQUEST).with_detail("Rejection requires a non-empty reason")
     })?;
 
-    let decision = ApprovalDecision::Rejected {
-        by: body.by.unwrap_or_else(|| "api".to_string()),
-        reason,
-    };
+    let decision = ApprovalDecision::Rejected { by, reason };
 
     // AAASM-5657: `_persisted` so this decision is visible to any other
     // process (e.g. aa-gateway) sharing the durable approval store.
@@ -602,7 +620,9 @@ pub struct ForwardRequest {
 /// Request body for approval decide actions.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct DecideRequest {
-    /// Identity of the operator making the decision.
+    /// Optional. The decider is always the authenticated caller; when present
+    /// this must equal that identity, otherwise the request is rejected with
+    /// 403. Omit it (AAASM-6554).
     pub by: Option<String>,
     /// Optional reason for the decision.
     pub reason: Option<String>,

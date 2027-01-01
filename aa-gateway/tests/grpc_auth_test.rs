@@ -274,6 +274,65 @@ async fn approval_watch_only_streams_the_callers_tenant() {
         own.to_string(),
         "only the caller's tenant may be streamed"
     );
+    // AAASM-6555: the event names its team.
+    assert_eq!(first.team_id, "team-a");
+}
+
+/// Start the approval service with NO interceptor (the unsafe / misconfigured
+/// wiring where no `VerifiedCaller` is ever injected).
+async fn start_unintercepted_approval_server(queue: Arc<ApprovalQueue>) -> SocketAddr {
+    let approval_svc = ApprovalServiceImpl::new(queue);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+        Server::builder()
+            .add_service(ApprovalServiceServer::new(approval_svc))
+            .serve_with_incoming(incoming)
+            .await
+            .unwrap();
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    addr
+}
+
+#[tokio::test]
+async fn approval_watch_without_caller_fails_closed() {
+    // AAASM-6555: with no VerifiedCaller the stream must be refused, not
+    // open to every tenant's events.
+    let queue = ApprovalQueue::new();
+    let addr = start_unintercepted_approval_server(Arc::clone(&queue)).await;
+
+    let mut client = ApprovalServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let err = client
+        .watch_approvals(WatchApprovalsRequest {})
+        .await
+        .expect_err("a caller-less watch must be refused");
+    assert_eq!(err.code(), tonic::Code::Unauthenticated);
+}
+
+#[tokio::test]
+async fn approval_list_and_decide_without_caller_fail_closed() {
+    let queue = ApprovalQueue::new();
+    let id = Uuid::new_v4();
+    queue.submit(approval_request(id, Some("team-b")));
+    let addr = start_unintercepted_approval_server(Arc::clone(&queue)).await;
+
+    let mut client = ApprovalServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let err = client.list_pending(ListPendingRequest {}).await.unwrap_err();
+    assert_eq!(err.code(), tonic::Code::Unauthenticated);
+
+    let err = client
+        .decide(DecideRequest {
+            request_id: id.to_string(),
+            decision: ApprovalDecisionType::Approved.into(),
+            decided_by: String::new(),
+            reason: String::new(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::Unauthenticated);
+    assert!(matches!(queue.get_by_id(id), Some(ApprovalLookup::Pending(_))));
 }
 
 #[tokio::test]

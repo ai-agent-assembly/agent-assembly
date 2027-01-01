@@ -69,6 +69,18 @@ impl VerifiedCaller {
     }
 }
 
+/// Marker for a trusted **in-process** caller of an agent-plane service
+/// (AAASM-6555).
+///
+/// Services that fail closed on a request with no [`VerifiedCaller`] accept this
+/// marker instead, so an embedding that calls a service without an agent
+/// credential must say so explicitly. It is not derived from anything on the
+/// wire: it only exists if in-process code inserts it into the request
+/// extensions (e.g. from its own interceptor), and a remote peer cannot. It is
+/// never injected by [`auth_interceptor`] / [`enrich_interceptor`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemCaller;
+
 /// Extract the credential token from request metadata.
 ///
 /// Accepts either the dedicated [`CREDENTIAL_METADATA_KEY`] header or a standard

@@ -108,7 +108,7 @@ async fn approve_action_succeeds_for_pending_request() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{id}/approve"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "alice"}"#))
+                .body(Body::from(r#"{}"#))
                 .unwrap(),
         )
         .await
@@ -132,7 +132,7 @@ async fn approve_action_returns_404_for_unknown_id() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{fake_id}/approve"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "alice"}"#))
+                .body(Body::from(r#"{}"#))
                 .unwrap(),
         )
         .await
@@ -157,7 +157,7 @@ async fn reject_action_succeeds_for_pending_request() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{id}/reject"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "bob", "reason": "not allowed"}"#))
+                .body(Body::from(r#"{"reason": "not allowed"}"#))
                 .unwrap(),
         )
         .await
@@ -181,7 +181,7 @@ async fn reject_action_returns_404_for_unknown_id() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{fake_id}/reject"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "bob", "reason": "denied"}"#))
+                .body(Body::from(r#"{"reason": "denied"}"#))
                 .unwrap(),
         )
         .await
@@ -200,7 +200,7 @@ async fn approve_action_returns_400_for_invalid_uuid() {
                 .method("POST")
                 .uri("/api/v1/approvals/not-a-uuid/approve")
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "alice"}"#))
+                .body(Body::from(r#"{}"#))
                 .unwrap(),
         )
         .await
@@ -450,7 +450,7 @@ async fn approve_action_returns_409_when_already_decided() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{id}/approve"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "alice"}"#))
+                .body(Body::from(r#"{}"#))
                 .unwrap(),
         )
         .await
@@ -463,7 +463,7 @@ async fn approve_action_returns_409_when_already_decided() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{id}/approve"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "bob"}"#))
+                .body(Body::from(r#"{}"#))
                 .unwrap(),
         )
         .await
@@ -491,7 +491,7 @@ async fn reject_action_returns_400_for_whitespace_reason() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{id}/reject"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "alice", "reason": "   "}"#))
+                .body(Body::from(r#"{"reason": "   "}"#))
                 .unwrap(),
         )
         .await
@@ -517,7 +517,7 @@ async fn reject_action_returns_409_when_already_decided() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{id}/approve"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "alice"}"#))
+                .body(Body::from(r#"{}"#))
                 .unwrap(),
         )
         .await
@@ -530,7 +530,7 @@ async fn reject_action_returns_409_when_already_decided() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{id}/reject"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by": "bob", "reason": "changed mind"}"#))
+                .body(Body::from(r#"{"reason": "changed mind"}"#))
                 .unwrap(),
         )
         .await
@@ -691,7 +691,7 @@ async fn approve_with_conditions_records_conditions_on_resolved_record() {
         .clone()
         .oneshot(post_json(
             format!("/api/v1/approvals/{id}/approve"),
-            r#"{"by": "alice", "conditions": ["this-once", "  ", "time-boxed"]}"#,
+            r#"{"conditions": ["this-once", "  ", "time-boxed"]}"#,
         ))
         .await
         .unwrap();
@@ -809,4 +809,173 @@ async fn forward_action_with_read_only_scope_is_forbidden() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+// ── AAASM-6554 — decided_by comes from the authenticated caller, never the body ─
+
+use aa_api::auth::config::AuthMode;
+use aa_runtime::approval::ApprovalLookup;
+
+const OPERATOR_KEY_ID: &str = "operator-key-1";
+
+/// Authenticated app + a pending approval; returns (app, state, approval id,
+/// plaintext API key of the write-scoped operator).
+fn authed_app_with_pending() -> (axum::Router, aa_api::state::AppState, uuid::Uuid, String) {
+    let (plaintext, entry) =
+        common::generate_test_api_key(OPERATOR_KEY_ID, vec![Scope::Read, Scope::Write, Scope::Admin]);
+    let state = common::test_state_with_auth(AuthMode::On, &[entry], 1000);
+    let req = make_approval_request(600);
+    let id = req.request_id;
+    let (_rid, _fut) = state.approval_queue.submit(req);
+    (aa_api::server::build_app(state.clone()), state, id, plaintext)
+}
+
+fn decide_request(action: &str, id: uuid::Uuid, key: &str, body: &'static str) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(format!("/api/v1/approvals/{id}/{action}"))
+        .header("authorization", format!("Bearer {key}"))
+        .header("content-type", "application/json")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+fn resolved_decided_by(state: &aa_api::state::AppState, id: uuid::Uuid) -> String {
+    match state.approval_queue.get_by_id(id).expect("approval known") {
+        ApprovalLookup::Resolved(r) => r.decided_by,
+        ApprovalLookup::Pending(_) => panic!("approval is still pending"),
+    }
+}
+
+fn assert_still_pending(state: &aa_api::state::AppState, id: uuid::Uuid) {
+    assert!(
+        matches!(state.approval_queue.get_by_id(id), Some(ApprovalLookup::Pending(_))),
+        "a rejected spoof attempt must record nothing"
+    );
+}
+
+#[tokio::test]
+async fn approve_with_spoofed_by_is_403_and_records_nothing() {
+    let (app, state, id, key) = authed_app_with_pending();
+    let resp = app
+        .oneshot(decide_request("approve", id, &key, r#"{"by": "ceo@example.test"}"#))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_still_pending(&state, id);
+}
+
+#[tokio::test]
+async fn reject_with_spoofed_by_is_403_and_records_nothing() {
+    let (app, state, id, key) = authed_app_with_pending();
+    let resp = app
+        .oneshot(decide_request(
+            "reject",
+            id,
+            &key,
+            r#"{"by": "ceo@example.test", "reason": "no"}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    assert_still_pending(&state, id);
+}
+
+#[tokio::test]
+async fn approve_without_by_records_authenticated_identity() {
+    let (app, state, id, key) = authed_app_with_pending();
+    let resp = app.oneshot(decide_request("approve", id, &key, "{}")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resolved_decided_by(&state, id), OPERATOR_KEY_ID);
+}
+
+#[tokio::test]
+async fn approve_with_by_equal_to_identity_is_accepted() {
+    let (app, state, id, key) = authed_app_with_pending();
+    let resp = app
+        .oneshot(decide_request("approve", id, &key, r#"{"by": "operator-key-1"}"#))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resolved_decided_by(&state, id), OPERATOR_KEY_ID);
+}
+
+#[tokio::test]
+async fn reject_without_by_records_authenticated_identity() {
+    let (app, state, id, key) = authed_app_with_pending();
+    let resp = app
+        .oneshot(decide_request("reject", id, &key, r#"{"reason": "no"}"#))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resolved_decided_by(&state, id), OPERATOR_KEY_ID);
+}
+
+#[tokio::test]
+async fn reject_with_by_equal_to_identity_is_accepted() {
+    let (app, state, id, key) = authed_app_with_pending();
+    let resp = app
+        .oneshot(decide_request(
+            "reject",
+            id,
+            &key,
+            r#"{"by": "operator-key-1", "reason": "no"}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resolved_decided_by(&state, id), OPERATOR_KEY_ID);
+}
+
+#[tokio::test]
+async fn jwt_caller_is_recorded_by_subject() {
+    let (_plain, entry) = common::generate_test_api_key(OPERATOR_KEY_ID, vec![Scope::Read, Scope::Write, Scope::Admin]);
+    let state = common::test_state_with_auth(AuthMode::On, &[entry], 1000);
+    let req = make_approval_request(600);
+    let id = req.request_id;
+    let (_rid, _fut) = state.approval_queue.submit(req);
+    let app = aa_api::server::build_app(state.clone());
+    let jwt = common::generate_test_jwt("jwt-subject-1", &[Scope::Read, Scope::Write, Scope::Admin]);
+
+    let spoof = app
+        .clone()
+        .oneshot(decide_request("approve", id, &jwt, r#"{"by": "someone-else"}"#))
+        .await
+        .unwrap();
+    assert_eq!(spoof.status(), StatusCode::FORBIDDEN);
+    assert_still_pending(&state, id);
+
+    let ok = app.oneshot(decide_request("approve", id, &jwt, "{}")).await.unwrap();
+    assert_eq!(ok.status(), StatusCode::OK);
+    assert_eq!(resolved_decided_by(&state, id), "jwt-subject-1");
+}
+
+/// Auth explicitly disabled (`AuthMode::Off`) yields the synthetic
+/// `__bypass__` caller; that is the recorded identity and a client-supplied
+/// name is still refused.
+#[tokio::test]
+async fn auth_off_mode_records_bypass_identity_and_still_rejects_spoof() {
+    let state = common::test_state();
+    let req = make_approval_request(600);
+    let id = req.request_id;
+    let (_rid, _fut) = state.approval_queue.submit(req);
+    let app = aa_api::server::build_app(state.clone());
+
+    let spoof = app
+        .clone()
+        .oneshot(post_json(
+            format!("/api/v1/approvals/{id}/approve"),
+            r#"{"by": "alice"}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(spoof.status(), StatusCode::FORBIDDEN);
+    assert_still_pending(&state, id);
+
+    let ok = app
+        .oneshot(post_json(format!("/api/v1/approvals/{id}/approve"), "{}"))
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), StatusCode::OK);
+    assert_eq!(resolved_decided_by(&state, id), "__bypass__");
 }
