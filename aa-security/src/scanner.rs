@@ -780,11 +780,11 @@ fn token_end(text: &str, from: usize) -> usize {
 /// string a governed agent controls, and otherwise at the end of the input.
 ///
 /// After the block's END (or, with no END, the closing quote) the span also
-/// absorbs PEM-body-like continuation: base64-only lines (a first line of at
-/// least [`PEM_TAIL_MIN_LINE`] characters, then any length), and any base64 lines
-/// that lead to a further same-label END. That closes a same-label decoy END
-/// placed mid-body and a `"` placed between the header and the body of an
-/// unterminated block, either of which used to leave the body remainder to the
+/// absorbs PEM-body-like continuation: a run of base64-only lines (see
+/// [`body_lines`]) totalling at least [`PEM_TAIL_MIN_RUN`] characters, and any
+/// base64 lines that lead to a further same-label END. That closes a same-label
+/// decoy END placed mid-body and a `"` placed between the header and the body of
+/// an unterminated block, either of which used to leave the body remainder to the
 /// entropy pass alone. In valid JSON a closing quote is followed by `,`/`}`/`:`,
 /// never a base64 line, so the JSON-string bound and JSON validity are unchanged.
 ///
@@ -794,9 +794,16 @@ fn token_end(text: &str, from: usize) -> usize {
 ///   an agent that writes both a BEGIN and a matching END in two strings erases
 ///   the fields between them from the redacted text. Bounding that search at a
 ///   quote would instead let PEM text split across string literals keep its body.
-/// * Body material that follows a decoy END or a stray quote but is not a base64
-///   line (junk on the same line) or is a lone line shorter than
-///   [`PEM_TAIL_MIN_LINE`] with no later END is not absorbed.
+/// * After a decoy END or a stray quote with no later END, a continuation is
+///   left to the entropy pass when its base64 lines total fewer than
+///   [`PEM_TAIL_MIN_RUN`] characters (e.g. a lone `wJ8=`), when it is preceded by
+///   junk on the same line, or when it sits after a line that is not pure base64
+///   (absorption stops at the first such line). Separators written with more than
+///   two backslashes, or tabs-only/space-only gaps without a newline, are not
+///   recognised either.
+/// * Over-redaction, fail-safe: a line of base64 characters (a hash, a long
+///   identifier) of [`PEM_TAIL_MIN_RUN`] or more characters directly after the END
+///   is absorbed with the block.
 fn pem_block_end(text: &str, header_start: usize, header_end: usize, cache: &mut PemSpanCache) -> usize {
     const BEGIN: &str = "-----BEGIN ";
     const DASHES: &str = "-----";
@@ -836,12 +843,18 @@ fn cache_quote(text: &str, from: usize, cache: &mut PemSpanCache) -> usize {
     found
 }
 
-/// Shortest first line treated as a PEM body continuation after the END or quote;
-/// below this an ordinary short word (`OK`, `done`) would be over-redacted.
-const PEM_TAIL_MIN_LINE: usize = 16;
+/// Fewest characters a base64 continuation run after the END or quote must total
+/// to be absorbed; below this an ordinary short word (`OK`, `done`) would be
+/// over-redacted. Runs that lead to a further same-label END are exempt.
+const PEM_TAIL_MIN_RUN: usize = 16;
 
 /// Per-scan memo so repeated BEGIN headers do not each re-scan the same tail
 /// (ADR 0015 residual R3: the scan was O(headers x input) without an END).
+///
+/// Only the most recent entry per END marker is kept: headers are visited in
+/// increasing offset order, so an older entry can never hit again, and a
+/// per-header `Vec` search over all past entries would be O(headers^2) on many
+/// back-to-back valid blocks.
 #[derive(Default)]
 struct PemSpanCache {
     /// (lower-cased END marker, search start, first END end or None).
@@ -854,24 +867,33 @@ struct PemSpanCache {
 impl PemSpanCache {
     /// End offset (after the marker) of the first `marker` at or after `from`.
     fn find_end(&mut self, text: &str, from: usize, marker: &[u8]) -> Option<usize> {
-        if let Some((_, _, found)) = self
-            .ends
-            .iter()
-            .find(|(m, start, found)| m == marker && from >= *start && !matches!(found, Some(f) if from > *f))
-        {
-            return *found;
+        let slot = self.ends.iter().position(|(m, _, _)| m == marker);
+        if let Some(i) = slot {
+            let (_, start, found) = &self.ends[i];
+            if from >= *start && !matches!(found, Some(f) if from > *f) {
+                return *found;
+            }
         }
         let found = find_ascii_ci(&text.as_bytes()[from..], marker).map(|rel| from + rel + marker.len());
-        self.ends.push((marker.to_vec(), from, found));
+        match slot {
+            Some(i) => self.ends[i] = (marker.to_vec(), from, found),
+            None => self.ends.push((marker.to_vec(), from, found)),
+        }
         found
     }
 
     fn absorb(&mut self, text: &str, marker: &[u8], base: usize, at_quote: bool) -> usize {
-        if let Some((_, _, out)) = self.absorbed.iter().find(|(m, b, _)| m == marker && *b == base) {
-            return *out;
+        let slot = self.absorbed.iter().position(|(m, _, _)| m == marker);
+        if let Some(i) = slot {
+            if self.absorbed[i].1 == base {
+                return self.absorbed[i].2;
+            }
         }
         let out = absorb_body_tail(text, marker, base, at_quote);
-        self.absorbed.push((marker.to_vec(), base, out));
+        match slot {
+            Some(i) => self.absorbed[i] = (marker.to_vec(), base, out),
+            None => self.absorbed.push((marker.to_vec(), base, out)),
+        }
         out
     }
 }
@@ -886,32 +908,31 @@ fn absorb_body_tail(text: &str, marker: &[u8], end: usize, at_quote: bool) -> us
         if bytes.get(e) != Some(&b'"') {
             return e;
         }
-        let after = body_lines(text, e + 1, PEM_TAIL_MIN_LINE);
+        let after = body_lines(text, e + 1, PEM_TAIL_MIN_RUN);
         if after == e + 1 {
             return e;
         }
         e = after;
     }
+    let marker_at =
+        |pos: usize| bytes.len() >= pos + marker.len() && bytes[pos..pos + marker.len()].eq_ignore_ascii_case(marker);
     loop {
         let sep = skip_line_separators(bytes, e);
         if sep > e {
-            if bytes.len() >= sep + marker.len() && bytes[sep..sep + marker.len()].eq_ignore_ascii_case(marker) {
+            if marker_at(sep) {
                 e = sep + marker.len();
                 continue;
             }
             let any = body_lines(text, e, 1);
             if any > e {
                 let sep = skip_line_separators(bytes, any);
-                if sep > any
-                    && bytes.len() >= sep + marker.len()
-                    && bytes[sep..sep + marker.len()].eq_ignore_ascii_case(marker)
-                {
+                if sep > any && marker_at(sep) {
                     e = sep + marker.len();
                     continue;
                 }
             }
         }
-        let long = body_lines(text, e, PEM_TAIL_MIN_LINE);
+        let long = body_lines(text, e, PEM_TAIL_MIN_RUN);
         if long > e {
             e = long;
             continue;
@@ -920,30 +941,57 @@ fn absorb_body_tail(text: &str, marker: &[u8], end: usize, at_quote: bool) -> us
     }
 }
 
-/// Offset after any run of line separators (real CR/LF or the JSON escapes `\n`,
-/// `\r`) starting at `pos`; `pos` itself if there is none.
-fn skip_line_separators(bytes: &[u8], mut pos: usize) -> usize {
+/// Offset after a gap that contains at least one line break, else `pos`.
+///
+/// The gap may mix real CR/LF, the JSON escapes `\n` / `\r` (also as `\\n`,
+/// `\\r` for JSON inside JSON), and spaces or tabs, so a trailing space on the
+/// previous line or an indented next line is still a line boundary. Without a
+/// line break (`END tail`) it is not one: the text stays on the END's own line.
+fn skip_line_separators(bytes: &[u8], pos: usize) -> usize {
+    let mut i = pos;
+    let mut broke = false;
     loop {
-        match bytes.get(pos) {
-            Some(b'\n' | b'\r') => pos += 1,
-            Some(b'\\') if matches!(bytes.get(pos + 1), Some(b'n' | b'r')) => pos += 2,
-            _ => return pos,
+        match bytes.get(i) {
+            Some(b'\n' | b'\r') => {
+                broke = true;
+                i += 1;
+            }
+            Some(b' ' | b'\t') => i += 1,
+            Some(b'\\') => {
+                let mut j = i;
+                while bytes.get(j) == Some(&b'\\') {
+                    j += 1;
+                }
+                if j - i <= 2 && matches!(bytes.get(j), Some(b'n' | b'r')) {
+                    broke = true;
+                    i = j + 1;
+                } else {
+                    break;
+                }
+            }
+            _ => break,
         }
+    }
+    if broke {
+        i
+    } else {
+        pos
     }
 }
 
-/// End offset of the consecutive base64-only lines starting after the separator
-/// at `pos`, where the first line has at least `min_first` characters; `pos` if
-/// there is no such line. A line must end at a separator, a quote or the input
-/// end, so ordinary text (`tail of`, `key=value`) is never taken for a body.
-fn body_lines(text: &str, pos: usize, min_first: usize) -> usize {
+/// End offset of the consecutive base64-only lines starting after the line break
+/// at `pos`, provided they total at least `min_total` characters; `pos` if not.
+/// A line must end at a line break, a quote or the input end (trailing spaces
+/// allowed), so ordinary text (`tail of`, `key=value`) is never taken for a body.
+fn body_lines(text: &str, pos: usize, min_total: usize) -> usize {
     let bytes = text.as_bytes();
     let mut e = pos;
-    let mut first = true;
+    let mut total = 0;
+    let done = |e: usize, total: usize| if total >= min_total { e } else { pos };
     loop {
         let start = skip_line_separators(bytes, e);
         if start == e {
-            return e_or(pos, e, first);
+            return done(e, total);
         }
         let mut i = start;
         while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'+' | b'/')) {
@@ -955,24 +1003,26 @@ fn body_lines(text: &str, pos: usize, min_first: usize) -> usize {
             pad += 1;
         }
         let len = i - start;
-        let ends_line = match bytes.get(i) {
+        let mut k = i;
+        while matches!(bytes.get(k), Some(b' ' | b'\t')) {
+            k += 1;
+        }
+        let ends_line = match bytes.get(k) {
             None | Some(b'\n' | b'\r' | b'"') => true,
-            Some(b'\\') => matches!(bytes.get(i + 1), Some(b'n' | b'r' | b'"')),
+            Some(b'\\') => {
+                let mut j = k;
+                while bytes.get(j) == Some(&b'\\') {
+                    j += 1;
+                }
+                (j - k <= 2 && matches!(bytes.get(j), Some(b'n' | b'r'))) || (j - k == 1 && bytes.get(j) == Some(&b'"'))
+            }
             _ => false,
         };
-        if len == 0 || !ends_line || (first && len < min_first) {
-            return e_or(pos, e, first);
+        if len == 0 || !ends_line {
+            return done(e, total);
         }
+        total += len;
         e = i;
-        first = false;
-    }
-}
-
-fn e_or(pos: usize, e: usize, first: bool) -> usize {
-    if first {
-        pos
-    } else {
-        e
     }
 }
 

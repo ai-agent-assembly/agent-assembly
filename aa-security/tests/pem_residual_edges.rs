@@ -86,3 +86,82 @@ fn many_unterminated_headers_scan_in_linear_time() {
     assert!(out.len() < 100, "whole tail redacted");
     assert!(dt.as_secs() < 20, "took {dt:?}");
 }
+
+const LABEL_OUT: &str = "[REDACTED:RsaPrivateKey]";
+
+/// Review M2: the leaks a decoy END could still use after the first fix.
+#[test]
+fn decoy_end_tail_variants_do_not_leak() {
+    let hi2 = "wJ8dK3mQ9xZ2pL7vN4cB6sRtYuHgFeAa";
+    let cases: Vec<(&str, String)> = vec![
+        ("short first line", format!("k={BEGIN}\n{BODY}\n{END}\nabc\n{LO}\n{LO}")),
+        ("space after END", format!("k={BEGIN}\n{BODY}\n{END} \n{LO}")),
+        ("indented body", format!("k={BEGIN}\n{BODY}\n{END}\n    {LO}\n    {LO}")),
+        (
+            "trailing space on line",
+            format!("k={BEGIN}\n{BODY}\n{END}\n{LO} \n{LO}"),
+        ),
+        ("crlf", format!("k={BEGIN}\r\n{BODY}\r\n{END}\r\n{LO}\r\n{END}")),
+        ("doubly escaped", format!(r"k={BEGIN}\\n{BODY}\\n{END}\\n{LO}\\n{END}")),
+        ("escaped single", format!(r"k={BEGIN}\n{BODY}\n{END}\n{LO}\n{END}")),
+        (
+            "lowercase decoy",
+            format!("k={BEGIN}\n{BODY}\n-----end rsa private key-----\n{LO}\n{END}"),
+        ),
+        ("tail hi", format!("k={BEGIN}\n{BODY}\n{END}\n{hi2}\n{hi2}")),
+    ];
+    let bad: Vec<String> = cases
+        .into_iter()
+        .filter_map(|(name, t)| {
+            let out = red(&t);
+            (out != format!("k={LABEL_OUT}")).then(|| format!("{name}: {out:?}"))
+        })
+        .collect();
+    assert!(bad.is_empty(), "leaking variants: {bad:#?}");
+}
+
+/// Review L1: pinned behaviour around the tail rule.
+#[test]
+fn tail_rule_pins() {
+    // A 16+ char base64-charset line right after END is absorbed (fail-safe over-redaction).
+    let t = format!("k={BEGIN}\n{BODY}\n{END}\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4");
+    assert_eq!(red(&t), format!("k={LABEL_OUT}"));
+    // Short words, prose and non-ASCII after END survive.
+    for after in [
+        "\nOK",
+        "\nabc",
+        " tail",
+        "\nécole",
+        " é tail",
+        "\r\nnext=1",
+        "\nsee the docs\nmore",
+    ] {
+        let t = format!("k={BEGIN}\n{BODY}\n{END}{after}");
+        assert_eq!(red(&t), format!("k={LABEL_OUT}{after}"), "{after:?}");
+    }
+    // A lone short line after the last decoy END is a documented residual.
+    let t = format!("k={BEGIN}\n{BODY}\n{END}\nwJ8=");
+    assert_eq!(red(&t), format!("k={LABEL_OUT}\nwJ8="));
+    // Two blocks in one scan, the first with a decoy END.
+    let a = format!("{BEGIN}\n{BODY}\n{END}\n{LO}\n{END}");
+    let b =
+        "-----BEGIN EC PRIVATE KEY-----\nMHQCAQEEIOaRgVBExLFbHznv7gHsepSPpLUFKr\nwJ8=\n-----END EC PRIVATE KEY-----";
+    let t = format!("one {a} between {b} done");
+    assert_eq!(red(&t), format!("one {LABEL_OUT} between [REDACTED:EcPrivateKey] done"));
+}
+
+/// Review M1: N back-to-back valid blocks must stay linear and exact.
+#[test]
+fn many_back_to_back_valid_blocks_scan_in_linear_time() {
+    let one = format!("{BEGIN}\n{BODY}\n{END}\n");
+    for size in [1_000_000, 2_000_000] {
+        let n = size / one.len();
+        let t = one.repeat(n);
+        let t0 = std::time::Instant::now();
+        let out = red(&t);
+        let dt = t0.elapsed();
+        eprintln!("back-to-back valid blocks: n={n} len={} took {dt:?}", t.len());
+        assert_eq!(out, format!("{LABEL_OUT}\n").repeat(n));
+        assert!(dt.as_secs() < 10, "took {dt:?}");
+    }
+}
