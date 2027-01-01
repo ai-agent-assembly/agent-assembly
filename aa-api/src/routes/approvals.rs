@@ -423,7 +423,7 @@ pub async fn get_approval(
     params(("id" = String, Path, description = "Approval request identifier")),
     responses(
         (status = 200, description = "Action approved", body = ApprovalResponse),
-        (status = 403, description = "Approving is not permitted for this caller, or `by` differs from the authenticated identity"),
+        (status = 403, description = "Approving is not permitted for this caller, or `by` differs from the authenticated identity", body = ProblemDetail),
         (status = 404, description = "Approval request not found")
     ),
     tag = "approvals"
@@ -493,7 +493,7 @@ pub async fn approve_action(
     params(("id" = String, Path, description = "Approval request identifier")),
     responses(
         (status = 200, description = "Action rejected", body = ApprovalResponse),
-        (status = 403, description = "Rejecting is not permitted for this caller, or `by` differs from the authenticated identity"),
+        (status = 403, description = "Rejecting is not permitted for this caller, or `by` differs from the authenticated identity", body = ProblemDetail),
         (status = 404, description = "Approval request not found")
     ),
     tag = "approvals"
