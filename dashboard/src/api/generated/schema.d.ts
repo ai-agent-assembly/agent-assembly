@@ -4122,7 +4122,11 @@ export interface components {
         };
         /** @description Request body for approval decide actions. */
         DecideRequest: {
-            /** @description Identity of the operator making the decision. */
+            /**
+             * @description Optional. The decider is always the authenticated caller; when present
+             *     this must equal that identity, otherwise the request is rejected with
+             *     403. Omit it (AAASM-6554).
+             */
             by?: string | null;
             /**
              * @description Structured approval conditions attached to an approve decision
@@ -9251,6 +9255,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApprovalResponse"];
                 };
             };
+            /** @description Approving is not permitted for this caller, or `by` differs from the authenticated identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description Approval request not found */
             404: {
                 headers: {
@@ -9324,6 +9337,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalResponse"];
+                };
+            };
+            /** @description Rejecting is not permitted for this caller, or `by` differs from the authenticated identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description Approval request not found */
