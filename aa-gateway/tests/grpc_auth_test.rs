@@ -278,6 +278,49 @@ async fn approval_watch_only_streams_the_callers_tenant() {
     assert_eq!(first.team_id, "team-a");
 }
 
+#[tokio::test]
+async fn approval_watch_teamless_caller_receives_no_team_scoped_events() {
+    // AAASM-6555 acceptance: a credentialed caller with no team must not see
+    // any team-scoped event; only an untenanted request may reach it.
+    let registry = Arc::new(AgentRegistry::new());
+    registry
+        .register(agent_record([0x02u8; 16], "tok-no-team", None))
+        .unwrap();
+    let queue = ApprovalQueue::new();
+    let addr = start_secured_server(
+        Arc::clone(&registry),
+        Arc::clone(&queue),
+        Arc::new(InMemorySecretsStore::new()),
+    )
+    .await;
+
+    let mut client = ApprovalServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let mut stream = client
+        .watch_approvals(with_token(tonic::Request::new(WatchApprovalsRequest {}), "tok-no-team"))
+        .await
+        .unwrap()
+        .into_inner();
+
+    // Team-scoped first, then untenanted: a leak would surface the scoped
+    // event as the first message.
+    let scoped = Uuid::new_v4();
+    let untenanted = Uuid::new_v4();
+    queue.submit(approval_request(scoped, Some("team-b")));
+    queue.submit(approval_request(untenanted, None));
+
+    let first = tokio::time::timeout(std::time::Duration::from_secs(5), stream.message())
+        .await
+        .expect("the untenanted event should arrive")
+        .unwrap()
+        .expect("stream should not be closed");
+    assert_eq!(
+        first.request_id,
+        untenanted.to_string(),
+        "a team-less caller must not receive a team-scoped event"
+    );
+    assert!(first.team_id.is_empty());
+}
+
 /// Start the approval service with NO interceptor (the unsafe / misconfigured
 /// wiring where no `VerifiedCaller` is ever injected).
 async fn start_unintercepted_approval_server(queue: Arc<ApprovalQueue>) -> SocketAddr {
