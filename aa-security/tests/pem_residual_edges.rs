@@ -152,7 +152,7 @@ fn tail_rule_pins() {
 
 /// Review M1: N back-to-back valid blocks must stay linear and exact.
 #[test]
-fn many_back_to_back_valid_blocks_scan_in_linear_time() {
+fn many_back_to_back_valid_blocks_do_not_regress_scan_time() {
     let one = format!("{BEGIN}\n{BODY}\n{END}\n");
     for size in [1_000_000, 2_000_000] {
         let n = size / one.len();
