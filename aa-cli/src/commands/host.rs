@@ -868,4 +868,24 @@ mod tests {
             "a non-boolean revoked field must be refused: {result:?}"
         );
     }
+
+    /// `null`, a number and an object are present-but-not-boolean too: none
+    /// may be read as an active lease.
+    #[test]
+    fn null_number_and_object_revoked_fields_are_errors() {
+        for (name, frag) in [
+            ("null", ",\n \"revoked\": null"),
+            ("number", ",\n \"revoked\": 0"),
+            ("object", ",\n \"revoked\": {}"),
+        ] {
+            let dir = fixture_dir(&format!("revoked-malformed-{name}"));
+            let path = write_lease(&dir, "malformed.json", frag);
+            let result = load_lease(&path);
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(
+                matches!(&result, Err(msg) if msg.contains("non-boolean `revoked`")),
+                "revoked={name} must be refused, not read as active: {result:?}"
+            );
+        }
+    }
 }
