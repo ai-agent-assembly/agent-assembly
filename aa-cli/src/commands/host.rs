@@ -189,7 +189,7 @@ fn load_lease(path: &PathBuf) -> Result<CapabilityLease, String> {
     );
 
     let revoked = match value.get("revoked") {
-        None | Some(serde_json::Value::Null) => false,
+        None => false,
         Some(serde_json::Value::Bool(b)) => *b,
         Some(_) => {
             return Err(format!(
