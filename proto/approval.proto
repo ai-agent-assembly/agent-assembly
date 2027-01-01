@@ -84,4 +84,8 @@ message ApprovalEvent {
   string condition_triggered = 4;
   uint64 submitted_at        = 5;
   uint64 timeout_secs        = 6;
+  // Team identifier of the requesting agent; empty when unaffiliated. Lets a
+  // subscriber (and the server-side stream filter) scope events to a tenant
+  // (AAASM-6555). Additive: pre-existing consumers ignore it.
+  string team_id             = 7;
 }
