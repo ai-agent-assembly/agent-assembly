@@ -339,7 +339,6 @@ async fn ws_alerts_ping_pong_ignored_then_close() {
 // store + gate but reach it through different producers, and anomalies carry no
 // team tag of their own (tenant comes from the agent-registry lineage).
 
-use aa_api::alerts::AlertStore;
 use aa_gateway::alerts::SecretAlert;
 use aa_gateway::anomaly::types::{AnomalyResponse, AnomalyType};
 use aa_gateway::anomaly::AnomalyEvent;
