@@ -66,13 +66,13 @@ pub async fn approve_action(
     id: &str,
     reason: Option<&str>,
 ) -> Result<ApprovalResponse, CliError> {
-    let body = serde_json::json!({ "by": "cli", "reason": reason });
+    let body = serde_json::json!({ "reason": reason });
     client::post_json(ctx, &format!("/api/v1/approvals/{id}/approve"), &body).await
 }
 
 /// Reject a pending approval request by ID.
 pub async fn reject_action(ctx: &ResolvedContext, id: &str, reason: &str) -> Result<ApprovalResponse, CliError> {
-    let body = serde_json::json!({ "by": "cli", "reason": reason });
+    let body = serde_json::json!({ "reason": reason });
     client::post_json(ctx, &format!("/api/v1/approvals/{id}/reject"), &body).await
 }
 
