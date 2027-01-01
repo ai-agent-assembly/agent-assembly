@@ -1892,6 +1892,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalResponse'
+        '403':
+          description: Caller lacks access, or `by` differs from the authenticated identity
         '404':
           description: Approval request not found
   /api/v1/approvals/{id}/forward:
@@ -1961,6 +1963,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApprovalResponse'
+        '403':
+          description: Caller lacks access, or `by` differs from the authenticated identity
         '404':
           description: Approval request not found
   /api/v1/audit/sandbox-summary:
@@ -7516,7 +7520,10 @@ components:
           type:
           - string
           - 'null'
-          description: Identity of the operator making the decision.
+          description: |-
+            Optional. The decider is always the authenticated caller; when present
+            this must equal that identity, otherwise the request is rejected with
+            403. Omit it (AAASM-6554).
         conditions:
           type:
           - array
