@@ -184,12 +184,20 @@ may be picked up later as separate, false-positive-tested hardening tasks.
   redact-and-pass and audit paths; the conformance vectors `private_keys_*` and the
   canonical golden were updated to the single-label shape.
   The END marker must carry the BEGIN header's label (matched case-insensitively), and a
-  block with no matching END ends at the first unescaped quote, else end of input. Two
-  residuals are accepted, not closed: a matching END in a later string over-redacts the
-  fields between, and a same-label decoy END (or a quote placed ahead of a block that has
-  no END) can end the span early and leave the body to the entropy pass. The choice
-  favours secret protection over audit-record completeness; bounding the END search at a
-  quote would reopen the leak this item closes.
+  block with no matching END ends at the first unescaped quote, else end of input. After
+  the END (or that quote) the span also absorbs PEM-body-like continuation: base64-only
+  lines (a first line of 16+ characters, then any length) and base64 lines that lead to a
+  further same-label END. This closes a same-label decoy END placed mid-body and a quote
+  placed between the header and the body of an unterminated block, both measured to leave
+  a low-entropy or short body remainder in the clear (Core ADR 015 §5.1). In valid JSON a
+  closing quote is never followed by a base64 line, so the JSON-string bound is unchanged.
+  The per-scan search is memoised, so headers without an END no longer cost
+  O(headers x input) (1 MB of such headers took 275 s unmemoised in a debug build).
+  Two residuals remain accepted: a matching END in a later string over-redacts the fields
+  between (no leak; bounding the search at a quote would leave the body of PEM text split
+  across string literals), and body material that follows a decoy END or stray quote on the
+  same line as junk, or as a lone line under 16 characters with no later END, is left to the
+  entropy pass. The choice favours secret protection over audit-record completeness.
 - **Card/SSN spacing variants** below the current thresholds may evade until §5.2.
   Accepted as best-effort PII coverage; the authoritative path for regulated PII is
   policy + audit, not the heuristic alone.
