@@ -776,8 +776,15 @@ async fn a_key_confined_to_another_team_cannot_rebind_the_agent() {
         ..id.clone()
     };
 
+    // AAASM-6558: the team scope is now refused before the record is looked up, the same
+    // PermissionDenied as for an agent that does not exist, so the refusal says nothing
+    // about whether the agent is registered, and it still never discloses the credential.
     let err = register(addr, &kp, &id, Some(&keys.acme_team_a)).await.unwrap_err();
-    assert_plain_collision(&err, &first.credential_token);
+    assert_eq!(err.code(), Code::PermissionDenied, "{err:?}");
+    assert!(
+        !err.message().contains(&first.credential_token),
+        "a refused re-bind must not disclose the credential"
+    );
     let record = registry.get(&proto_agent_id_to_key(&bound)).expect("untouched");
     assert_eq!(record.credential_token, first.credential_token);
     assert_eq!(record.team_id.as_deref(), Some("team-b"));
@@ -793,6 +800,41 @@ async fn a_key_confined_to_another_team_cannot_rebind_the_agent() {
         assert_eq!(again.credential_token, first.credential_token, "{label}");
     }
     assert_eq!(registry.list().len(), 1);
+}
+
+/// AAASM-6558: the team confinement of a key (AAASM-3139) holds on a FIRST registration
+/// too, not only on a re-bind. A key confined to team-a that sends `team_id = team-b`
+/// (or no team) is refused and registers nothing; the positive controls show the
+/// refusal is the team scope: the key's own team and an org-wide key still register.
+#[tokio::test]
+async fn a_key_confined_to_one_team_cannot_first_register_an_agent_into_another_team() {
+    let (addr, registry, keys) = start().await;
+
+    for (label, team) in [("another team", "team-b"), ("no team", "")] {
+        let (kp, id) = identity_in_team(&format!("first-reg-{label}"), "", team);
+        let err = register(addr, &kp, &id, Some(&keys.acme_team_a)).await.unwrap_err();
+        assert_eq!(err.code(), Code::PermissionDenied, "{label}: {err:?}");
+    }
+    assert!(
+        registry.list().is_empty(),
+        "a refused registration must leave no record"
+    );
+
+    for (label, key, team) in [
+        (
+            "key confined to the agent's own team",
+            keys.acme_team_a.as_str(),
+            "team-a",
+        ),
+        ("org-wide key", keys.acme.as_str(), "team-b"),
+    ] {
+        let (kp, id) = identity_in_team(&format!("first-reg-ok-{label}"), "", team);
+        let ok = register(addr, &kp, &id, Some(key))
+            .await
+            .unwrap_or_else(|e| panic!("{label} must register: {e:?}"));
+        assert_eq!(ok.org_id.as_deref(), Some("acme"), "{label}");
+    }
+    assert_eq!(registry.list().len(), 2);
 }
 
 // ---- AAASM-6447: an org-less agent re-binds by possession of its own key ----------
