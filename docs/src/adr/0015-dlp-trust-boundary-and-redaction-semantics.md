@@ -198,13 +198,16 @@ may be picked up later as separate, false-positive-tested hardening tasks.
   Accepted residuals, stated exactly:
   - A matching END in a later string over-redacts the fields between (no leak; bounding
     the search at a quote would leave the body of PEM text split across string literals).
-  - After a decoy END or stray quote with no later END, a continuation is left to the
-    entropy pass when its base64 lines total under 16 characters (a lone `wJ8=`), when
-    junk precedes it on the same line, or when it follows a line that is not pure base64
-    (absorption stops at the first such line); separators with more than two backslashes
-    and gaps without a newline are not recognised.
-  - Over-redaction, fail-safe: a 16+ character base64-charset line (a hash, a long
-    identifier) directly after the END is absorbed with the block.
+  - After a decoy END or stray quote, a continuation is left to the entropy pass when its
+    base64 lines total under 16 characters (a lone `wJ8=`), when junk precedes it on the
+    same line, or when it follows a line that is not pure base64. Absorption stops at the
+    first such line **even when a later same-label END exists**: in
+    `BEGIN / BODY / END / x y / LO / END` the low-entropy `LO` line and the real END marker
+    stay in the clear (high-entropy lines are still caught by the entropy pass). Also not
+    recognised: separators with more than two backslashes, gaps without a newline, and a
+    base64 line whose closing quote follows an escaped backslash (`LO\\"`).
+  - Over-redaction, fail-safe: a run of base64-charset lines totalling 16+ characters (a
+    hash, a long identifier) directly after the END is absorbed with the block.
   The choice favours secret protection over audit-record completeness.
 - **Card/SSN spacing variants** below the current thresholds may evade until §5.2.
   Accepted as best-effort PII coverage; the authoritative path for regulated PII is
