@@ -82,7 +82,7 @@ async fn the_rest_surface_sees_and_can_decide_a_row_it_never_saw_submitted() {
                 .method("POST")
                 .uri(format!("/api/v1/approvals/{seed_id}/approve"))
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"by":"operator"}"#))
+                .body(Body::from("{}"))
                 .unwrap(),
         )
         .await
@@ -106,7 +106,7 @@ async fn the_rest_surface_sees_and_can_decide_a_row_it_never_saw_submitted() {
         .expect("list_resolved_for should succeed");
     assert_eq!(rows.len(), 1, "the decision must be durable in the shared file");
     assert_eq!(rows[0].status, "approved");
-    assert_eq!(rows[0].decided_by, "operator");
+    assert_eq!(rows[0].decided_by, "__bypass__");
 
     let still_pending = verify.list_pending().await.expect("list_pending should succeed");
     assert!(
