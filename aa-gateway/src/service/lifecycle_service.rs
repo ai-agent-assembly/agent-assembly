@@ -687,6 +687,10 @@ impl AgentLifecycleService for AgentLifecycleServiceImpl {
             ));
         }
 
+        // AAASM-6558: a key confined to one team registers only that team's agents,
+        // refused before the challenge nonce is consumed like the org binding above.
+        resolved.authorize_team(&proto_id.team_id)?;
+
         if req.public_key.is_empty() {
             return Err(Status::invalid_argument("missing public_key"));
         }

@@ -39,7 +39,7 @@ use aa_auth::scope::Scope;
 use tonic::{Request, Status};
 
 /// Metric incremented for every registration refused by the org binding,
-/// labelled `reason = "unauthenticated" | "no_credential" | "mismatch" | "unbound_key" | "insufficient_scope"`.
+/// labelled `reason = "unauthenticated" | "no_credential" | "mismatch" | "unbound_key" | "insufficient_scope" | "team_mismatch"`.
 pub const METRIC_REGISTER_ORG_REJECTED: &str = "aa_register_org_rejected_total";
 
 /// gRPC metadata key carrying the operator API key on `Register` /
@@ -61,6 +61,26 @@ pub struct ResolvedOrg {
     /// The team the deciding key is confined to (`ApiKeyEntry::team_id`, AAASM-3139);
     /// `None` for an org-wide key. Meaningful only when `key_bound`.
     pub key_team: Option<String>,
+}
+
+impl ResolvedOrg {
+    /// A key confined to a team (AAASM-3139) may register only that team's agents.
+    ///
+    /// The team compared is the request's `agent_id.team_id`, so this must run on a
+    /// first registration exactly as `refuse_or_rebind` enforces it on a re-bind:
+    /// otherwise a key confined to team A registers an agent into team B of the same
+    /// organization and that agent reads team B's approvals. An org-wide key, an
+    /// unbound admin key and a registration with no credential carry no team and
+    /// are unaffected.
+    pub fn authorize_team(&self, requested_team: &str) -> Result<(), Status> {
+        match self.key_team.as_deref().filter(|_| self.key_bound) {
+            Some(team) if team != requested_team => Err(reject(
+                "team_mismatch",
+                Status::permission_denied("the registration key is confined to another team than agent_id.team_id"),
+            )),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Resolves a registration credential to the organization it is bound to.
