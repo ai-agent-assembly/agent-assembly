@@ -9255,7 +9255,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApprovalResponse"];
                 };
             };
-            /** @description Caller lacks access, or `by` differs from the authenticated identity */
+            /** @description Approving is not permitted for this caller, or `by` differs from the authenticated identity */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9337,7 +9337,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApprovalResponse"];
                 };
             };
-            /** @description Caller lacks access, or `by` differs from the authenticated identity */
+            /** @description Rejecting is not permitted for this caller, or `by` differs from the authenticated identity */
             403: {
                 headers: {
                     [name: string]: unknown;

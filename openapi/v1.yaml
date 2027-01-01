@@ -1893,7 +1893,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApprovalResponse'
         '403':
-          description: Caller lacks access, or `by` differs from the authenticated identity
+          description: Approving is not permitted for this caller, or `by` differs from the authenticated identity
         '404':
           description: Approval request not found
   /api/v1/approvals/{id}/forward:
@@ -1964,7 +1964,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApprovalResponse'
         '403':
-          description: Caller lacks access, or `by` differs from the authenticated identity
+          description: Rejecting is not permitted for this caller, or `by` differs from the authenticated identity
         '404':
           description: Approval request not found
   /api/v1/audit/sandbox-summary:
