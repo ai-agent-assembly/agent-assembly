@@ -857,7 +857,7 @@ impl PemSpanCache {
         if let Some((_, _, found)) = self
             .ends
             .iter()
-            .find(|(m, start, found)| m == marker && from >= *start && found.is_none_or(|f| from <= f))
+            .find(|(m, start, found)| m == marker && from >= *start && !matches!(found, Some(f) if from > *f))
         {
             return *found;
         }
