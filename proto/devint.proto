@@ -514,6 +514,12 @@ message ElevationRequest {
   string target = 5;
   string staged_path = 6;
   string staged_sha256 = 7;
+  // AAASM-6518: SHA-256 (hex) the target must still have when the privileged
+  // step runs; the client refuses if it hashes to anything else (an absent
+  // target passes). Empty = not pinned. Additive: a client that does not know
+  // the field ignores it and performs the unpinned operation, and a recovery
+  // client that does know it refuses an unpinned delete or restore.
+  string expected_current_sha256 = 8;
 }
 
 // Zero value fails closed: an unset outcome is never read as success.
