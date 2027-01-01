@@ -776,8 +776,15 @@ async fn a_key_confined_to_another_team_cannot_rebind_the_agent() {
         ..id.clone()
     };
 
+    // AAASM-6558: the team scope is now refused before the record is looked up, the same
+    // PermissionDenied as for an agent that does not exist, so the refusal says nothing
+    // about whether the agent is registered, and it still never discloses the credential.
     let err = register(addr, &kp, &id, Some(&keys.acme_team_a)).await.unwrap_err();
-    assert_plain_collision(&err, &first.credential_token);
+    assert_eq!(err.code(), Code::PermissionDenied, "{err:?}");
+    assert!(
+        !err.message().contains(&first.credential_token),
+        "a refused re-bind must not disclose the credential"
+    );
     let record = registry.get(&proto_agent_id_to_key(&bound)).expect("untouched");
     assert_eq!(record.credential_token, first.credential_token);
     assert_eq!(record.team_id.as_deref(), Some("team-b"));
