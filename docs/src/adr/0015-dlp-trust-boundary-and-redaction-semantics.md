@@ -146,7 +146,7 @@ with focused regression **and** conformance tests:
 
 1. **Safe, behavior-preserving hardening** — completeness fixes that do not change
    any existing golden vector (e.g. a correct PEM full-block *span-merge* per §2,
-   with the existing `EcPrivateKey` vector unchanged and a new short-trailing-line
+   with the existing `EcPrivateKey` vector unchanged at the time (AAASM-6553 later moved it to the single-label shape) and a new short-trailing-line
    vector added).
 2. **Heuristic changes** — any threshold/detector tightening (entropy dilution, card
    spacing, SSN adjacent-digit), each gated on a documented false-positive analysis.
@@ -173,11 +173,43 @@ may be picked up later as separate, false-positive-tested hardening tasks.
   the gate to catch these would false-positive on ordinary identifiers and high-
   entropy-but-benign data. Mitigation is *adding a literal detector* for any newly
   important shape, not loosening the heuristic.
-- **PEM short-trailing-line residual** until hardening §5.1 ships: an unusual PEM
-  whose final base64 line is too short/low-entropy for the entropy pass may leave
-  that line unredacted. The common PEM case is fully covered by the literal header
-  detector (proven by the conformance vector). Tracked as the edge the reverted
-  change tried, and mis-implemented, to close.
+- **PEM block coverage (AAASM-6553, supersedes the short-trailing-line residual).**
+  A PEM private-key finding now always spans the whole block: through the closing
+  dashes of the `-----END …-----` marker, or to the end of the input when the block
+  is unterminated (a truncated paste; trailing text is over-redacted, the fail-safe
+  side). The extended span subsumes the overlapping `GenericHighEntropy` body span
+  per §2, so a block redacts to one `[REDACTED:<kind>]` label with no body line,
+  including a 20+ char final line, left in the clear. The earlier narrow trigger
+  (extend only for a short final line) left up to 19 bytes of key material on
+  redact-and-pass and audit paths; the conformance vectors `private_keys_*` and the
+  canonical golden were updated to the single-label shape.
+  The END marker must carry the BEGIN header's label (matched case-insensitively), and a
+  block with no matching END ends at the first unescaped quote, else end of input. After
+  the END (or that quote) the span also absorbs PEM-body-like continuation: base64-only
+  lines (indentation and trailing spaces allowed; real CR/LF or `\n`/`\\n` escapes as line
+  breaks) whose run totals 16+ characters, and base64 lines of any length that lead to a
+  further same-label END. This closes a same-label decoy END placed mid-body and a quote
+  placed between the header and the body of an unterminated block, both measured to leave
+  a low-entropy or short body remainder in the clear (Core ADR 015 §5.1). In valid JSON a
+  closing quote is never followed by a base64 line, so the JSON-string bound is unchanged.
+  The per-scan search is memoised (most recent entry per END marker), so headers without
+  an END no longer cost O(headers x input) (1 MB of such headers took 275 s unmemoised in
+  a debug build) and back-to-back valid blocks stay linear.
+  Accepted residuals, stated exactly:
+  - A matching END in a later string over-redacts the fields between (no leak; bounding
+    the search at a quote would leave the body of PEM text split across string literals).
+  - After a decoy END or stray quote, a continuation is left to the entropy pass when its
+    base64 lines total under 16 characters with no further same-label END after them (a lone
+    `wJ8=`), when junk precedes it on the
+    same line, or when it follows a line that is not pure base64. Absorption stops at the
+    first such line **even when a later same-label END exists**: in
+    `BEGIN / BODY / END / x y / LO / END` the low-entropy `LO` line and the real END marker
+    stay in the clear (high-entropy lines are still caught by the entropy pass). Also not
+    recognised: separators with more than two backslashes, gaps without a newline, and a
+    base64 line whose closing quote follows an escaped backslash (`LO\\"`).
+  - Over-redaction, fail-safe: a run of base64-charset lines totalling 16+ characters (a
+    hash, a long identifier) directly after the END is absorbed with the block.
+  The choice favours secret protection over audit-record completeness.
 - **Card/SSN spacing variants** below the current thresholds may evade until §5.2.
   Accepted as best-effort PII coverage; the authoritative path for regulated PII is
   policy + audit, not the heuristic alone.

@@ -718,3 +718,27 @@ fn copy_in_preserves_the_base_file_mode() {
     assert_eq!(mode_of(&tx.staged_dir().join("tool.sh")), 0o755);
     assert_eq!(mode_of(&tx.staged_dir().join("key")), 0o600);
 }
+
+/// AAASM-6406: the change-set digest an operator sees on a protected-path
+/// refusal must bind the staged *content*, not only the path list — two runs
+/// touching the same paths with different bytes must not look identical.
+fn staged_change_digest(label: &str, content: &str) -> aa_isolation::WorkspaceDigest {
+    let fixture = tempfile::tempdir().unwrap();
+    let base_root = fixture.path().join("base");
+    let state_root = fixture.path().join("state");
+    fs::create_dir_all(&base_root).unwrap();
+    write(&base_root.join("keep.txt"), "base");
+    let mut tx = WorkspaceTransaction::open(TransactionId::new(label), &state_root, &base_root, vec![]).unwrap();
+    write(&tx.staged_dir().join(".env"), content);
+    tx.close();
+    tx.change_set_digest().unwrap()
+}
+
+#[test]
+fn change_set_digest_binds_content_not_just_paths() {
+    let a = staged_change_digest("digest-a", "TOKEN=1");
+    let b = staged_change_digest("digest-b", "TOKEN=2");
+    assert_ne!(a, b, "same path, different bytes must give different digests");
+    // Positive control: identical staged content reproduces the digest.
+    assert_eq!(a, staged_change_digest("digest-c", "TOKEN=1"));
+}

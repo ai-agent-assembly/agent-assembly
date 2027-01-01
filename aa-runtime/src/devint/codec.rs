@@ -321,6 +321,7 @@ mod tests {
                 target: "/t".to_string(),
                 staged_path: "/s".to_string(),
                 staged_sha256: "ab".repeat(32),
+                expected_current_sha256: String::new(),
             }),
         ];
         for frame in frames {

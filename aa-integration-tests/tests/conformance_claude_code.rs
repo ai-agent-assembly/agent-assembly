@@ -1873,7 +1873,9 @@ async fn the_real_binary_launched_through_the_installed_environment_is_protected
         // judged on traffic that never carried it (AAASM-6437). A body carrying
         // the secret also ends the wait, so a leak fails fast instead of
         // idling to the deadline.
-        .run_until(Duration::from_secs(45), || carries_prompt_evidence(&h.upstream.bodies()))
+        .run_until(Duration::from_secs(45), || {
+            carries_prompt_evidence(&h.upstream.bodies())
+        })
         .await?;
     println!(
         "MEASURED real binary: exit={:?} stopped_by_harness={} elapsed={:?}",

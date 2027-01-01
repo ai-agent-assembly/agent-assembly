@@ -183,6 +183,26 @@ pub struct OpsChangePayload {
     pub updated_at: String,
 }
 
+/// Discriminated union of all possible `GovernanceEvent.payload` shapes.
+///
+/// The concrete variant is determined by the sibling `event_type` field:
+/// - `"violation"` → [`ViolationPayload`]
+/// - `"approval"` → [`ApprovalPayload`]
+/// - `"budget"` → [`BudgetAlertPayload`]
+/// - `"ops_change"` → [`OpsChangePayload`]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum EventPayload {
+    /// Pipeline / violation event payload.
+    Violation(ViolationPayload),
+    /// Approval request event payload.
+    Approval(ApprovalPayload),
+    /// Budget threshold alert payload.
+    Budget(BudgetAlertPayload),
+    /// In-flight ops registry state-transition payload (AAASM-1422 PR-B).
+    OpsChange(OpsChangePayload),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,24 +432,4 @@ mod tests {
         assert_eq!(p.op_id, "t1:s1");
         assert_eq!(p.state, aa_gateway::ops::OpState::Paused);
     }
-}
-
-/// Discriminated union of all possible `GovernanceEvent.payload` shapes.
-///
-/// The concrete variant is determined by the sibling `event_type` field:
-/// - `"violation"` → [`ViolationPayload`]
-/// - `"approval"` → [`ApprovalPayload`]
-/// - `"budget"` → [`BudgetAlertPayload`]
-/// - `"ops_change"` → [`OpsChangePayload`]
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(untagged)]
-pub enum EventPayload {
-    /// Pipeline / violation event payload.
-    Violation(ViolationPayload),
-    /// Approval request event payload.
-    Approval(ApprovalPayload),
-    /// Budget threshold alert payload.
-    Budget(BudgetAlertPayload),
-    /// In-flight ops registry state-transition payload (AAASM-1422 PR-B).
-    OpsChange(OpsChangePayload),
 }

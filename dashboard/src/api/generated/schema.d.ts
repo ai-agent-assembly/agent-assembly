@@ -4122,7 +4122,11 @@ export interface components {
         };
         /** @description Request body for approval decide actions. */
         DecideRequest: {
-            /** @description Identity of the operator making the decision. */
+            /**
+             * @description Optional. The decider is always the authenticated caller; when present
+             *     this must equal that identity, otherwise the request is rejected with
+             *     403. Omit it (AAASM-6554).
+             */
             by?: string | null;
             /**
              * @description Structured approval conditions attached to an approve decision
@@ -5761,7 +5765,7 @@ export interface components {
         ReportEdgeRequest: {
             /** @description Edge semantic type (e.g. `"messages"`, `"delegates_to"`). */
             edge_type: string;
-            /** @description Optional metadata JSON string. */
+            /** @description Optional metadata as a JSON-encoded flat object of string keys to string values (at most 32 entries, keys up to 64 bytes, values up to 1024 bytes, 16 KiB in total). Nested objects, arrays, numbers, booleans and null are rejected with 400. */
             metadata_json?: string | null;
             /** @description Hex-encoded source agent ID. */
             source_agent_id: string;
@@ -9251,6 +9255,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApprovalResponse"];
                 };
             };
+            /** @description Approving is not permitted for this caller, or `by` differs from the authenticated identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description Approval request not found */
             404: {
                 headers: {
@@ -9324,6 +9337,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalResponse"];
+                };
+            };
+            /** @description Rejecting is not permitted for this caller, or `by` differs from the authenticated identity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description Approval request not found */
