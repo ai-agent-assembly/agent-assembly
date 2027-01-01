@@ -488,6 +488,7 @@ pub fn approval_event_to_proto(req: &ApprovalRequest) -> ApprovalEvent {
         condition_triggered: req.condition_triggered.clone(),
         submitted_at: req.submitted_at,
         timeout_secs: req.timeout_secs,
+        team_id: req.team_id.clone().unwrap_or_default(),
     }
 }
 
@@ -548,6 +549,37 @@ pub fn decide_request_to_core(
 mod tests {
     use super::*;
     use uuid::Uuid;
+
+    fn make_approval_request(team_id: Option<&str>) -> ApprovalRequest {
+        ApprovalRequest {
+            request_id: Uuid::new_v4(),
+            agent_id: "agent-1".to_string(),
+            action: "delete_file".to_string(),
+            condition_triggered: "requires_approval".to_string(),
+            submitted_at: 1_700_000_000,
+            timeout_secs: 300,
+            fallback: aa_core::PolicyResult::Deny {
+                reason: "timed out".to_string(),
+            },
+            team_id: team_id.map(str::to_string),
+            timeout_override_secs: None,
+            escalation_role_override: None,
+        }
+    }
+
+    // AAASM-6555 — the event carries the requesting team so subscribers and the
+    // server-side stream filter can scope by tenant.
+    #[test]
+    fn approval_event_carries_team_id() {
+        let event = approval_event_to_proto(&make_approval_request(Some("team-a")));
+        assert_eq!(event.team_id, "team-a");
+    }
+
+    #[test]
+    fn approval_event_untenanted_has_empty_team_id() {
+        let event = approval_event_to_proto(&make_approval_request(None));
+        assert_eq!(event.team_id, "");
+    }
 
     fn make_pending(team_id: Option<&str>) -> PendingApprovalRequest {
         PendingApprovalRequest {
