@@ -381,7 +381,6 @@ pub fn configure(cmd: &mut Command) {
 /// `Command`: it travels in [`deliver_with`]'s stdin write, so it is not in the
 /// proxy's environment or argv, in `ps`, or in a `--dry-run` dump.
 pub fn configure_with(cmd: &mut Command, with_launch_grant: bool) {
-    cmd.env_remove(VAR);
     withhold_operator_credentials(cmd);
     if delivering() {
         cmd.env(PROVIDER_KEYS_STDIN_FLAG, "1");
@@ -399,12 +398,15 @@ pub fn configure_with(cmd: &mut Command, with_launch_grant: bool) {
 }
 
 /// Remove the operator credentials that no daemon `aasm` starts may inherit from `cmd`'s
-/// environment (SEC-B2, AAASM-6463). Today that is the organization registration key: a gateway,
-/// API server or proxy never needs it, and each is a long-lived process whose environment a
-/// same-uid governed tool can read. Every launcher that spawns one calls this, so a new
+/// environment (SEC-B2, AAASM-6463): the organization registration key and the brokered provider
+/// keys. A gateway, API server, runtime or proxy never needs either from its environment, and
+/// each is a long-lived process whose environment a same-uid governed tool can read. Every launcher that spawns one calls this, so a new
 /// credential is withheld everywhere by adding it here.
 pub fn withhold_operator_credentials(cmd: &mut Command) {
     cmd.env_remove(REGISTRATION_KEY_VAR);
+    // The provider keys are delivered to the proxy over stdin (see `deliver`), never through a
+    // daemon's environment, so no launcher has a use for an exported copy either.
+    cmd.env_remove(VAR);
 }
 
 /// Write the provider keys to the spawned proxy's stdin and close it.
