@@ -47,6 +47,15 @@ fn main() -> ExitCode {
     if matches!(cli.command, commands::Commands::Proxy(_)) {
         let _ = commands::proxy::provider_keys::take_named_from_process_env("AA_REGISTRATION_KEY");
     }
+    // `aasm start` / `aasm gateway start` supervise a daemon in the foreground and hand it
+    // neither credential (the launchers also `env_remove` them), so drop both from this process.
+    if matches!(
+        cli.command,
+        commands::Commands::Start(_) | commands::Commands::Gateway(_)
+    ) {
+        let _ = commands::proxy::provider_keys::take_named_from_process_env("AA_REGISTRATION_KEY");
+        let _ = commands::proxy::provider_keys::take_named_from_process_env("AA_PROXY_PROVIDER_KEYS");
+    }
 
     let cfg = match config::load() {
         Ok(c) => c,
