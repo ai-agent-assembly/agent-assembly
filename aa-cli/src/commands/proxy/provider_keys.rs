@@ -179,10 +179,18 @@ pub fn erase_after_delivery() {
 
 #[cfg(unix)]
 fn take_from_process_env() -> Option<std::ffi::OsString> {
+    take_named_from_process_env(VAR)
+}
+
+/// [`take_from_process_env`] for any variable: return its value and overwrite the
+/// exec-time bytes in place, so `ps -Eww` and `/proc/<pid>/environ` no longer show it.
+/// The registration key (AAASM-6463) needs the same treatment as the provider keys.
+#[cfg(unix)]
+pub(crate) fn take_named_from_process_env(var: &str) -> Option<std::ffi::OsString> {
     use std::ffi::CStr;
 
-    let value = std::env::var_os(VAR);
-    let prefix = format!("{VAR}=");
+    let value = std::env::var_os(var);
+    let prefix = format!("{var}=");
     // SAFETY: called from `main` before anything mutates the environment, so
     // `environ` is still the kernel-provided array of NUL-terminated strings, each
     // writable memory owned by this process. Only the bytes after `NAME=` of a
@@ -204,7 +212,7 @@ fn take_from_process_env() -> Option<std::ffi::OsString> {
             cursor = cursor.add(1);
         }
     }
-    std::env::remove_var(VAR);
+    std::env::remove_var(var);
     value
 }
 
@@ -223,8 +231,13 @@ unsafe fn environ_array() -> *mut *mut libc::c_char {
 
 #[cfg(not(unix))]
 fn take_from_process_env() -> Option<std::ffi::OsString> {
-    let value = std::env::var_os(VAR);
-    std::env::remove_var(VAR);
+    take_named_from_process_env(VAR)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn take_named_from_process_env(var: &str) -> Option<std::ffi::OsString> {
+    let value = std::env::var_os(var);
+    std::env::remove_var(var);
     value
 }
 
@@ -441,6 +454,43 @@ fn write_credentials(child: &mut Child, credential: Option<&LaunchGrant>, keys: 
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    /// SEC-B2: the in-place scrub must zero the exec-time bytes that `ps -Eww` and
+    /// `/proc/<pid>/environ` read, not only drop the variable from the pointer table.
+    #[test]
+    #[cfg(unix)]
+    fn take_named_overwrites_the_environment_bytes_in_place() {
+        use std::ffi::CStr;
+        let name = "AA_TEST_SCRUB_SEC_B2";
+        let secret = "s3cr3t-value-that-must-not-linger";
+        // SAFETY: process-private variable, set before any concurrent reader exists.
+        unsafe { std::env::set_var(name, secret) };
+        let prefix = format!("{name}=");
+        // Remember where the kernel-visible bytes live before the scrub removes the entry.
+        let entry = unsafe {
+            let mut cursor = environ_array();
+            let mut found = std::ptr::null_mut::<libc::c_char>();
+            while !cursor.is_null() && !(*cursor).is_null() {
+                if CStr::from_ptr(*cursor).to_bytes().starts_with(prefix.as_bytes()) {
+                    found = *cursor;
+                }
+                cursor = cursor.add(1);
+            }
+            found
+        };
+        assert!(!entry.is_null(), "the test variable must be in environ");
+
+        let taken = take_named_from_process_env(name);
+
+        assert_eq!(taken.as_deref(), Some(std::ffi::OsStr::new(secret)));
+        assert!(std::env::var_os(name).is_none());
+        // SAFETY: setenv/unsetenv do not free the entry's buffer on macOS or glibc.
+        let after = unsafe { CStr::from_ptr(entry).to_bytes().to_vec() };
+        assert!(
+            !after.windows(secret.len()).any(|w| w == secret.as_bytes()),
+            "the value must not survive in the old environment bytes"
+        );
+    }
 
     fn envs(cmd: &Command) -> Vec<(String, Option<String>)> {
         cmd.get_envs()

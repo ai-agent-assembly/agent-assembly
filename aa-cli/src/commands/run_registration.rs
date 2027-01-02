@@ -51,8 +51,40 @@ use std::sync::OnceLock;
 
 use aa_proto::assembly::agent::v1::{DeregisterRequest, MintLaunchGrantRequest, RegisterRequest};
 use aa_proto::assembly::common::v1::AgentId as ProtoAgentId;
+use aa_sdk_client::config::{RegistrationKey, REGISTRATION_KEY_ENV};
 use aa_sdk_client::gateway::{build_challenge_request, build_register_request, GatewayRegistrationClient};
 use aa_sdk_client::{AssemblyConfig, SdkClientError};
+
+/// The registration key `aasm run` was started with, captured by
+/// [`capture_registration_key_and_scrub`] (AAASM-6463 residual, SEC-B2).
+///
+/// `None` inside means no key was configured; an unset cell means nothing was
+/// captured (library callers, tests), and [`sdk_config`] then leaves key
+/// resolution to the SDK, which reads the environment as before.
+static CAPTURED_REGISTRATION_KEY: std::sync::OnceLock<Option<RegistrationKey>> = std::sync::OnceLock::new();
+
+/// Take `AA_REGISTRATION_KEY` out of this process's environment and keep it in
+/// memory for this launch's own registration.
+///
+/// Stripping it from the governed tool's environment is not enough: the tool is a
+/// same-uid process that can read `aasm run`'s environment (`ps -Eww`,
+/// `/proc/<pid>/environ`). The exec-time bytes are overwritten in place, as for the
+/// provider keys, and the value is handed to the SDK explicitly. Call it from
+/// `main` before anything mutates the environment. An active same-uid attacker
+/// (debugger, replaced binary) is not stopped by this.
+pub fn capture_registration_key_and_scrub() {
+    CAPTURED_REGISTRATION_KEY.get_or_init(|| {
+        super::proxy::provider_keys::take_named_from_process_env(REGISTRATION_KEY_ENV)
+            .and_then(|raw| raw.into_string().ok())
+            .map(|raw| raw.trim().to_owned())
+            .filter(|raw| !raw.is_empty())
+            .map(RegistrationKey::new)
+    });
+}
+
+fn captured_registration_key() -> Option<RegistrationKey> {
+    CAPTURED_REGISTRATION_KEY.get().cloned().flatten()
+}
 
 /// The `framework` a CLI-launched session registers under.
 ///
@@ -277,7 +309,7 @@ fn sdk_config(agent_id: &str, team_id: Option<&str>, parent_agent_id: Option<&st
         sdk_version: None,
         identity_dir: identity_dir_override(),
         org_id: None,
-        registration_key: None,
+        registration_key: captured_registration_key(),
     }
 }
 
@@ -607,6 +639,27 @@ mod tests {
             enforcement_mode: aa_core::EnforcementMode::Enforce,
             governance_level: "L0Discover",
         }
+    }
+
+    /// SEC-B2: after the capture, the key is gone from the process environment
+    /// (and its exec-time bytes are overwritten) but the launch's own registration
+    /// still presents it. Run under nextest (one process per test): the capture cell
+    /// is process-global.
+    #[test]
+    #[cfg(unix)]
+    fn the_registration_key_is_scrubbed_from_the_environment_yet_still_presented() {
+        // SAFETY: single-threaded setup of a process-private variable before the capture.
+        unsafe { std::env::set_var(REGISTRATION_KEY_ENV, "  aa_QA6463_parent_scrub  ") };
+        capture_registration_key_and_scrub();
+
+        assert!(
+            std::env::var_os(REGISTRATION_KEY_ENV).is_none(),
+            "the parent's environment must no longer hold the key"
+        );
+        let key = sdk_config("agent", None, None)
+            .resolve_registration_key()
+            .expect("the captured key is still presented to the gateway");
+        assert_eq!(key.expose(), "aa_QA6463_parent_scrub", "trimmed, as the SDK would");
     }
 
     /// The whole point of routing the CLI through `aa-sdk-client`: the identity
