@@ -28,6 +28,32 @@ use crate::keypair::AgentKeypair;
 /// SDK's only direct gateway call: `Register`.
 pub struct GatewayRegistrationClient {
     client: AgentLifecycleServiceClient<Channel>,
+    /// The endpoint is plain `http://` to a host that is not loopback: a bearer
+    /// credential sent over it is readable by anyone on the path (SEC-B3).
+    cleartext_remote: bool,
+}
+
+/// Whether `endpoint` would carry a bearer credential in clear text across a network:
+/// anything that is not `https://` and whose host is not loopback. An endpoint that does
+/// not parse counts as cleartext-remote, so the check fails closed.
+pub fn endpoint_is_cleartext_remote(endpoint: &str) -> bool {
+    let Ok(uri) = endpoint.parse::<tonic::transport::Uri>() else {
+        return true;
+    };
+    if uri.scheme_str() == Some("https") {
+        return false;
+    }
+    let Some(host) = uri.host() else {
+        return true;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if host.eq_ignore_ascii_case("localhost") {
+        return false;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => !ip.is_loopback(),
+        Err(_) => true,
+    }
 }
 
 /// Maximum accepted gRPC decode size for gateway responses, in bytes (4 MiB).
@@ -46,11 +72,15 @@ const MAX_DECODING_MESSAGE_SIZE: usize = 4 * 1024 * 1024;
 impl GatewayRegistrationClient {
     /// Connect to the gateway gRPC endpoint (e.g. `"http://127.0.0.1:50051"`).
     pub async fn connect(endpoint: String) -> Result<Self, SdkClientError> {
+        let endpoint_for_check = endpoint.clone();
         let client = AgentLifecycleServiceClient::connect(endpoint)
             .await
             .map_err(|_| SdkClientError::GatewayUnreachable)?
             .max_decoding_message_size(MAX_DECODING_MESSAGE_SIZE);
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            cleartext_remote: endpoint_is_cleartext_remote(&endpoint_for_check),
+        })
     }
 
     /// Call `AgentLifecycleService.RequestChallenge` to obtain a fresh
@@ -77,8 +107,9 @@ impl GatewayRegistrationClient {
     /// agent to the key's organization (AAASM-6444). The key travels in metadata,
     /// not the body, so it is never part of the signed registration message.
     ///
-    /// The key is a bearer credential: use an `https://` gateway endpoint for any
-    /// gateway that is not on loopback, or it crosses the network in clear text.
+    /// The key is a bearer credential. A key is refused, before anything is sent, when
+    /// the gateway endpoint is plain `http://` to a host that is not loopback (SEC-B3):
+    /// use an `https://` endpoint for any gateway that is not on loopback.
     pub async fn register_with_key(
         &mut self,
         request: RegisterRequest,
@@ -86,6 +117,13 @@ impl GatewayRegistrationClient {
     ) -> Result<RegisterResponse, SdkClientError> {
         let mut request = tonic::Request::new(request);
         if let Some(key) = key {
+            if self.cleartext_remote {
+                return Err(SdkClientError::RegisterFailed(
+                    "registration key refused: the gateway endpoint is plain http:// to a non-loopback host, \
+                     which would send the key in clear text; use an https:// gateway endpoint"
+                        .to_string(),
+                ));
+            }
             let mut value = key
                 .expose()
                 .parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>()
@@ -281,6 +319,56 @@ mod tests {
             org_id: None,
             registration_key: None,
         }
+    }
+
+    /// SEC-B3: a registration key is a bearer credential, so it must never be attached to a
+    /// channel that is plain `http://` to a non-loopback host.
+    #[test]
+    fn cleartext_remote_endpoints_are_recognised() {
+        for remote in [
+            "http://203.0.113.7:50051",
+            "http://gateway.example.com:50051",
+            "http://10.0.0.5:50051",
+            "http://[2001:db8::1]:50051",
+            "gateway.example.com:50051",
+            "",
+        ] {
+            assert!(
+                endpoint_is_cleartext_remote(remote),
+                "{remote:?} must count as cleartext-remote"
+            );
+        }
+        for fine in [
+            "http://127.0.0.1:50051",
+            "http://127.9.9.9:50051",
+            "http://localhost:50051",
+            "http://LOCALHOST:50051",
+            "http://[::1]:50051",
+            "https://gateway.example.com:50051",
+            "https://203.0.113.7:50051",
+        ] {
+            assert!(!endpoint_is_cleartext_remote(fine), "{fine:?} must be allowed");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_registration_key_is_refused_before_any_io_over_cleartext_remote_http() {
+        // `connect_lazy` builds the channel without connecting, so this proves the refusal
+        // happens before a single byte would leave: the TEST-NET address is unroutable.
+        let endpoint = "http://203.0.113.7:50051";
+        let channel = tonic::transport::Endpoint::from_static(endpoint).connect_lazy();
+        let mut client = GatewayRegistrationClient {
+            client: AgentLifecycleServiceClient::new(channel),
+            cleartext_remote: endpoint_is_cleartext_remote(endpoint),
+        };
+        let key = RegistrationKey::new("aa_QA_SECB3_not_a_real_key");
+        let err = client
+            .register_with_key(RegisterRequest::default(), Some(&key))
+            .await
+            .expect_err("a key over cleartext remote http must be refused");
+        let msg = err.to_string();
+        assert!(msg.contains("refused") && msg.contains("https://"), "{msg}");
+        assert!(!msg.contains("aa_QA_SECB3"), "the error must never echo the key: {msg}");
     }
 
     /// A fresh random challenge nonce, fixed for the test process. The gateway issues a
