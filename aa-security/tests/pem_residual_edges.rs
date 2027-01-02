@@ -162,6 +162,11 @@ fn many_back_to_back_valid_blocks_do_not_regress_scan_time() {
         let dt = t0.elapsed();
         eprintln!("back-to-back valid blocks: n={n} len={} took {dt:?}", t.len());
         assert_eq!(out, format!("{LABEL_OUT}\n").repeat(n));
-        assert!(dt.as_secs() < 10, "took {dt:?}");
+        // Wall-clock bound, not a benchmark: an uninstrumented debug run takes
+        // ~1 s (1 MB) and ~3 s (2 MB), but the llvm-cov coverage lane measured
+        // 15-27 s on a shared runner (AAASM-6561), so 10 s failed main's
+        // Coverage job. 60 s is ~20x the uninstrumented cost, so a pathological
+        // rescan still trips it.
+        assert!(dt.as_secs() < 60, "took {dt:?}");
     }
 }
