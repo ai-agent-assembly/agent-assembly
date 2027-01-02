@@ -53,6 +53,21 @@ pub struct StartArgs {
     pub log_file: Option<PathBuf>,
 }
 
+/// The `aa-gateway` command for `args`: explicit argument array (no shell), and without the
+/// operator credentials a daemon must not inherit (SEC-B2, AAASM-6463).
+fn gateway_command(binary: &std::path::Path, policy: &std::path::Path, args: &StartArgs) -> std::process::Command {
+    let mut cmd = std::process::Command::new(binary);
+    cmd.arg("--policy").arg(policy);
+
+    if let Some(ref socket) = args.socket {
+        cmd.arg("--socket").arg(socket);
+    } else {
+        cmd.arg("--listen").arg(&args.listen);
+    }
+    crate::commands::proxy::provider_keys::withhold_operator_credentials(&mut cmd);
+    cmd
+}
+
 /// Dispatch `aasm gateway start`.
 pub fn dispatch(args: StartArgs) -> ExitCode {
     let binary = match resolve_binary() {
@@ -106,14 +121,7 @@ pub fn dispatch(args: StartArgs) -> ExitCode {
     });
 
     // Spawn aa-gateway with explicit args array — no shell involved.
-    let mut cmd = std::process::Command::new(&binary);
-    cmd.arg("--policy").arg(&policy);
-
-    if let Some(ref socket) = args.socket {
-        cmd.arg("--socket").arg(socket);
-    } else {
-        cmd.arg("--listen").arg(&args.listen);
-    }
+    let mut cmd = gateway_command(&binary, &policy, &args);
 
     cmd.stdin(std::process::Stdio::null()).stdout(log_fd).stderr(stderr_fd);
 
@@ -425,6 +433,44 @@ fn log_has_listening_marker(log_file: &Path) -> bool {
 mod tests {
     use super::*;
     use std::sync::MutexGuard;
+
+    /// SEC-B2: the gateway daemon never inherits the organization registration key, and the command
+    /// line is unchanged for both listen modes.
+    #[test]
+    fn the_gateway_daemon_never_inherits_the_registration_key() {
+        let _lock = crate::test_support::env_guard();
+        std::env::set_var("AA_REGISTRATION_KEY", "aa_QA6463_gateway_inherit");
+        let bin = std::path::Path::new("/usr/local/bin/aa-gateway");
+        let policy = std::path::Path::new("/etc/aasm/policy.yaml");
+        let mut args = StartArgs {
+            policy: None,
+            listen: "127.0.0.1:50051".into(),
+            socket: None,
+            no_detach: true,
+            log_file: None,
+        };
+        let tcp = gateway_command(bin, policy, &args);
+        args.socket = Some(PathBuf::from("/tmp/aa.sock"));
+        let uds = gateway_command(bin, policy, &args);
+        std::env::remove_var("AA_REGISTRATION_KEY");
+        for cmd in [&tcp, &uds] {
+            assert!(
+                cmd.get_envs()
+                    .any(|(name, value)| name == "AA_REGISTRATION_KEY" && value.is_none()),
+                "{cmd:?}"
+            );
+        }
+        let tcp_args: Vec<_> = tcp.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            tcp_args,
+            ["--policy", "/etc/aasm/policy.yaml", "--listen", "127.0.0.1:50051"]
+        );
+        let uds_args: Vec<_> = uds.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            uds_args,
+            ["--policy", "/etc/aasm/policy.yaml", "--socket", "/tmp/aa.sock"]
+        );
+    }
 
     struct PolicyEnvGuard {
         _lock: MutexGuard<'static, ()>,

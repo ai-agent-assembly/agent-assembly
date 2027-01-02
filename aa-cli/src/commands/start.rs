@@ -367,11 +367,13 @@ impl ProcessSpawner {
             ModeArg::Local => {
                 let mut cmd = Command::new(self.program());
                 cmd.env("AA_API_ADDR", addr.to_string());
+                super::proxy::provider_keys::withhold_operator_credentials(&mut cmd);
                 cmd
             }
             ModeArg::Remote => {
                 let mut cmd = Command::new(self.program());
                 cmd.arg("--listen").arg(addr.to_string());
+                super::proxy::provider_keys::withhold_operator_credentials(&mut cmd);
                 cmd
             }
         }
@@ -610,6 +612,26 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .into_owned()
+    }
+
+    /// SEC-B2: the daemon `aasm start` launches must not inherit the organization registration key,
+    /// in either mode, whatever the operator's shell exports.
+    #[test]
+    fn the_started_daemon_never_inherits_the_registration_key() {
+        let _lock = crate::test_support::env_guard();
+        std::env::set_var("AA_REGISTRATION_KEY", "aa_QA6463_daemon_inherit");
+        let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        for mode in [ModeArg::Local, ModeArg::Remote] {
+            let cmd = ProcessSpawner::new(mode).command(addr);
+            let removed = cmd
+                .get_envs()
+                .any(|(name, value)| name == "AA_REGISTRATION_KEY" && value.is_none());
+            assert!(
+                removed,
+                "{mode:?}: the registration key must be removed from the daemon's environment"
+            );
+        }
+        std::env::remove_var("AA_REGISTRATION_KEY");
     }
 
     #[test]

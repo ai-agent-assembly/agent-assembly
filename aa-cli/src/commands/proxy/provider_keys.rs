@@ -192,7 +192,7 @@ fn take_from_process_env() -> Option<std::ffi::OsString> {
 /// exec-time bytes in place, so `ps -Eww` and `/proc/<pid>/environ` no longer show it.
 /// The registration key (AAASM-6463) needs the same treatment as the provider keys.
 #[cfg(unix)]
-pub(crate) fn take_named_from_process_env(var: &str) -> Option<std::ffi::OsString> {
+pub fn take_named_from_process_env(var: &str) -> Option<std::ffi::OsString> {
     let value = std::env::var_os(var);
     overwrite_environ_value(var);
     std::env::remove_var(var);
@@ -249,7 +249,7 @@ fn take_from_process_env() -> Option<std::ffi::OsString> {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn take_named_from_process_env(var: &str) -> Option<std::ffi::OsString> {
+pub fn take_named_from_process_env(var: &str) -> Option<std::ffi::OsString> {
     let value = std::env::var_os(var);
     std::env::remove_var(var);
     value
@@ -382,7 +382,7 @@ pub fn configure(cmd: &mut Command) {
 /// proxy's environment or argv, in `ps`, or in a `--dry-run` dump.
 pub fn configure_with(cmd: &mut Command, with_launch_grant: bool) {
     cmd.env_remove(VAR);
-    cmd.env_remove(REGISTRATION_KEY_VAR);
+    withhold_operator_credentials(cmd);
     if delivering() {
         cmd.env(PROVIDER_KEYS_STDIN_FLAG, "1");
     } else {
@@ -396,6 +396,15 @@ pub fn configure_with(cmd: &mut Command, with_launch_grant: bool) {
     if delivering() || with_launch_grant {
         cmd.stdin(Stdio::piped());
     }
+}
+
+/// Remove the operator credentials that no daemon `aasm` starts may inherit from `cmd`'s
+/// environment (SEC-B2, AAASM-6463). Today that is the organization registration key: a gateway,
+/// API server or proxy never needs it, and each is a long-lived process whose environment a
+/// same-uid governed tool can read. Every launcher that spawns one calls this, so a new
+/// credential is withheld everywhere by adding it here.
+pub fn withhold_operator_credentials(cmd: &mut Command) {
+    cmd.env_remove(REGISTRATION_KEY_VAR);
 }
 
 /// Write the provider keys to the spawned proxy's stdin and close it.
