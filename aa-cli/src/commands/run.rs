@@ -7532,10 +7532,12 @@ fn withheld_from_isolation_report(isolation: &aa_isolation::IsolationReport) -> 
 /// absent from the map, so the by-presence removal never sees it and the child would
 /// inherit it raw.
 ///
-/// This stops accidental inheritance only. `aasm run`'s own process still holds these
-/// values, and a hostile same-uid tool on the non-isolated path can read a parent's
-/// environment (`/proc/<ppid>/environ` on Linux, `ps eww` or `KERN_PROCARGS2` on
-/// macOS). Whether an `--isolation` backend hides it is not claimed here.
+/// Both are also taken out of `aasm run`'s own environment at start-up (SEC-B2: the
+/// registration key by `run_registration::capture_registration_key_and_scrub`, the
+/// provider keys by `provider_keys::capture_and_scrub`), so a same-uid tool cannot read
+/// them from a parent's environment (`/proc/<ppid>/environ`, `ps eww`). `aasm run` still
+/// holds them in memory; an active same-uid attacker (debugger, replaced binary) is not
+/// stopped, and whether an `--isolation` backend hides the process is not claimed here.
 const TOOL_WITHHELD_ENV: [&str; 2] = ["AA_PROXY_PROVIDER_KEYS", aa_sdk_client::config::REGISTRATION_KEY_ENV];
 
 fn effective_child_env(
