@@ -85,8 +85,10 @@ record in the repository) is what would turn GT-F2 from a provenance gap into a 
 1. Whether the founder's 2026-11-21 acceptance and the 2027-01-02 instruction both cover the exact
    limits in section 3 as written here. This record restates the limits from the registry and ADR; it
    has not been read back to the founder.
-2. Whether `run_process_tree` still passes at the current `main` and at the new candidate (queued as an
-   automated check; result to be appended, NOT_VERIFIED until then).
+2. `run_process_tree` at `main` `c1f089d99` (includes #3014, not #3015): 17 of 17 passed
+   (local nextest, debug profile, 2027-01-02; `cargo nextest run -p aa-cli --test run_process_tree`).
+   That is a regression guard on the handoff at that commit, not evidence that J82 is satisfied, and
+   it has not been run at the new candidate yet (NOT_VERIFIED there).
 3. Linux behaviour of the handoff under a third-party subreaper and under pid namespaces is described
    in the registry as not contained or not exercised; how likely those launch shapes are for rc.8
    users is not measured.
