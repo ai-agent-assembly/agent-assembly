@@ -21,7 +21,7 @@ still unknown. Confirming or rejecting it is the founder's decision.
   authority silently runs with broader authority remains a blocking defect regardless of this
   deferral (registry `blocking_defect_rule`).
 - **Duration:** the registry text says it holds for every rc.8 candidate until the B3 kernel evidence
-  gate and the ADR 0038 section 29.1 tests exist. It is not tied to a candidate SHA.
+  gate and the Core ADR 038 section 29.1 tests exist. It is not tied to a candidate SHA.
 
 ## 2. What exists today (evidence, with its limits)
 
@@ -34,7 +34,7 @@ still unknown. Confirming or rejecting it is the founder's decision.
   `--isolation none`, same uid; each refusal paired with a control; recorded mutations turn the intended
   tests red) and the `aa-isolation` attenuation and adversarial tests listed under `evidence:` in the
   registry entry.
-- ADR 0038 has an amendment ("AAASM-6273, ACCEPTED 2026-11-21") recording a founder decision to accept
+- Core ADR 038 has an amendment ("AAASM-6273, ACCEPTED 2026-11-21") recording a founder decision to accept
   the handoff **without** the B3 gate in a narrower variant: the limits below are limits, never passes,
   and release material may say no more than "implemented for unmodified `aasm run` descendants,
   unconfined, with the limits above".
@@ -48,7 +48,7 @@ Not provided, and not to be claimed anywhere (release notes, docs, sign-offs):
    started outside the tree (launchctl, systemd-run, cron, ssh), a different uid, and on Linux a
    third-party subreaper with a scrubbed marker are not contained.
 2. **Pid-namespaced or VM-confined descendants:** not exercised.
-3. **ADR 0038 section 28 (registry write-protection)** and the **section 30 B3 kernel evidence gate**:
+3. **Core ADR 038 section 28 (registry write-protection)** and the **section 30 B3 kernel evidence gate**:
    unmet. The handoff is unconfined and same-uid.
 4. **Roots that carry no lease** (an rc.7 compatibility residual): no supervisor, so nothing is
    attenuated.
@@ -60,7 +60,7 @@ security boundary against an agent that is trying to escape its lease.
 ## 4. Follow-up and exit conditions
 
 - Owner ticket: AAASM-6273 (gap owner for J82). The deferral ends when the B3 kernel evidence gate and
-  the ADR 0038 section 29.1 tests exist and J82 is re-run to a PASS, or when the founder rescinds it.
+  the Core ADR 038 section 29.1 tests exist and J82 is re-run to a PASS, or when the founder rescinds it.
 - Until then: J82 is reported DEFERRED with this record linked; the J82 tests (`run_process_tree`) must
   keep passing on every candidate as a regression guard (a failure there is to be treated as a potential
   blocking defect under the registry rule, not a deferral matter).
@@ -72,7 +72,7 @@ security boundary against an agent that is trying to escape its lease.
 | Record | What it is | Limit |
 |---|---|---|
 | Registry `deferral.decision` ("Founder-approved release-scope deferral") | Text in `qa/golden-journeys.yaml`, commit 215b6b8e5 | Committed under the repository owner's git identity (commit 215b6b8e5, 2026-11-01); the author field is not evidence of consent, and the security sign-off calls the text an agent-written record |
-| ADR 0038 amendment (ACCEPTED 2026-11-21) | Says the founder chose "Accept the narrower variant" in an interactive decision request in the implementing session; recorded "from that session" | Drafted and recorded by an AI coding agent; no founder-authored artifact in the repository |
+| Core ADR 038 amendment (ACCEPTED 2026-11-21) | Says the founder chose "Accept the narrower variant" in an interactive decision request in the implementing session; recorded "from that session" | Drafted and recorded by an AI coding agent; no founder-authored artifact in the repository |
 | AAASM-6273 comment 29990 | Decision text recorded on the ticket (per the coordinator) | Not re-read for this record; Jira comment authorship cannot distinguish agent from founder |
 | Founder chat 2027-01-02 (~19:00 Taipei), `FOUNDER-20270102-AASM-NCC-P0-01`, relayed by the coordinator and recorded outside the repository | Asks to "confirm and document the GT-F2/J82 deferral scope, risk and follow-up before applying it" and to flag material unknowns | Relayed and recorded by agents; this file is that documentation, and the founder has not yet confirmed its text |
 
@@ -100,10 +100,10 @@ record in the repository) is what would turn GT-F2 from a provenance gap into a 
    same-uid attacker or an over-privileged key could influence what is attenuated. Not analysed here.
 6. Stale wording elsewhere contradicts the deferral: the registry's J82 `negative_control` text ends
    "the ADR amendment is not accepted", and the security sign-off's post-candidate note says the
-   amendment is "PROPOSED ... not accepted by anyone", while ADR 0038 itself records it ACCEPTED
+   amendment is "PROPOSED ... not accepted by anyone", while Core ADR 038 itself records it ACCEPTED
    (narrower variant) on 2026-11-21. Which text is current is not settled here; the registry and
    sign-off wording should be reconciled in a follow-up.
-7. Whether an ADR 0038 amendment acceptance by an agent-recorded interactive decision satisfies the
+7. Whether an Core ADR 038 amendment acceptance by an agent-recorded interactive decision satisfies the
    repository's own rule for founder exceptions; the QA sign-off (Waivers) says an exception object can
    be recorded only by a verified organization owner and none has been recorded for rc.8.
 
