@@ -606,13 +606,16 @@ mod tests {
     fn the_autostarted_runtime_never_inherits_the_registration_key() {
         let _lock = crate::test_support::env_guard();
         std::env::set_var("AA_REGISTRATION_KEY", "aa_QA6463_runtime_inherit");
+        std::env::set_var("AA_PROXY_PROVIDER_KEYS", "api.example.com=sk-QA6463-synth");
         let cmd = ProcessSpawner::default().command();
         std::env::remove_var("AA_REGISTRATION_KEY");
-        assert!(
-            cmd.get_envs()
-                .any(|(name, value)| name == "AA_REGISTRATION_KEY" && value.is_none()),
-            "{cmd:?}"
-        );
+        std::env::remove_var("AA_PROXY_PROVIDER_KEYS");
+        for var in ["AA_REGISTRATION_KEY", "AA_PROXY_PROVIDER_KEYS"] {
+            assert!(
+                cmd.get_envs().any(|(name, value)| name == var && value.is_none()),
+                "{var}: {cmd:?}"
+            );
+        }
     }
 
     /// A spawner that never starts anything, so the wait always times out.

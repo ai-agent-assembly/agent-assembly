@@ -440,6 +440,7 @@ mod tests {
     fn the_gateway_daemon_never_inherits_the_registration_key() {
         let _lock = crate::test_support::env_guard();
         std::env::set_var("AA_REGISTRATION_KEY", "aa_QA6463_gateway_inherit");
+        std::env::set_var("AA_PROXY_PROVIDER_KEYS", "api.example.com=sk-QA6463-synth");
         let bin = std::path::Path::new("/usr/local/bin/aa-gateway");
         let policy = std::path::Path::new("/etc/aasm/policy.yaml");
         let mut args = StartArgs {
@@ -453,12 +454,14 @@ mod tests {
         args.socket = Some(PathBuf::from("/tmp/aa.sock"));
         let uds = gateway_command(bin, policy, &args);
         std::env::remove_var("AA_REGISTRATION_KEY");
+        std::env::remove_var("AA_PROXY_PROVIDER_KEYS");
         for cmd in [&tcp, &uds] {
-            assert!(
-                cmd.get_envs()
-                    .any(|(name, value)| name == "AA_REGISTRATION_KEY" && value.is_none()),
-                "{cmd:?}"
-            );
+            for var in ["AA_REGISTRATION_KEY", "AA_PROXY_PROVIDER_KEYS"] {
+                assert!(
+                    cmd.get_envs().any(|(name, value)| name == var && value.is_none()),
+                    "{var}: {cmd:?}"
+                );
+            }
         }
         let tcp_args: Vec<_> = tcp.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(

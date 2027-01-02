@@ -620,18 +620,17 @@ mod tests {
     fn the_started_daemon_never_inherits_the_registration_key() {
         let _lock = crate::test_support::env_guard();
         std::env::set_var("AA_REGISTRATION_KEY", "aa_QA6463_daemon_inherit");
+        std::env::set_var("AA_PROXY_PROVIDER_KEYS", "api.example.com=sk-QA6463-synth");
         let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
         for mode in [ModeArg::Local, ModeArg::Remote] {
             let cmd = ProcessSpawner::new(mode).command(addr);
-            let removed = cmd
-                .get_envs()
-                .any(|(name, value)| name == "AA_REGISTRATION_KEY" && value.is_none());
-            assert!(
-                removed,
-                "{mode:?}: the registration key must be removed from the daemon's environment"
-            );
+            for var in ["AA_REGISTRATION_KEY", "AA_PROXY_PROVIDER_KEYS"] {
+                let removed = cmd.get_envs().any(|(name, value)| name == var && value.is_none());
+                assert!(removed, "{mode:?}: {var} must be removed from the daemon's environment");
+            }
         }
         std::env::remove_var("AA_REGISTRATION_KEY");
+        std::env::remove_var("AA_PROXY_PROVIDER_KEYS");
     }
 
     #[test]
