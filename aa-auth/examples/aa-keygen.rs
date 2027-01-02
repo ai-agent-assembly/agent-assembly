@@ -6,9 +6,10 @@
 //! raw key to a separate owner-only file. The raw key is never printed, so it
 //! does not land in a terminal, log or transcript.
 //!
-//! A key bound to an organization registers agents only with `--scope write` (or
-//! `admin`); the default `--scope read` key is a read-only REST credential and the
-//! gateway refuses it at `Register` (AAASM-6463).
+//! A key bound to an organization registers agents only with `--scope write`; the
+//! default `--scope read` key is a read-only REST credential and the gateway refuses it at
+//! `Register` (AAASM-6463). `--org` together with `--scope admin` is refused: admin is a
+//! global scope and the API does not accept an organization-bound admin key (AAASM-6449).
 //!
 //! The gateway reads the key file once at boot: a key added here, or revoked by
 //! removing its entry, takes effect after the gateway restarts.
@@ -64,6 +65,15 @@ fn run(args: Vec<String>) -> Result<(), String> {
     }
     if scopes.is_empty() {
         scopes.push(Scope::Read);
+    }
+    // `Scope::Admin` is global / cross-tenant; the API refuses an org-bound key that carries it
+    // (SEC-A2, AAASM-6449), so a key written here could never authenticate to the REST API.
+    if org.is_some() && scopes.contains(&Scope::Admin) {
+        return Err(
+            "an organization-bound key cannot carry --scope admin (admin is global); use --scope write \
+             for a registration key, or omit --org for an operator admin key"
+                .into(),
+        );
     }
     if org.is_some() && !Scope::Write.is_satisfied_by(&scopes) {
         eprintln!(

@@ -238,6 +238,19 @@ where
                 }
             };
 
+            // SEC-A2 (AAASM-6449): `Scope::Admin` is global / cross-tenant by definition
+            // (see `scope.rs`), and almost every admin route checks the scope without
+            // pinning the caller to an org. A key bound to an organization therefore must
+            // not also carry admin: the combination would read as a tenant admin but act as
+            // a global one. Refuse the key rather than strip the scope silently, so the
+            // operator sees the mistake. Registration validates keys through
+            // `validate_detailed` directly and is not affected.
+            if entry.org_id.as_deref().is_some_and(|org| !org.is_empty()) && entry.scopes.contains(&Scope::Admin) {
+                return Err(AuthError::InvalidToken(
+                    "an organization-bound API key cannot carry admin scope".into(),
+                ));
+            }
+
             AuthenticatedCaller {
                 key_id: entry.id.clone(),
                 scopes: entry.scopes.clone(),
@@ -338,6 +351,88 @@ mod tenant_guard_tests {
     fn no_tenant_scope_yields_none_not_a_client_value() {
         let caller = caller_with_org(None, vec![Scope::Read, Scope::Admin]);
         assert_eq!(caller.storage_tenant_org(), None);
+    }
+
+    /// Resolve the extractor for `Bearer <raw>` against a one-key store. The extractor has
+    /// no `.await` on the API-key path, so it completes on the first poll.
+    fn resolve_api_key(
+        entry_scopes: Vec<Scope>,
+        org: Option<&str>,
+        team: Option<&str>,
+    ) -> Result<AuthenticatedCaller, AuthError> {
+        use super::api_key::{ApiKey, ApiKeyEntry};
+        use super::config::AuthConfig;
+        use std::future::Future;
+        use std::pin::pin;
+        use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+
+        fn noop_waker() -> Waker {
+            const VTABLE: RawWakerVTable = RawWakerVTable::new(|_| RAW, |_| {}, |_| {}, |_| {});
+            const RAW: RawWaker = RawWaker::new(std::ptr::null(), &VTABLE);
+            // SAFETY: the vtable's clone/wake/drop are all no-ops over a null pointer.
+            unsafe { Waker::from_raw(RAW) }
+        }
+
+        let key = ApiKey::generate();
+        let entry = ApiKeyEntry {
+            id: "test-key".into(),
+            key_hash: key.hash().expect("hash"),
+            scopes: entry_scopes,
+            created_at: 0,
+            expires_at: None,
+            label: None,
+            team_id: team.map(str::to_string),
+            org_id: org.map(str::to_string),
+            key_lookup: Some(key.lookup()),
+        };
+        let store = Arc::new(ApiKeyStore::from_entries(vec![entry]));
+        let config = Arc::new(AuthConfig {
+            mode: AuthMode::On,
+            jwt_secret: Some(vec![7u8; 32]),
+            api_keys_path: std::path::PathBuf::from("/nonexistent"),
+            rate_limit_rpm: 1000,
+        });
+        let request = axum::http::Request::builder()
+            .header("authorization", format!("Bearer {}", key.as_str()))
+            .body(())
+            .expect("request");
+        let (mut parts, _body) = request.into_parts();
+        parts.extensions.insert(config);
+        parts.extensions.insert(store);
+        parts.extensions.insert(Arc::new(RateLimiter::new(1000)));
+
+        let mut fut = pin!(AuthenticatedCaller::from_request_parts(&mut parts, &()));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        match fut.as_mut().poll(&mut cx) {
+            Poll::Ready(r) => r,
+            Poll::Pending => panic!("the API-key path must complete synchronously"),
+        }
+    }
+
+    /// SEC-A2: an org-bound key with admin scope would act as a global admin on every route
+    /// that checks `Scope::Admin` without an org pin. It must not authenticate.
+    #[test]
+    fn org_bound_admin_api_key_is_refused() {
+        let result = resolve_api_key(vec![Scope::Read, Scope::Write, Scope::Admin], Some("acme"), None);
+        assert!(
+            matches!(result, Err(AuthError::InvalidToken(_))),
+            "an org-bound admin key must be refused"
+        );
+    }
+
+    /// The refusal is narrow: org-bound non-admin keys and unbound operator admin keys keep
+    /// working exactly as before.
+    #[test]
+    fn org_bound_write_key_and_unbound_admin_key_still_authenticate() {
+        let write = resolve_api_key(vec![Scope::Read, Scope::Write], Some("acme"), Some("ops"))
+            .expect("an org-bound write key authenticates");
+        assert_eq!(write.tenant.org_id.as_deref(), Some("acme"));
+        assert!(!write.scopes.contains(&Scope::Admin));
+
+        let admin = resolve_api_key(vec![Scope::Admin], None, None).expect("an unbound admin key authenticates");
+        assert!(admin.scopes.contains(&Scope::Admin));
+        assert_eq!(admin.tenant.org_id, None);
     }
 
     /// AAASM-4829: a caller cached in request extensions (by the
