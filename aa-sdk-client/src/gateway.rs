@@ -33,14 +33,17 @@ pub struct GatewayRegistrationClient {
     cleartext_remote: bool,
 }
 
-/// Whether `endpoint` would carry a bearer credential in clear text across a network:
-/// anything that is not `https://` and whose host is not loopback. An endpoint that does
-/// not parse counts as cleartext-remote, so the check fails closed.
+/// Whether `endpoint` would carry a bearer credential in clear text across a network.
 ///
-/// `https://` counts as confidential because the channel is never built without TLS: this
-/// workspace enables only tonic's `transport` feature, and tonic then refuses an `https://`
-/// URI at connect time (covered by `an_https_endpoint_never_falls_back_to_cleartext`), so no
-/// byte of a request is sent. Enabling a tonic TLS feature later must keep that property.
+/// Only a loopback host is treated as confidential. **`https://` is not exempt**: this
+/// workspace builds tonic with only its `transport` feature, and without a TLS feature
+/// tonic does not refuse an `https://` URI, it connects without TLS (pinned by
+/// `an_https_endpoint_is_not_tls_in_this_build`). So today an `https://` gateway on another
+/// host carries the key in clear text just like `http://`. When a tonic TLS feature is
+/// enabled for this crate and the channel is built with a TLS config, exempt `https://`
+/// here and replace that test with a handshake test.
+///
+/// An endpoint that does not parse counts as cleartext-remote, so the check fails closed.
 ///
 /// Scope: this guards the registration key (SEC-B3). The per-registration `credential_token`
 /// used by `deregister` and `mint_launch_grant` is a separate bearer credential that is not
@@ -49,9 +52,6 @@ pub fn endpoint_is_cleartext_remote(endpoint: &str) -> bool {
     let Ok(uri) = endpoint.parse::<tonic::transport::Uri>() else {
         return true;
     };
-    if uri.scheme_str() == Some("https") {
-        return false;
-    }
     let Some(host) = uri.host() else {
         return true;
     };
@@ -116,9 +116,9 @@ impl GatewayRegistrationClient {
     /// agent to the key's organization (AAASM-6444). The key travels in metadata,
     /// not the body, so it is never part of the signed registration message.
     ///
-    /// The key is a bearer credential. A key is refused, before anything is sent, when
-    /// the gateway endpoint is plain `http://` to a host that is not loopback (SEC-B3):
-    /// use an `https://` endpoint for any gateway that is not on loopback.
+    /// The key is a bearer credential. A key is refused, before anything is sent, when the
+    /// gateway endpoint is not on loopback (SEC-B3): this build has no TLS for the channel,
+    /// so `https://` does not help (see [`endpoint_is_cleartext_remote`]).
     pub async fn register_with_key(
         &mut self,
         request: RegisterRequest,
@@ -128,8 +128,8 @@ impl GatewayRegistrationClient {
         if let Some(key) = key {
             if self.cleartext_remote {
                 return Err(SdkClientError::RegisterFailed(
-                    "registration key refused: the gateway endpoint is plain http:// to a non-loopback host, \
-                     which would send the key in clear text; use an https:// gateway endpoint"
+                    "registration key refused: the gateway endpoint is not on loopback and this build has no TLS \
+                     for the gateway channel, so the key would cross the network in clear text"
                         .to_string(),
                 ));
             }
@@ -339,6 +339,8 @@ mod tests {
             "http://gateway.example.com:50051",
             "http://10.0.0.5:50051",
             "http://[2001:db8::1]:50051",
+            "https://gateway.example.com:50051",
+            "https://203.0.113.7:50051",
             "gateway.example.com:50051",
             "",
         ] {
@@ -353,15 +355,14 @@ mod tests {
             "http://localhost:50051",
             "http://LOCALHOST:50051",
             "http://[::1]:50051",
-            "https://gateway.example.com:50051",
-            "https://203.0.113.7:50051",
+            "https://127.0.0.1:50051",
         ] {
             assert!(!endpoint_is_cleartext_remote(fine), "{fine:?} must be allowed");
         }
     }
 
     #[tokio::test]
-    async fn a_registration_key_is_refused_before_any_io_over_cleartext_remote_http() {
+    async fn a_registration_key_is_refused_before_any_io_to_a_non_loopback_gateway() {
         // `connect_lazy` builds the channel without connecting, so this proves the refusal
         // happens before a single byte would leave: the TEST-NET address is unroutable.
         let endpoint = "http://203.0.113.7:50051";
@@ -374,41 +375,37 @@ mod tests {
         let err = client
             .register_with_key(RegisterRequest::default(), Some(&key))
             .await
-            .expect_err("a key over cleartext remote http must be refused");
+            .expect_err("a key to a non-loopback gateway must be refused");
         let msg = err.to_string();
-        assert!(msg.contains("refused") && msg.contains("https://"), "{msg}");
+        assert!(msg.contains("refused") && msg.contains("clear text"), "{msg}");
         assert!(!msg.contains("aa_QA_SECB3"), "the error must never echo the key: {msg}");
     }
 
-    /// `https://` is treated as confidential, so it must never silently degrade to plain
-    /// HTTP/2: against a listener that only speaks cleartext the connect has to fail, and the
-    /// listener must not see a gRPC request.
+    /// Pins why `https://` is NOT exempt: with tonic's `transport` feature alone, connecting
+    /// to an `https://` URI against a listener that speaks no TLS succeeds, i.e. the channel
+    /// is cleartext. If this test starts failing, a TLS feature was enabled: exempt `https://`
+    /// in `endpoint_is_cleartext_remote` and test a real TLS handshake instead.
     #[tokio::test]
-    async fn an_https_endpoint_never_falls_back_to_cleartext() {
-        use tokio::io::AsyncReadExt;
+    async fn an_https_endpoint_is_not_tls_in_this_build() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let seen = tokio::spawn(async move {
-            let mut got = Vec::new();
-            if let Ok(Ok((mut sock, _))) =
-                tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept()).await
-            {
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(1), sock.read_to_end(&mut got)).await;
-            }
-            got
+        let accept = tokio::spawn(async move {
+            // Hold the socket open so the client's handshake can proceed.
+            let held = tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept()).await;
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            held
         });
-        let result = tokio::time::timeout(
+        let connected = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             GatewayRegistrationClient::connect(format!("https://127.0.0.1:{}", addr.port())),
         )
         .await
-        .expect("connect must fail promptly, not hang");
-        assert!(result.is_err(), "an https endpoint must not connect over cleartext");
-        let got = seen.await.unwrap();
+        .expect("connect must not hang");
         assert!(
-            !got.windows(4).any(|w| w == b"PRI "),
-            "the listener must not receive a cleartext HTTP/2 preface: {got:?}"
+            connected.is_ok(),
+            "tonic refused the https URI (or a TLS handshake was attempted): TLS may now be enabled, revisit endpoint_is_cleartext_remote"
         );
+        drop(accept);
     }
 
     /// A fresh random challenge nonce, fixed for the test process. The gateway issues a
