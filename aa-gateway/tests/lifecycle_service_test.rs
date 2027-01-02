@@ -1589,6 +1589,121 @@ async fn tenanted_accepts_registration_with_team() {
     assert_eq!(resp.team_id, Some("team-alpha".into()));
 }
 
+/// A Tenanted server whose interceptor presents `key` on every request, or presents nothing when
+/// `key` is `None` (a credential-less caller). The binder knows the operator key and `key`.
+async fn start_tenanted_server_presenting(key: Option<(String, aa_auth::api_key::ApiKeyEntry)>) -> SocketAddr {
+    let mut entries = vec![operator_key().1.clone()];
+    if let Some((_, entry)) = &key {
+        entries.push(entry.clone());
+    }
+    let binder = aa_gateway::service::org_binding::OrgBinder::new(Arc::new(
+        aa_auth::api_key::ApiKeyStore::from_entries(entries),
+    ));
+    let service = AgentLifecycleServiceImpl::new(Arc::new(AgentRegistry::new()))
+        .with_org_binder(binder)
+        .with_tenancy_mode(aa_gateway::service::TenancyMode::Tenanted);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let interceptor = move |mut req: tonic::Request<()>| {
+        if let Some((raw, _)) = &key {
+            req.metadata_mut().insert(
+                aa_gateway::service::org_binding::REGISTRATION_KEY_METADATA_KEY,
+                raw.parse().unwrap(),
+            );
+        }
+        Ok::<_, tonic::Status>(req)
+    };
+    tokio::spawn(async move {
+        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+        Server::builder()
+            .add_service(AgentLifecycleServiceServer::with_interceptor(service, interceptor))
+            .serve_with_incoming(incoming)
+            .await
+            .unwrap();
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    addr
+}
+
+fn org_less_request(team: &str, name: &str) -> RegisterRequest {
+    register_req(
+        ProtoAgentId {
+            org_id: String::new(),
+            team_id: team.into(),
+            agent_id: test_keypair().did_key(),
+        },
+        name,
+    )
+}
+
+/// SEC-A1: a Tenanted gateway refuses a credential-less registration, so a caller cannot claim a
+/// victim's team and then see its pending approvals. Must fail on the old code, which issued a
+/// credential to an org-less agent.
+#[tokio::test]
+async fn tenanted_refuses_registration_without_a_registration_key() {
+    let addr = start_tenanted_server_presenting(None).await;
+    let mut client = connect(addr).await;
+    let status = register_with_challenge(&mut client, org_less_request("team-alpha", "keyless"))
+        .await
+        .expect_err("a credential-less registration must be refused on a tenanted gateway");
+    assert_eq!(status.code(), tonic::Code::PermissionDenied, "{status:?}");
+    assert!(status.message().contains("organization"), "{}", status.message());
+}
+
+/// A valid key that is not bound to any organization and asserts none resolves to no org, so it is
+/// refused on a tenanted gateway too (an unbound key is no substitute for an org binding).
+#[tokio::test]
+async fn tenanted_refuses_an_unbound_key_that_asserts_no_org() {
+    let (raw, mut entry) = bound_key("ignored");
+    entry.org_id = None;
+    entry.id = "unbound-write".into();
+    let addr = start_tenanted_server_presenting(Some((raw, entry))).await;
+    let mut client = connect(addr).await;
+    let status = register_with_challenge(&mut client, org_less_request("team-alpha", "unbound"))
+        .await
+        .expect_err("an unbound key that asserts no org must be refused on a tenanted gateway");
+    assert_eq!(status.code(), tonic::Code::PermissionDenied, "{status:?}");
+}
+
+#[tokio::test]
+async fn tenanted_accepts_an_org_bound_key_registration() {
+    let addr = start_tenanted_server_presenting(Some(bound_key("acme"))).await;
+    let mut client = connect(addr).await;
+    let resp = register_with_challenge(&mut client, org_less_request("team-alpha", "bound"))
+        .await
+        .expect("an org-bound write key registers on a tenanted gateway")
+        .into_inner();
+    assert!(!resp.credential_token.is_empty());
+}
+
+/// The default Untenanted posture is unchanged: a credential-less registration still works there
+/// (a documented limit; a gateway serving more than one org must run tenanted).
+#[tokio::test]
+async fn untenanted_credential_less_registration_is_unchanged() {
+    let registry = Arc::new(AgentRegistry::new());
+    let binder =
+        aa_gateway::service::org_binding::OrgBinder::new(Arc::new(aa_auth::api_key::ApiKeyStore::from_entries(vec![
+            operator_key().1.clone(),
+        ])));
+    let service = AgentLifecycleServiceImpl::new(registry).with_org_binder(binder);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+        Server::builder()
+            .add_service(AgentLifecycleServiceServer::new(service))
+            .serve_with_incoming(incoming)
+            .await
+            .unwrap();
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let mut client = connect(addr).await;
+    register_with_challenge(&mut client, org_less_request("team-alpha", "untenanted"))
+        .await
+        .expect("untenanted registration without a key keeps working");
+}
+
 #[tokio::test]
 async fn register_with_a_replayed_nonce_is_rejected() {
     // A nonce is single-use: the first register consumes it; a replay (same
