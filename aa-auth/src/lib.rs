@@ -417,7 +417,7 @@ mod tenant_guard_tests {
         let result = resolve_api_key(vec![Scope::Read, Scope::Write, Scope::Admin], Some("acme"), None);
         assert!(
             matches!(result, Err(AuthError::InvalidToken(_))),
-            "an org-bound admin key must be refused, got {result:?}"
+            "an org-bound admin key must be refused"
         );
     }
 
