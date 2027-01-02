@@ -36,6 +36,15 @@ pub struct GatewayRegistrationClient {
 /// Whether `endpoint` would carry a bearer credential in clear text across a network:
 /// anything that is not `https://` and whose host is not loopback. An endpoint that does
 /// not parse counts as cleartext-remote, so the check fails closed.
+///
+/// `https://` counts as confidential because the channel is never built without TLS: this
+/// workspace enables only tonic's `transport` feature, and tonic then refuses an `https://`
+/// URI at connect time (covered by `an_https_endpoint_never_falls_back_to_cleartext`), so no
+/// byte of a request is sent. Enabling a tonic TLS feature later must keep that property.
+///
+/// Scope: this guards the registration key (SEC-B3). The per-registration `credential_token`
+/// used by `deregister` and `mint_launch_grant` is a separate bearer credential that is not
+/// covered here.
 pub fn endpoint_is_cleartext_remote(endpoint: &str) -> bool {
     let Ok(uri) = endpoint.parse::<tonic::transport::Uri>() else {
         return true;
@@ -369,6 +378,37 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("refused") && msg.contains("https://"), "{msg}");
         assert!(!msg.contains("aa_QA_SECB3"), "the error must never echo the key: {msg}");
+    }
+
+    /// `https://` is treated as confidential, so it must never silently degrade to plain
+    /// HTTP/2: against a listener that only speaks cleartext the connect has to fail, and the
+    /// listener must not see a gRPC request.
+    #[tokio::test]
+    async fn an_https_endpoint_never_falls_back_to_cleartext() {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = tokio::spawn(async move {
+            let mut got = Vec::new();
+            if let Ok(Ok((mut sock, _))) =
+                tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept()).await
+            {
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(1), sock.read_to_end(&mut got)).await;
+            }
+            got
+        });
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            GatewayRegistrationClient::connect(format!("https://127.0.0.1:{}", addr.port())),
+        )
+        .await
+        .expect("connect must fail promptly, not hang");
+        assert!(result.is_err(), "an https endpoint must not connect over cleartext");
+        let got = seen.await.unwrap();
+        assert!(
+            !got.windows(4).any(|w| w == b"PRI "),
+            "the listener must not receive a cleartext HTTP/2 preface: {got:?}"
+        );
     }
 
     /// A fresh random challenge nonce, fixed for the test process. The gateway issues a
