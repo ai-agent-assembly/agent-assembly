@@ -150,23 +150,43 @@ fn tail_rule_pins() {
     assert_eq!(red(&t), format!("one {LABEL_OUT} between [REDACTED:EcPrivateKey] done"));
 }
 
-/// Review M1: N back-to-back valid blocks must stay linear and exact.
+/// Review M1: N back-to-back valid blocks must stay linear in the number of
+/// headers. The guard is RELATIVE, not a wall-clock bound: the same total text
+/// is scanned as many small blocks and as a few large blocks, and the many-block
+/// scan may cost at most `MAX_RATIO` times the few-block scan. A per-header
+/// rescan of the remaining text (the O(headers^2) the span cache prevents) makes
+/// the many-block scan cost ~headers times more, while a slow runner or llvm-cov
+/// instrumentation slows both scans alike (a fixed 10 s bound failed main's
+/// Coverage lane at 15-27 s, AAASM-6561). The absolute bound is only a backstop.
+/// Measured (debug, 2 MB): healthy many=3.2 s few=3.8 s (ratio 0.8); with a
+/// per-header whole-tail scan injected many=37.8 s few=3.8 s (ratio 10), so a
+/// bound of 5 fails that regression with margin on both sides.
 #[test]
 fn many_back_to_back_valid_blocks_do_not_regress_scan_time() {
-    let one = format!("{BEGIN}\n{BODY}\n{END}\n");
-    for size in [1_000_000, 2_000_000] {
-        let n = size / one.len();
-        let t = one.repeat(n);
+    const TOTAL: usize = 2_000_000;
+    const FEW: usize = 16;
+    const MAX_RATIO: u32 = 5;
+    let scan = |t: &str, blocks: usize| {
         let t0 = std::time::Instant::now();
-        let out = red(&t);
+        let out = red(t);
         let dt = t0.elapsed();
-        eprintln!("back-to-back valid blocks: n={n} len={} took {dt:?}", t.len());
-        assert_eq!(out, format!("{LABEL_OUT}\n").repeat(n));
-        // Wall-clock bound, not a benchmark: an uninstrumented debug run takes
-        // ~1 s (1 MB) and ~3 s (2 MB), but the llvm-cov coverage lane measured
-        // 15-27 s on a shared runner (AAASM-6561), so 10 s failed main's
-        // Coverage job. 60 s is ~20x the uninstrumented cost, so a pathological
-        // rescan still trips it.
-        assert!(dt.as_secs() < 60, "took {dt:?}");
-    }
+        assert_eq!(out, format!("{LABEL_OUT}\n").repeat(blocks));
+        dt
+    };
+
+    let one = format!("{BEGIN}\n{BODY}\n{END}\n");
+    let many_n = TOTAL / one.len();
+    let many = scan(&one.repeat(many_n), many_n);
+
+    let body_lines = TOTAL / FEW / (BODY.len() + 1);
+    let big = format!("{BEGIN}\n{}{END}\n", format!("{BODY}\n").repeat(body_lines));
+    let few = scan(&big.repeat(FEW), FEW);
+
+    let floor = std::time::Duration::from_millis(50);
+    eprintln!("back-to-back valid blocks: many({many_n} blocks)={many:?} few({FEW} blocks)={few:?}");
+    assert!(
+        many <= few.max(floor) * MAX_RATIO,
+        "many-block scan {many:?} vs few-block scan {few:?}"
+    );
+    assert!(many.as_secs() < 120, "took {many:?}");
 }
