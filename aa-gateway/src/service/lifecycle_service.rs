@@ -687,6 +687,14 @@ impl AgentLifecycleService for AgentLifecycleServiceImpl {
             ));
         }
 
+        // SEC-A1 (AAASM-6557): a Tenanted gateway also requires the registration to resolve to
+        // an organization, so org and team are not simply what the caller claims. The default
+        // Untenanted posture is unchanged (a documented limit: a gateway serving more than one
+        // org must run Tenanted).
+        if self.tenancy_mode == TenancyMode::Tenanted {
+            resolved.require_org()?;
+        }
+
         // AAASM-6558: a key confined to one team registers only that team's agents,
         // refused before the challenge nonce is consumed like the org binding above.
         resolved.authorize_team(&proto_id.team_id)?;
