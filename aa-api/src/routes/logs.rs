@@ -197,9 +197,10 @@ pub async fn list_logs(
     // audit.
     //
     // AAASM-6444 — a caller *bound* to an org is pinned to it even with admin
-    // scope: an org-bound admin key is a tenant admin, not a cross-tenant one. Only
-    // an admin with no org binding (the local single-process admin key, an
-    // operator) may choose the org or omit it.
+    // scope. An org-bound admin *API key* can no longer authenticate (AAASM-6449:
+    // `Scope::Admin` is global, and only this route pins an org), but a JWT can still
+    // carry both. Only an admin with no org binding (the local single-process admin
+    // key, an operator) may choose the org or omit it.
     let is_admin = caller.scopes.contains(&Scope::Admin);
     let effective_org: Option<&str> = match caller.tenant.org_id.as_deref() {
         Some(bound) => Some(bound),
