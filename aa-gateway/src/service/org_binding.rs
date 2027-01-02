@@ -24,6 +24,11 @@
 //! | non-admin, no binding    | `X`         | rejected `PermissionDenied`              |
 //! | non-admin, no binding    | empty       | org-less agent                           |
 //!
+//! On a **Tenanted** gateway (`AA_GATEWAY_TENANCY_MODE=tenanted`) the two org-less rows are
+//! rejected `PermissionDenied` (`reason = "org_required"`, SEC-A1 / AAASM-6557): every
+//! registration there must resolve to an organization. The default Untenanted posture keeps
+//! the table as written.
+//!
 //! A key bound to an organization must carry at least [`Scope::Write`] (admin
 //! satisfies it): registering an agent, and through the re-bind path re-adopting
 //! its credential, changes tenant state, so a key minted for read-only REST access
@@ -39,7 +44,7 @@ use aa_auth::scope::Scope;
 use tonic::{Request, Status};
 
 /// Metric incremented for every registration refused by the org binding,
-/// labelled `reason = "unauthenticated" | "no_credential" | "mismatch" | "unbound_key" | "insufficient_scope" | "team_mismatch"`.
+/// labelled `reason = "unauthenticated" | "no_credential" | "mismatch" | "unbound_key" | "insufficient_scope" | "team_mismatch" | "org_required"`.
 pub const METRIC_REGISTER_ORG_REJECTED: &str = "aa_register_org_rejected_total";
 
 /// gRPC metadata key carrying the operator API key on `Register` /
@@ -64,6 +69,24 @@ pub struct ResolvedOrg {
 }
 
 impl ResolvedOrg {
+    /// In a Tenanted deployment every registration must resolve to an organization (SEC-A1,
+    /// AAASM-6557). Without one the agent is org-less: the org and team the gateway enforces are
+    /// whatever the caller claims, so a credential-less caller could register into a victim's team
+    /// and read that team's pending approvals. Refused before the challenge nonce is consumed.
+    /// An unbound operator admin key that asserts an org resolves to that org and passes.
+    pub fn require_org(&self) -> Result<(), Status> {
+        if self.org.is_some() {
+            return Ok(());
+        }
+        Err(reject(
+            "org_required",
+            Status::permission_denied(
+                "tenanted gateway: registration requires an organization-bound registration key \
+                 (x-aa-registration-key); none resolved to an organization",
+            ),
+        ))
+    }
+
     /// A key confined to a team (AAASM-3139) may register only that team's agents.
     ///
     /// The team compared is the request's `agent_id.team_id`, so this must run on a
@@ -380,5 +403,27 @@ mod tests {
         assert_eq!((asserted.org.as_deref(), asserted.key_bound), (Some("acme"), false));
         let none = b.bind_presented(None, "").unwrap();
         assert_eq!((none.org, none.key_bound), (None, false));
+    }
+
+    /// SEC-A1: `require_org` is the whole of the tenanted rule: an org-less resolution is refused
+    /// and any resolved organization (bound key, or an admin key's assertion) passes.
+    #[test]
+    fn require_org_refuses_only_an_org_less_resolution() {
+        let org_less = ResolvedOrg {
+            org: None,
+            key_bound: false,
+            key_team: None,
+        };
+        let status = org_less.require_org().unwrap_err();
+        assert_eq!(status.code(), tonic::Code::PermissionDenied);
+
+        for key_bound in [true, false] {
+            let resolved = ResolvedOrg {
+                org: Some("acme".into()),
+                key_bound,
+                key_team: None,
+            };
+            assert!(resolved.require_org().is_ok(), "key_bound={key_bound}");
+        }
     }
 }
