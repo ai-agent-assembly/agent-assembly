@@ -32,6 +32,11 @@ fn main() -> ExitCode {
     // crate still scrubs for `aasm proxy ...`, the only proxy starter it ships.
     // strip-for-publish:begin devtool
     let starts_proxy = starts_proxy || matches!(cli.command, commands::Commands::Run(_));
+    // SEC-B2 (AAASM-6463): `aasm run` holds the organization registration key only in
+    // memory, so a governed same-uid tool cannot read it from this process's environment.
+    if matches!(cli.command, commands::Commands::Run(_)) {
+        commands::run_registration::capture_registration_key_and_scrub();
+    }
     // strip-for-publish:end devtool
     if starts_proxy {
         commands::proxy::provider_keys::capture_and_scrub();

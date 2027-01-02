@@ -39,6 +39,12 @@ use aa_proxy::credentials::{
 
 const VAR: &str = "AA_PROXY_PROVIDER_KEYS";
 
+/// The organization registration key (`aa_sdk_client::config::REGISTRATION_KEY_ENV`,
+/// AAASM-6463). The proxy never needs it, so it is removed from the proxy's environment:
+/// a same-uid governed tool can read a long-lived sibling process's environment too.
+/// Spelled out here because this module ships in the published crate.
+const REGISTRATION_KEY_VAR: &str = "AA_REGISTRATION_KEY";
+
 /// How long to wait for `aa-proxy --capabilities`. It only prints a line.
 const CAPABILITY_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -179,10 +185,28 @@ pub fn erase_after_delivery() {
 
 #[cfg(unix)]
 fn take_from_process_env() -> Option<std::ffi::OsString> {
+    take_named_from_process_env(VAR)
+}
+
+/// [`take_from_process_env`] for any variable: return its value and overwrite the
+/// exec-time bytes in place, so `ps -Eww` and `/proc/<pid>/environ` no longer show it.
+/// The registration key (AAASM-6463) needs the same treatment as the provider keys.
+#[cfg(unix)]
+pub(crate) fn take_named_from_process_env(var: &str) -> Option<std::ffi::OsString> {
+    let value = std::env::var_os(var);
+    overwrite_environ_value(var);
+    std::env::remove_var(var);
+    value
+}
+
+/// Overwrite, in place, the value bytes of every `NAME=value` entry of the kernel-provided
+/// `environ` array (what `ps -Eww` and `/proc/<pid>/environ` read). Separate from the
+/// `remove_var` that follows it so a test can observe the bytes while the entry is still live.
+#[cfg(unix)]
+fn overwrite_environ_value(var: &str) {
     use std::ffi::CStr;
 
-    let value = std::env::var_os(VAR);
-    let prefix = format!("{VAR}=");
+    let prefix = format!("{var}=");
     // SAFETY: called from `main` before anything mutates the environment, so
     // `environ` is still the kernel-provided array of NUL-terminated strings, each
     // writable memory owned by this process. Only the bytes after `NAME=` of a
@@ -204,8 +228,6 @@ fn take_from_process_env() -> Option<std::ffi::OsString> {
             cursor = cursor.add(1);
         }
     }
-    std::env::remove_var(VAR);
-    value
 }
 
 #[cfg(target_os = "macos")]
@@ -223,8 +245,13 @@ unsafe fn environ_array() -> *mut *mut libc::c_char {
 
 #[cfg(not(unix))]
 fn take_from_process_env() -> Option<std::ffi::OsString> {
-    let value = std::env::var_os(VAR);
-    std::env::remove_var(VAR);
+    take_named_from_process_env(VAR)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn take_named_from_process_env(var: &str) -> Option<std::ffi::OsString> {
+    let value = std::env::var_os(var);
+    std::env::remove_var(var);
     value
 }
 
@@ -355,6 +382,7 @@ pub fn configure(cmd: &mut Command) {
 /// proxy's environment or argv, in `ps`, or in a `--dry-run` dump.
 pub fn configure_with(cmd: &mut Command, with_launch_grant: bool) {
     cmd.env_remove(VAR);
+    cmd.env_remove(REGISTRATION_KEY_VAR);
     if delivering() {
         cmd.env(PROVIDER_KEYS_STDIN_FLAG, "1");
     } else {
@@ -442,6 +470,61 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
+    /// SEC-B2: the in-place scrub must zero the exec-time bytes that `ps -Eww` and
+    /// `/proc/<pid>/environ` read, not only drop the variable from the pointer table.
+    /// Observed while the entry is still live, so the result does not depend on what
+    /// the allocator does with the buffer after `unsetenv`.
+    #[test]
+    #[cfg(unix)]
+    fn overwrite_environ_value_zeroes_the_environment_bytes_in_place() {
+        use std::ffi::CStr;
+        let name = "AA_TEST_SCRUB_SEC_B2";
+        let secret = "s3cr3t-value-that-must-not-linger";
+        // SAFETY: process-private variable, set before any concurrent reader exists.
+        unsafe { std::env::set_var(name, secret) };
+        let prefix = format!("{name}=");
+        let entry = unsafe {
+            let mut cursor = environ_array();
+            let mut found = std::ptr::null_mut::<libc::c_char>();
+            while !cursor.is_null() && !(*cursor).is_null() {
+                if CStr::from_ptr(*cursor).to_bytes().starts_with(prefix.as_bytes()) {
+                    found = *cursor;
+                }
+                cursor = cursor.add(1);
+            }
+            found
+        };
+        assert!(!entry.is_null(), "the test variable must be in environ");
+        let live = unsafe { CStr::from_ptr(entry).to_bytes().to_vec() };
+        assert!(
+            live.ends_with(secret.as_bytes()),
+            "precondition: the value is there before the scrub"
+        );
+
+        overwrite_environ_value(name);
+
+        // SAFETY: the entry was not removed, so its buffer is still live.
+        let after = unsafe { std::slice::from_raw_parts(entry.cast::<u8>(), live.len()) }.to_vec();
+        assert!(
+            after[prefix.len()..].iter().all(|b| *b == 0),
+            "the value bytes must be zeroed in place, got {after:?}"
+        );
+        std::env::remove_var(name);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn take_named_returns_the_value_and_removes_the_variable() {
+        let name = "AA_TEST_TAKE_SEC_B2";
+        // SAFETY: process-private variable.
+        unsafe { std::env::set_var(name, "abc") };
+        assert_eq!(
+            take_named_from_process_env(name).as_deref(),
+            Some(std::ffi::OsStr::new("abc"))
+        );
+        assert!(std::env::var_os(name).is_none());
+    }
+
     fn envs(cmd: &Command) -> Vec<(String, Option<String>)> {
         cmd.get_envs()
             .map(|(k, v)| {
@@ -478,6 +561,28 @@ mod tests {
             !format!("{envs:?}{cmd:?}").contains("QA6395"),
             "the command carries the value"
         );
+    }
+
+    /// SEC-B2 sibling path: `aasm proxy start` run from a shell that exports the registration
+    /// key must not hand it to the long-lived proxy process.
+    #[test]
+    fn the_registration_key_is_never_inherited_by_the_proxy() {
+        let _lock = crate::test_support::env_guard();
+        std::env::set_var(REGISTRATION_KEY_VAR, "aa_QA6463_proxy_inherit");
+        for with_grant in [false, true] {
+            let mut cmd = Command::new("true");
+            configure_with(&mut cmd, with_grant);
+            let envs = envs(&cmd);
+            assert!(
+                envs.contains(&(REGISTRATION_KEY_VAR.to_string(), None)),
+                "grant={with_grant}: {envs:?}"
+            );
+            assert!(
+                !format!("{envs:?}{cmd:?}").contains("QA6463"),
+                "the command carries the value"
+            );
+        }
+        std::env::remove_var(REGISTRATION_KEY_VAR);
     }
 
     #[test]
