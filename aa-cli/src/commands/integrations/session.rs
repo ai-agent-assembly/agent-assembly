@@ -188,6 +188,9 @@ impl ProcessSpawner {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
+        // SEC-B2 (AAASM-6463): this runtime outlives the command and a same-uid governed tool can
+        // read its environment, so it must not inherit the organization registration key.
+        crate::commands::proxy::provider_keys::withhold_operator_credentials(&mut cmd);
         cmd
     }
 }
@@ -596,6 +599,21 @@ fn client_error(error: ClientError) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SEC-B2: the runtime that `aasm integrations ...` autostarts is long-lived, so it must not
+    /// inherit the organization registration key from the operator's shell.
+    #[test]
+    fn the_autostarted_runtime_never_inherits_the_registration_key() {
+        let _lock = crate::test_support::env_guard();
+        std::env::set_var("AA_REGISTRATION_KEY", "aa_QA6463_runtime_inherit");
+        let cmd = ProcessSpawner::default().command();
+        std::env::remove_var("AA_REGISTRATION_KEY");
+        assert!(
+            cmd.get_envs()
+                .any(|(name, value)| name == "AA_REGISTRATION_KEY" && value.is_none()),
+            "{cmd:?}"
+        );
+    }
 
     /// A spawner that never starts anything, so the wait always times out.
     struct NeverReady;
