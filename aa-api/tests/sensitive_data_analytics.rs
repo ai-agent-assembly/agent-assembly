@@ -1014,17 +1014,21 @@ async fn the_compliance_export_requires_authorisation_and_is_access_logged() {
     seed(&backend, &specs).await;
 
     let (reader_key, reader_entry) = key_for("acme", vec![aa_api::auth::scope::Scope::Read]);
-    let (admin_key, admin_entry) = key_for(
-        "acme",
-        vec![
+    // An org-bound *admin* cannot be an API key any more (AAASM-6449: a static
+    // key that is both org-bound and admin-scoped is refused at authentication),
+    // so the tenant admin is a JWT carrying org + Admin.
+    let admin_key = common::generate_test_jwt_for_tenant(
+        "key-acme",
+        &[
             aa_api::auth::scope::Scope::Read,
             aa_api::auth::scope::Scope::Write,
             aa_api::auth::scope::Scope::Admin,
         ],
+        None,
+        Some("acme"),
     );
     let log: Arc<dyn ExportAccessLog> = Arc::new(aa_api::routes::sensitive_data::InMemoryExportAccessLog::new());
-    let mut state =
-        common::test_state_with_auth(aa_api::auth::config::AuthMode::On, &[reader_entry, admin_entry], 10_000);
+    let mut state = common::test_state_with_auth(aa_api::auth::config::AuthMode::On, &[reader_entry], 10_000);
     state.sensitive_data = Some(Arc::clone(&backend) as Arc<dyn SensitiveDataProjection>);
     state.sensitive_data_export_log = Arc::clone(&log);
     let server = TestServer::new(aa_api::server::build_app(state));

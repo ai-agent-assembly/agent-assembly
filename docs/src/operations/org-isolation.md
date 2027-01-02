@@ -70,9 +70,9 @@ registry keys an agent by `org/team/agent`).
 | none | empty | Registered **org-less** (the single-tenant default; unchanged) |
 | none | `X` | Rejected `PermissionDenied` |
 | invalid, revoked or expired | any | Rejected `Unauthenticated` |
-| bound to `O`, `write` or `admin` scope | empty | Registered in `O` (derived; echoed in `RegisterResponse.org_id`) |
-| bound to `O`, `write` or `admin` scope | `O` | Registered in `O` |
-| bound to `O`, `write` or `admin` scope | other | Rejected `PermissionDenied` (spoof) |
+| bound to `O`, `write` scope | empty | Registered in `O` (derived; echoed in `RegisterResponse.org_id`) |
+| bound to `O`, `write` scope | `O` | Registered in `O` |
+| bound to `O`, `write` scope | other | Rejected `PermissionDenied` (spoof) |
 | bound to `O`, `read` scope only | any | Rejected `PermissionDenied` (needs write scope) |
 | admin key, no org binding | `X` | Registered in `X` (operator-authorised) |
 | non-admin key, no org binding | `X` | Rejected `PermissionDenied` |
@@ -220,12 +220,15 @@ to one org is pinned to it, admin scope included (an explicit `?org_id=` for
 another org returns the caller's own org's entries, never the other's), and only
 an admin with **no** org binding may choose the org.
 
-**Admin scope is cross-org on the other API routes.** Only `/api/v1/logs` pins an
-org-bound key. Other routes (violations and sandbox summaries under `/api/v1/audit`,
-topology, agents, approvals, edges, alerts) still treat the `admin` scope as a global
-administrator, so an `admin` key issued with `--org` can read other orgs' data there.
-Do not issue `--scope admin` keys with `--org` expecting a tenant-limited administrator;
-use `read` or `write` for org-bound keys.
+**An org-bound API key cannot carry `admin` scope.** Other routes (violations and
+sandbox summaries under `/api/v1/audit`, topology, agents, approvals, edges, alerts)
+treat the `admin` scope as a global administrator, so an `admin` key bound to an org
+would read other orgs' data there. Authentication therefore refuses a static API key
+that is both org-bound and `admin`-scoped (`401`), and `aa-keygen` refuses
+`--org` together with `--scope admin`. Use `read` or `write` for org-bound keys.
+A JWT can still carry org + `admin`; on routes that pin the caller's org
+(`/api/v1/logs`, `/api/v1/sensitive-data/*`) it is limited to that org, elsewhere
+`admin` remains global (AAASM-6449).
 
 Audit entries written before
 the agent was registered with an `org_id`
